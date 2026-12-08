@@ -105,6 +105,7 @@ return [
     'delete_sale_invoice' => 'Delete Sale Invoice',
     'delete_any_sale_invoice' => 'Delete Multiple Sale Invoices',
     'finalize_sale_invoice' => 'Finalize Sale Invoice',
+    'access_pos' => 'Access POS Terminal',
 
     'view_any_customer' => 'View All Customers',
     'view_customer' => 'View Customer',
@@ -147,6 +148,7 @@ return [
     'purchase invoices' => 'Purchase Invoices',
     'purchase returns' => 'Purchase Returns',
     'sale invoices' => 'Sale Invoices',
+    'pos' => 'POS Terminal',
     'sale returns' => 'Sale Returns',
     'customers' => 'Customers',
     'invoice extra item presets' => 'Invoice Extra Item Presets',

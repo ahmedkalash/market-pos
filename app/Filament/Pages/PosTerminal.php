@@ -27,11 +27,13 @@ use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as BaseCollection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\WithPagination;
 use Throwable;
 
@@ -48,6 +50,7 @@ class PosTerminal extends Page
 
     public ?int $categoryId = null;
 
+    #[Locked]
     public ?int $storeId = null;
 
     public string $storeName = '';
@@ -106,6 +109,22 @@ class PosTerminal extends Page
         return []; // Hide breadcrumbs to save space
     }
 
+    public static function canAccess(): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        if (! $user || ! $user->can('access_pos')) {
+            return false;
+        }
+
+        if (! $user->isSuperAdmin() && blank($user->company_id)) {
+            return false;
+        }
+
+        return true;
+    }
+
     #[Computed]
     public function user(): User
     {
@@ -113,8 +132,45 @@ class PosTerminal extends Page
         return auth()->user();
     }
 
+    #[Computed]
+    public function canCheckout(): bool
+    {
+        return $this->user->can('access_pos')
+            && ($this->user->can('create_sale_invoice') || $this->user->can('update_sale_invoice'))
+            && $this->user->can('finalize_sale_invoice');
+    }
+
+    #[Computed]
+    public function canHoldCart(): bool
+    {
+        return $this->user->can('access_pos')
+            && ($this->user->can('create_sale_invoice') || $this->user->can('update_sale_invoice'));
+    }
+
+    #[Computed]
+    public function canDiscardDraft(): bool
+    {
+        return $this->user->can('access_pos')
+            && $this->user->can('delete_sale_invoice');
+    }
+
+    #[Computed]
+    public function canCreateCustomer(): bool
+    {
+        return $this->user->can('access_pos')
+            && $this->user->can('create_customer');
+    }
+
+    #[Computed]
+    public function canPrintReceipt(): bool
+    {
+        return $this->user->can('view_sale_invoice');
+    }
+
     public function mount(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $this->refreshStoreContext();
     }
 
@@ -127,8 +183,8 @@ class PosTerminal extends Page
     public function changeStore(int $newStoreId): void
     {
         try {
-            if (! $this->user->isCompanyLevel()) {
-                return; // Store-level users cannot switch stores
+            if (! static::canAccess() || ! $this->user->isCompanyLevel()) {
+                return; // Unauthorized or store-level users cannot switch stores
             }
             // Tenant boundary validation: Ensure the store belongs to the user's company
             $storeExists = Store::query()
@@ -224,6 +280,8 @@ class PosTerminal extends Page
      *     shipping_destination_id?: int|null,
      *     shipping_cost?: float|int|null,
      *     shipping_address?: string|null,
+     *     draft_invoice_id?: int|null,
+     *     hold_reference?: string|null,
      *     extra_items?: array<int, array{
      *         presetId?: string|int|null,
      *         name: string,
@@ -235,6 +293,14 @@ class PosTerminal extends Page
      */
     public function processCheckout(array $cartData, array $metaData): void
     {
+        $draftPermission = filled($metaData['draft_invoice_id'] ?? null)
+            ? 'update_sale_invoice'
+            : 'create_sale_invoice';
+
+        if (! $this->authorizeAction([$draftPermission, 'finalize_sale_invoice'], __('pos.checkout_failed'))) {
+            return;
+        }
+
         try {
             if (! $this->storeId) {
                 throw new Exception(__('pos.select_store_first'));
@@ -335,6 +401,14 @@ class PosTerminal extends Page
      */
     public function holdCart(array $cartData, array $metaData): void
     {
+        $draftPermission = filled($metaData['draft_invoice_id'] ?? null)
+            ? 'update_sale_invoice'
+            : 'create_sale_invoice';
+
+        if (! $this->authorizeAction([$draftPermission], __('pos.cart_hold_failed'))) {
+            return;
+        }
+
         try {
             if (! $this->storeId) {
                 throw new Exception(__('pos.select_store_first'));
@@ -436,6 +510,14 @@ class PosTerminal extends Page
      */
     public function holdAndResumeDraft(array $cartData, array $metaData, int $resumeDraftId): array
     {
+        $draftPermission = filled($metaData['draft_invoice_id'] ?? null)
+            ? 'update_sale_invoice'
+            : 'create_sale_invoice';
+
+        if (! $this->authorizeAction([$draftPermission], __('pos.cart_hold_failed'))) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
         try {
             if (! $this->storeId) {
                 throw new Exception(__('pos.select_store_first'));
@@ -511,6 +593,9 @@ class PosTerminal extends Page
      */
     protected function validateCheckoutPayload(array $cartData, array $metaData): void
     {
+        $companyId = (int) $this->user->company_id;
+        $storeId = (int) ($this->user->isStoreLevel() ? $this->user->store_id : $this->storeId);
+
         validator(
             [
                 'cart' => $cartData,
@@ -518,22 +603,32 @@ class PosTerminal extends Page
             ],
             [
                 'cart' => ['required', 'array', 'min:1'],
-                'cart.*.variant_id' => ['required', 'integer', 'exists:product_variants,id'],
+                'cart.*.variant_id' => ['required', 'integer', Rule::exists('product_variants', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
                 'cart.*.qty' => ['required', 'numeric', 'gt:0'],
                 'cart.*.price_type' => ['required', Rule::enum(PriceType::class)],
                 'cart.*.discount_amount' => ['required_with:cart.*.discount_type', 'nullable', 'numeric', 'min:0'],
                 'cart.*.discount_type' => ['required_with:cart.*.discount_amount', 'nullable', Rule::enum(DiscountType::class)],
 
-                'meta.store_id' => ['required', 'integer', 'exists:stores,id'],
-                'meta.company_id' => ['required', 'integer', 'exists:companies,id'],
-                'meta.customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+                'meta.store_id' => [
+                    'required',
+                    'integer',
+                    Rule::in([$storeId]),
+                    Rule::exists('stores', 'id')->where('company_id', $companyId),
+                ],
+                'meta.company_id' => [
+                    'required',
+                    'integer',
+                    Rule::in([$companyId]),
+                    'exists:companies,id',
+                ],
+                'meta.customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('company_id', $companyId)],
                 'meta.payment_method' => ['required', Rule::enum(PaymentMethod::class)],
                 'meta.global_discount_amount' => ['required_with:meta.global_discount_type', 'nullable', 'numeric', 'min:0'],
                 'meta.global_discount_type' => ['required_with:meta.global_discount_amount', 'nullable', Rule::enum(DiscountType::class)],
-                'meta.shipping_destination_id' => ['nullable', 'integer', 'exists:shipping_destinations,id'],
+                'meta.shipping_destination_id' => ['nullable', 'integer', Rule::exists('shipping_destinations', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
                 'meta.shipping_cost' => ['nullable', 'numeric', 'min:0'],
                 'meta.shipping_address' => ['nullable', 'string', 'max:65535'],
-                'meta.draft_invoice_id' => ['nullable', 'integer', 'exists:sale_invoices,id'],
+                'meta.draft_invoice_id' => ['nullable', 'integer', Rule::exists('sale_invoices', 'id')->where('company_id', $companyId)],
                 'meta.hold_reference' => ['nullable', 'string', 'max:255'],
                 'meta.extra_items' => ['nullable', 'array'],
                 'meta.extra_items.*.name' => ['required', 'string', 'max:255'],
@@ -545,6 +640,7 @@ class PosTerminal extends Page
                 'cart.required' => __('pos.cart_empty'),
                 'cart.min' => __('pos.cart_empty'),
                 'meta.store_id.required' => __('pos.select_store_first'),
+                'meta.store_id.in' => __('pos.store_not_found'),
                 'meta.store_id.exists' => __('pos.store_not_found'),
                 'meta.draft_invoice_id.exists' => __('pos.draft_not_found'),
             ]
@@ -565,11 +661,14 @@ class PosTerminal extends Page
      */
     public function createShippingDestination(array $data): array
     {
+        if (! $this->authorizeAction(['access_pos'], __('pos.operation_failed'))) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
 
         $validator = validator(
             array_merge($data, ['store_id' => $this->storeId]),
             [
-                'store_id' => ['required', 'integer', 'exists:stores,id'],
+                'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('company_id', $this->user->company_id)],
                 'name' => ['required', 'string', 'max:255'],
                 'cost' => ['required', 'numeric', 'min:0'],
             ],
@@ -642,6 +741,10 @@ class PosTerminal extends Page
      */
     public function createCustomer(array $data): array
     {
+        if (! $this->authorizeAction(['create_customer'], __('pos.operation_failed'))) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
         $validator = validator($data, [
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:255'],
@@ -707,7 +810,7 @@ class PosTerminal extends Page
      */
     public function getExtraItemPresets(): array
     {
-        if (! $this->storeId) {
+        if (! static::canAccess() || ! $this->storeId) {
             return [];
         }
 
@@ -744,6 +847,10 @@ class PosTerminal extends Page
      */
     public function getHeldInvoices(?string $search = null): array
     {
+        if (! $this->authorizeAction(['access_pos'], __('pos.held_invoices_load_failed'))) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
         if (! $this->storeId) {
             $message = __('pos.select_store_first');
             Notification::make()
@@ -788,6 +895,10 @@ class PosTerminal extends Page
      */
     public function fetchDraftInvoice(int $invoiceId): array
     {
+        if (! $this->authorizeAction(['access_pos'], __('pos.draft_resume_failed'))) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
         try {
             if (! $this->storeId) {
                 $message = __('pos.select_store_first');
@@ -840,6 +951,10 @@ class PosTerminal extends Page
      */
     public function discardDraftInvoice(int $invoiceId): array
     {
+        if (! $this->authorizeAction(['delete_sale_invoice'], __('pos.draft_discard_failed'))) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
         try {
             if (! $this->storeId) {
                 $message = __('pos.select_store_first');
@@ -876,6 +991,42 @@ class PosTerminal extends Page
 
             return RpcResponse::error(message: $e->getMessage());
         }
+    }
+
+    /**
+     * Authorize a POS action against page access and all required Spatie permissions.
+     *
+     * @param  array<int, string>  $permissions
+     */
+    private function authorizeAction(array $permissions, ?string $title = null): bool
+    {
+        if (static::canAccess() && $this->hasAllPermissions($permissions)) {
+            return true;
+        }
+
+        Notification::make()
+            ->danger()
+            ->title($title ?? __('pos.operation_failed'))
+            ->body(__('pos.unauthorized_action'))
+            ->send();
+
+        return false;
+    }
+
+    /**
+     * Verify the authenticated user holds every permission in the list.
+     *
+     * @param  array<int, string>  $permissions
+     */
+    private function hasAllPermissions(array $permissions): bool
+    {
+        foreach ($permissions as $permission) {
+            if (! $this->user->can($permission)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

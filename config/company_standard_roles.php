@@ -76,6 +76,8 @@ return [
                 'delete_sale_invoice',
                 'delete_any_sale_invoice',
                 'finalize_sale_invoice',
+                // POS
+                'access_pos',
                 // customers
                 'view_any_customer',
                 'view_customer',
@@ -109,6 +111,8 @@ return [
                 'create_sale_invoice',
                 'update_sale_invoice',
                 'finalize_sale_invoice',
+                // POS
+                'access_pos',
                 // customers
                 'view_any_customer',
                 'view_customer',

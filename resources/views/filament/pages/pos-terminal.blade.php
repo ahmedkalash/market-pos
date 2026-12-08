@@ -137,10 +137,12 @@
                     <div x-show="open" @click.outside="open = false" x-transition x-cloak class="absolute top-full mt-2 end-0 w-64 bg-white border border-gray-200 shadow-lg rounded-xl z-50 p-2">
                         <div class="flex justify-between items-center mb-1.5 pb-1 border-b border-gray-100">
                             <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ __('pos.customer') }}</span>
-                            <button type="button" @click="openCustomerModal(); open = false" class="text-xs font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1 transition-colors">
-                                <i class="ph ph-plus text-xs"></i>
-                                <span>{{ __('pos.new_customer') }}</span>
-                            </button>
+                            @if ($this->canCreateCustomer)
+                                <button type="button" @click="openCustomerModal(); open = false" class="text-xs font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1 transition-colors">
+                                    <i class="ph ph-plus text-xs"></i>
+                                    <span>{{ __('pos.new_customer') }}</span>
+                                </button>
+                            @endif
                         </div>
                         <input type="text" x-model="search" placeholder="{{ __('pos.search_customer') }}" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus:border-primary-500 mb-2">
                         <div class="max-h-48 overflow-y-auto">
@@ -159,7 +161,9 @@
 
                 <!-- Tool Icons -->
                 <div class="flex items-center gap-1.5 border-x border-gray-200 px-3 mx-1">
-                    <button @click="openCustomerModal()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="{{ __('pos.create_customer') }}"><i class="ph ph-user-plus text-xl"></i></button>
+                    @if ($this->canCreateCustomer)
+                        <button @click="openCustomerModal()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="{{ __('pos.create_customer') }}"><i class="ph ph-user-plus text-xl"></i></button>
+                    @endif
                     <button @click="openHeldInvoicesModal()" class="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-all text-xs font-bold" :class="heldCartsCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'" title="{{ __('pos.held_carts') }} (F4)">
                         <i class="ph ph-pause-circle text-base"></i>
                         <span class="hidden md:inline">{{ __('pos.held_carts') }}</span>
@@ -214,15 +218,17 @@
                             <i class="ph ph-plus-minus font-bold text-lg group-hover:scale-110 transition-transform"></i>
                             <span x-show="extraItems.length > 0" class="absolute -top-1 -right-1 flex h-3 w-3 items-center justify-center rounded-full bg-danger-500 text-[9px] font-bold text-white ring-2 ring-white"></span>
                         </button>
-                        <button type="button"
-                                @click="openHoldModal()"
-                                :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
-                                :class="(cart.length === 0 || isProcessing || hasInvalidCartItems) ? 'opacity-40 cursor-not-allowed' : 'hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200 text-gray-500'"
-                                class="w-9 h-9 flex items-center justify-center bg-gray-50 rounded-xl border border-gray-200 transition-all shadow-sm group"
-                                :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip') }}'">
-                            <i class="ph ph-pause font-bold text-lg group-hover:scale-110 transition-transform" x-show="!isProcessing"></i>
-                            <i class="ph ph-spinner animate-spin text-sm" x-show="isProcessing" x-cloak></i>
-                        </button>
+                        @if ($this->canHoldCart)
+                            <button type="button"
+                                    @click="openHoldModal()"
+                                    :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
+                                    :class="(cart.length === 0 || isProcessing || hasInvalidCartItems) ? 'opacity-40 cursor-not-allowed' : 'hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200 text-gray-500'"
+                                    class="w-9 h-9 flex items-center justify-center bg-gray-50 rounded-xl border border-gray-200 transition-all shadow-sm group"
+                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip') }}'">
+                                <i class="ph ph-pause font-bold text-lg group-hover:scale-110 transition-transform" x-show="!isProcessing"></i>
+                                <i class="ph ph-spinner animate-spin text-sm" x-show="isProcessing" x-cloak></i>
+                            </button>
+                        @endif
                         <button @click="confirmClearCart()"
                                 :disabled="cart.length === 0"
                                 :class="cart.length === 0 ? 'opacity-40 cursor-not-allowed' : 'hover:text-danger-600 hover:bg-danger-50 hover:border-danger-200'"
@@ -248,10 +254,12 @@
                             </div>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0 ms-2">
-                            <button type="button" @click="printDraftSlip(resumedInvoiceId)" class="p-1.5 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-bold" title="{{ __('pos.print_slip') }}">
-                                <i class="ph ph-printer text-sm"></i>
-                                <span class="hidden sm:inline">{{ __('pos.print_slip') }}</span>
-                            </button>
+                            @if ($this->canPrintReceipt)
+                                <button type="button" @click="printDraftSlip(resumedInvoiceId)" class="p-1.5 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-bold" title="{{ __('pos.print_slip') }}">
+                                    <i class="ph ph-printer text-sm"></i>
+                                    <span class="hidden sm:inline">{{ __('pos.print_slip') }}</span>
+                                </button>
+                            @endif
                             <button type="button" @click="unlinkResumedCart()" class="text-[11px] font-bold text-amber-700 hover:text-amber-950 underline px-1 py-0.5 transition-colors" title="{{ __('pos.unlink_draft') }}">
                                 {{ __('pos.unlink_draft') }}
                             </button>
@@ -554,24 +562,28 @@
                             <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">{{ __('pos.total_payable') }}</p>
                             <p class="text-2xl font-extrabold text-gray-800 leading-none tracking-tight" x-text="currencySymbol + ' ' + cartTotal.toFixed(2)"></p>
                         </div>
-                        <button type="button"
-                                class="bg-amber-500 hover:bg-amber-600 text-white px-6 py-4 rounded-xl font-bold text-lg transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
-                                @click="openHoldModal()"
-                                :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
-                                :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip') }}'">
-                            <i class="ph ph-pause-circle text-xl" x-show="!isProcessing"></i>
-                            <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
-                            <span>{{ __('pos.hold_cart') }}</span>
-                        </button>
-                        <button type="button"
-                                class="bg-primary-600 hover:bg-primary-700 text-white px-10 py-4 rounded-xl font-bold text-lg transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
-                                @click="openCheckoutModal()"
-                                :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
-                                :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : ''">
-                            <i class="ph ph-check-bold text-xl" x-show="!isProcessing"></i>
-                            <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
-                            {{ __('pos.pay_now') }}
-                        </button>
+                        @if ($this->canHoldCart)
+                            <button type="button"
+                                    class="bg-amber-500 hover:bg-amber-600 text-white px-6 py-4 rounded-xl font-bold text-lg transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                                    @click="openHoldModal()"
+                                    :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
+                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip') }}'">
+                                <i class="ph ph-pause-circle text-xl" x-show="!isProcessing"></i>
+                                <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
+                                <span>{{ __('pos.hold_cart') }}</span>
+                            </button>
+                        @endif
+                        @if ($this->canCheckout)
+                            <button type="button"
+                                    class="bg-primary-600 hover:bg-primary-700 text-white px-10 py-4 rounded-xl font-bold text-lg transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                                    @click="openCheckoutModal()"
+                                    :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
+                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : ''">
+                                <i class="ph ph-check-bold text-xl" x-show="!isProcessing"></i>
+                                <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
+                                {{ __('pos.pay_now') }}
+                            </button>
+                        @endif
                     </div>
                 </div>
             </section>
@@ -1270,19 +1282,21 @@
                                     </div>
                                 </div>
 
-                                <!-- Thermal Print Option -->
-                                <div class="pt-2 border-t border-gray-100">
-                                    <label class="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-gray-300 bg-gray-50/50 cursor-pointer select-none transition-colors">
-                                        <input type="checkbox"
-                                               x-model="checkoutModalData.printReceipt"
-                                               class="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500">
-                                        <div class="flex-1">
-                                            <span class="text-xs font-bold text-gray-800 block">{{ __('pos.print_receipt') }}</span>
-                                            <span class="text-[11px] text-gray-400">{{ __('pos.print_receipt_helper') }}</span>
-                                        </div>
-                                        <i class="ph ph-printer text-xl text-gray-500"></i>
-                                    </label>
-                                </div>
+                                @if ($this->canPrintReceipt)
+                                    <!-- Thermal Print Option -->
+                                    <div class="pt-2 border-t border-gray-100">
+                                        <label class="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-gray-300 bg-gray-50/50 cursor-pointer select-none transition-colors">
+                                            <input type="checkbox"
+                                                   x-model="checkoutModalData.printReceipt"
+                                                   class="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500">
+                                            <div class="flex-1">
+                                                <span class="text-xs font-bold text-gray-800 block">{{ __('pos.print_receipt') }}</span>
+                                                <span class="text-[11px] text-gray-400">{{ __('pos.print_receipt_helper') }}</span>
+                                            </div>
+                                            <i class="ph ph-printer text-xl text-gray-500"></i>
+                                        </label>
+                                    </div>
+                                @endif
                             </div>
 
                             <!-- Modal Footer -->
@@ -1354,13 +1368,15 @@
                                         class="px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-100 text-gray-700 font-bold text-xs transition-colors">
                                     {{ __('pos.cancel') }} (Esc)
                                 </button>
-                                <button type="button"
-                                        @click="confirmHoldCart(true)"
-                                        :disabled="isProcessing"
-                                        class="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition-colors flex items-center gap-1.5 shadow-sm">
-                                    <i class="ph ph-printer text-base"></i>
-                                    <span>{{ __('pos.hold_and_print') }}</span>
-                                </button>
+                                @if ($this->canPrintReceipt)
+                                    <button type="button"
+                                            @click="confirmHoldCart(true)"
+                                            :disabled="isProcessing"
+                                            class="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition-colors flex items-center gap-1.5 shadow-sm">
+                                        <i class="ph ph-printer text-base"></i>
+                                        <span>{{ __('pos.hold_and_print') }}</span>
+                                    </button>
+                                @endif
                                 <button type="button"
                                         @click="confirmHoldCart(false)"
                                         :disabled="isProcessing"
@@ -1490,19 +1506,23 @@
                                                 <span x-text="inv.cashier_name"></span>
                                             </span>
                                             <div class="flex items-center gap-2">
-                                                <button type="button"
-                                                        @click="printDraftSlip(inv.id)"
-                                                        class="p-2 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 transition-colors flex items-center gap-1 text-xs font-bold"
-                                                        title="{{ __('pos.print_slip') }}">
-                                                    <i class="ph ph-printer text-base"></i>
-                                                    <span class="hidden sm:inline">{{ __('pos.print_slip') }}</span>
-                                                </button>
-                                                <button type="button"
-                                                        @click="confirmDiscardHeldCart(inv)"
-                                                        class="p-2 rounded-lg border border-gray-200 hover:bg-danger-50 hover:text-danger-600 hover:border-danger-200 text-gray-400 transition-colors flex items-center justify-center text-xs"
-                                                        title="{{ __('pos.discard_draft') }}">
-                                                    <i class="ph ph-trash text-base"></i>
-                                                </button>
+                                                @if ($this->canPrintReceipt)
+                                                    <button type="button"
+                                                            @click="printDraftSlip(inv.id)"
+                                                            class="p-2 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 transition-colors flex items-center gap-1 text-xs font-bold"
+                                                            title="{{ __('pos.print_slip') }}">
+                                                        <i class="ph ph-printer text-base"></i>
+                                                        <span class="hidden sm:inline">{{ __('pos.print_slip') }}</span>
+                                                    </button>
+                                                @endif
+                                                @if ($this->canDiscardDraft)
+                                                    <button type="button"
+                                                            @click="confirmDiscardHeldCart(inv)"
+                                                            class="p-2 rounded-lg border border-gray-200 hover:bg-danger-50 hover:text-danger-600 hover:border-danger-200 text-gray-400 transition-colors flex items-center justify-center text-xs"
+                                                            title="{{ __('pos.discard_draft') }}">
+                                                        <i class="ph ph-trash text-base"></i>
+                                                    </button>
+                                                @endif
                                                 <button type="button"
                                                         @click="resumeHeldCart(inv.id)"
                                                         class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-sm flex items-center gap-1.5">
@@ -1851,7 +1871,9 @@
                         }
                         if (e.key === 'F8') {
                             e.preventDefault();
-                            this.openHoldModal();
+                            @if ($this->canHoldCart)
+                                this.openHoldModal();
+                            @endif
                         }
                     });
 
@@ -2443,10 +2465,10 @@
                     this.completedInvoiceTotal = detail?.total || this.cartTotal;
                     const invoiceId = detail?.invoice_id;
 
-                    if (this.checkoutModalData?.printReceipt && invoiceId) {
+                    if (this.checkoutModalData?.printReceipt && invoiceId && @js($this->canPrintReceipt)) {
                         const printFrame = document.getElementById('receiptPrintFrame');
                         if (printFrame) {
-                            printFrame.src = `/print/invoice/sale_invoice/${invoiceId}`;
+                            printFrame.src = this.getPrintInvoiceUrl(invoiceId);
                         }
                     }
 
@@ -2697,11 +2719,16 @@
                     }
                 },
 
+                getPrintInvoiceUrl(invoiceId) {
+                    const template = @js(route('invoice.print', ['type' => 'sale_invoice', 'id' => '__INVOICE_ID__']));
+                    return template.replace('__INVOICE_ID__', invoiceId);
+                },
+
                 printDraftSlip(invoiceId) {
-                    if (!invoiceId) return;
+                    if (!invoiceId || !@js($this->canPrintReceipt)) return;
                     const printFrame = document.getElementById('receiptPrintFrame');
                     if (printFrame) {
-                        printFrame.src = `/print/invoice/sale_invoice/${invoiceId}?_t=${Date.now()}`;
+                        printFrame.src = `${this.getPrintInvoiceUrl(invoiceId)}?_t=${Date.now()}`;
                     }
                 }
             }));

@@ -1,3 +1,5 @@
+*# **DONE***
+
 Sale Invoice — Requirements Specification
 
 Overview
@@ -92,7 +94,7 @@ Each line must expose the following fields and labels:
 - ~~[done] Save as draft (persists invoice with status=draft).~~
 - ~~[done] Print finalized invoices,~~
 ~~- [done] Print draft invoices.~~
-- [todo] checkout modal
+- ~~[done] checkout modal~~
   ---------------------
 
   - - ~~[done] select payment method~~ *(Cash-only active for now; Card, Split & other methods marked "Coming Soon" — deferred to `.z\Advanced Payment Methods, Split Payments & Anti-Fraud Tracking implementation_plan.md`)*
@@ -114,21 +116,6 @@ Each line must expose the following fields and labels:
 - ~~(done) we need to display the draft/holed invoices so the cashier can refetch them and content his work~~
 - ~~(done) we need something that allow the cashier to mark or title drafted inv so he knows which one to fetch~~
 - ~~(done) draft inv printing option~~
-
-
-##### - Lang change in pos
-
-
-redesign the summary breakdown section to be more elegant
-
-
-
-#### - Permissions & roles:
-
-* apply same as [SaleInvoiceForm](app\Filament\Resources\SaleInvoices\Schemas\SaleInvoiceForm.phphttps:/)
-
-
----
 
 
 Appendix A: Quick reference formulas

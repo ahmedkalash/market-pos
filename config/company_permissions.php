@@ -56,7 +56,6 @@ return [
 
         'Stores' => [
             'view_any_store',
-            'view_any_store',
             'view_store',
             'create_store',
             'update_store',
@@ -155,6 +154,9 @@ return [
             'delete_sale_invoice',
             'delete_any_sale_invoice',
             'finalize_sale_invoice',
+        ],
+        'POS' => [
+            'access_pos',
         ],
         'Customers' => [
             'view_any_customer',

@@ -470,6 +470,7 @@ settings
 
 
 ## current
+- [] Lang change in pos
 - [] review blade, js, alpine
 - [] front end validations
 - [] fix checkout error `"error":"خصم الفاتورة الإجمالي يخفض إجمالي المبلغ عن الحد الأدنى المسموح به."`

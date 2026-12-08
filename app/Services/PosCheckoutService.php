@@ -174,6 +174,7 @@ class PosCheckoutService
 
         $variantIds = array_unique(array_map(fn (CartItemDTO $item): int => $item->variantId, $cartItems));
         $variants = ProductVariant::whereIn('id', $variantIds)
+            ->filterByStore($storeId)
             ->lockForUpdate()
             ->get()
             ->keyBy('id');

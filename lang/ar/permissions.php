@@ -105,6 +105,7 @@ return [
     'delete_sale_invoice' => 'حذف فاتورة بيع',
     'delete_any_sale_invoice' => 'حذف عدة فواتير بيع',
     'finalize_sale_invoice' => 'اعتماد فاتورة البيع',
+    'access_pos' => 'الدخول إلى نقطة البيع',
 
     'view_any_customer' => 'عرض كل العملاء',
     'view_customer' => 'عرض العميل',
@@ -147,6 +148,7 @@ return [
     'purchase invoices' => 'فواتير الشراء',
     'purchase returns' => 'مرتجعات الشراء',
     'sale invoices' => 'فواتير البيع',
+    'pos' => 'نقطة البيع',
     'sale returns' => 'مرتجعات البيع',
     'customers' => 'العملاء',
     'invoice extra item presets' => 'قوالب بنود الفواتير الإضافية',

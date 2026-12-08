@@ -2,9 +2,11 @@
 
 namespace Database\Seeders;
 
+use App\Enums\Roles;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 class RolesAndPermissionsSeeder extends Seeder
@@ -30,6 +32,14 @@ class RolesAndPermissionsSeeder extends Seeder
 
         // 2. Perform Upsert
         $this->performUpsert($upsertData, $guardName, $permissionsList);
+
+        // Refresh permission cache so newly upserted permissions are visible to syncPermissions()
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        // 3. Ensure every existing company_admin role stays synced with all company permissions
+        $this->syncCompanyAdminPermissions($permissionsList, $guardName);
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         //        // super admin will be handled later, it will have its own admin table and guard
         //        $superAdmin = Role::firstOrCreate([
@@ -80,6 +90,37 @@ class RolesAndPermissionsSeeder extends Seeder
 
         if ($deletedCount > 0 && $this->command) {
             $this->command->warn('Deleted '.$deletedCount.' stale permissions from the database.');
+        }
+    }
+
+    /**
+     * Sync all configured permissions to every existing company_admin role without modifying other roles.
+     *
+     * @param  array<int, string>  $permissionsList
+     */
+    private function syncCompanyAdminPermissions(array $permissionsList, string $guardName): void
+    {
+        $previousTeamId = getPermissionsTeamId();
+        $syncedCount = 0;
+
+        try {
+            Role::query()
+                ->where('name', Roles::COMPANY_ADMIN->value)
+                ->where('guard_name', $guardName)
+                ->whereNotNull('company_id')
+                ->chunkById(100, function ($roles) use ($permissionsList, &$syncedCount): void {
+                    foreach ($roles as $role) {
+                        setPermissionsTeamId($role->company_id);
+                        $role->syncPermissions($permissionsList);
+                        $syncedCount++;
+                    }
+                });
+        } finally {
+            setPermissionsTeamId($previousTeamId);
+        }
+
+        if ($syncedCount > 0 && $this->command) {
+            $this->command->info("Synced all permissions to {$syncedCount} company_admin role(s).");
         }
     }
 }

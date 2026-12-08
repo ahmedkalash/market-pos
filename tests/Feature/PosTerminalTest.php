@@ -28,6 +28,7 @@ use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Services\PosCheckoutService;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -50,12 +51,15 @@ class PosTerminalTest extends TestCase
     {
         parent::setUp();
 
+        $this->seed(RolesAndPermissionsSeeder::class);
+
         $this->company = Company::factory()->create();
         $this->store = Store::factory()->create(['company_id' => $this->company->id]);
         $this->user = User::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->store->id,
         ]);
+        $this->grantPosPermissions($this->user);
 
         $category = ProductCategory::factory()->create([
             'company_id' => $this->company->id,
@@ -86,6 +90,21 @@ class PosTerminalTest extends TestCase
             'retail_price' => 20.00,
             'retail_is_price_negotiable' => true,
             'min_retail_price' => 10.00,
+        ]);
+    }
+
+    private function grantPosPermissions(User $user): void
+    {
+        setPermissionsTeamId($this->company->id);
+        $user->givePermissionTo([
+            'access_pos',
+            'view_any_sale_invoice',
+            'view_sale_invoice',
+            'create_sale_invoice',
+            'update_sale_invoice',
+            'delete_sale_invoice',
+            'finalize_sale_invoice',
+            'create_customer',
         ]);
     }
 
@@ -278,6 +297,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $this->actingAs($companyAdmin);
 
@@ -309,6 +329,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $this->actingAs($companyAdmin);
 
@@ -341,6 +362,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $this->actingAs($companyAdmin);
 
@@ -372,6 +394,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $this->actingAs($companyAdmin);
 
@@ -449,6 +472,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $storeB = Store::factory()->create(['company_id' => $this->company->id]);
 
@@ -479,6 +503,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $storeA = $this->store;
         $storeB = Store::factory()->create(['company_id' => $this->company->id]);
@@ -1305,6 +1330,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null,
         ]);
+        $this->grantPosPermissions($companyAdmin);
 
         $otherCompany = Company::factory()->create();
         $otherStore = Store::factory()->create(['company_id' => $otherCompany->id]);
@@ -3270,6 +3296,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null, // Company-level
         ]);
+        $this->grantPosPermissions($admin);
         $this->actingAs($admin);
 
         Livewire::test(PosTerminal::class)
@@ -3331,6 +3358,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null, // Company-level, no store selected initially
         ]);
+        $this->grantPosPermissions($admin);
         $this->actingAs($admin);
 
         $component = Livewire::test(PosTerminal::class);
@@ -3533,6 +3561,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => $storeB->id,
         ]);
+        $this->grantPosPermissions($userStoreB);
         $this->actingAs($userStoreB);
 
         $cartB = [
@@ -3589,6 +3618,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => $storeB->id,
         ]);
+        $this->grantPosPermissions($userStoreB);
         $this->actingAs($userStoreB);
 
         $cartB = [
@@ -3728,6 +3758,7 @@ class PosTerminalTest extends TestCase
             'company_id' => $this->company->id,
             'store_id' => null, // Company-level user
         ]);
+        $this->grantPosPermissions($admin);
         $this->actingAs($admin);
 
         $storeB = Store::factory()->create(['company_id' => $this->company->id]);
