@@ -245,4 +245,5 @@ return [
     'draft_already_settled_hint' => 'This held cart was completed or discarded by another register. To prevent duplicate charges, checkout is blocked. Please clear the cart (F7) or unlink it manually.',
     'draft_not_found' => 'The selected draft invoice was not found or has been removed.',
     'draft_not_found_hint' => 'The selected draft invoice no longer exists. Please clear the cart or unlink it manually.',
+    'coming_soon' => 'Coming Soon',
 ];

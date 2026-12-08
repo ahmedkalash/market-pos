@@ -1164,38 +1164,42 @@
                                             </div>
                                         </button>
 
-                                        <!-- Card -->
+                                        <!-- Card (Deferred: Advanced Payments Plan) -->
                                         <button type="button"
-                                                @click="selectCheckoutPaymentMethod('card')"
-                                                class="p-3.5 rounded-xl border-2 text-start transition-all relative flex flex-col justify-between h-24 cursor-pointer"
-                                                :class="checkoutModalData.paymentMethod === 'card' ? 'border-primary-600 bg-primary-50/60 shadow-xs' : 'border-gray-200 hover:border-gray-300 bg-white'">
-                                            <div class="flex items-center justify-between">
-                                                <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors"
-                                                      :class="checkoutModalData.paymentMethod === 'card' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600'">
+                                                disabled
+                                                aria-disabled="true"
+                                                title="{{ __('pos.coming_soon') }}"
+                                                class="p-3.5 rounded-xl border-2 border-gray-200 bg-gray-50/70 opacity-60 cursor-not-allowed text-start relative flex flex-col justify-between h-24">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg bg-gray-100 text-gray-400">
                                                     <i class="ph ph-credit-card"></i>
                                                 </span>
-                                                <i class="ph ph-check-circle-fill text-primary-600 text-lg" x-show="checkoutModalData.paymentMethod === 'card'"></i>
+                                                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
+                                                    {{ __('pos.coming_soon') }}
+                                                </span>
                                             </div>
                                             <div>
-                                                <span class="font-bold text-sm text-gray-900 block leading-tight">{{ __('pos.payment_card') }}</span>
+                                                <span class="font-bold text-sm text-gray-500 block leading-tight">{{ __('pos.payment_card') }}</span>
                                                 <span class="text-[11px] text-gray-400 font-medium">{{ __('pos.card_terminal') }}</span>
                                             </div>
                                         </button>
 
-                                        <!-- Split -->
+                                        <!-- Split (Deferred: Advanced Payments Plan) -->
                                         <button type="button"
-                                                @click="selectCheckoutPaymentMethod('split')"
-                                                class="p-3.5 rounded-xl border-2 text-start transition-all relative flex flex-col justify-between h-24 cursor-pointer"
-                                                :class="checkoutModalData.paymentMethod === 'split' ? 'border-primary-600 bg-primary-50/60 shadow-xs' : 'border-gray-200 hover:border-gray-300 bg-white'">
-                                            <div class="flex items-center justify-between">
-                                                <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors"
-                                                      :class="checkoutModalData.paymentMethod === 'split' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600'">
+                                                disabled
+                                                aria-disabled="true"
+                                                title="{{ __('pos.coming_soon') }}"
+                                                class="p-3.5 rounded-xl border-2 border-gray-200 bg-gray-50/70 opacity-60 cursor-not-allowed text-start relative flex flex-col justify-between h-24">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg bg-gray-100 text-gray-400">
                                                     <i class="ph ph-arrows-split"></i>
                                                 </span>
-                                                <i class="ph ph-check-circle-fill text-primary-600 text-lg" x-show="checkoutModalData.paymentMethod === 'split'"></i>
+                                                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
+                                                    {{ __('pos.coming_soon') }}
+                                                </span>
                                             </div>
                                             <div>
-                                                <span class="font-bold text-sm text-gray-900 block leading-tight">{{ __('pos.payment_split') }}</span>
+                                                <span class="font-bold text-sm text-gray-500 block leading-tight">{{ __('pos.payment_split') }}</span>
                                                 <span class="text-[11px] text-gray-400 font-medium">{{ __('pos.multiple_methods') }}</span>
                                             </div>
                                         </button>
@@ -1951,7 +1955,7 @@
                 },
 
                 get isCheckoutBlocked() {
-                    return this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || this.isCheckoutUnderpaid;
+                    return this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || this.checkoutModalData.paymentMethod !== 'cash' || this.isCheckoutUnderpaid;
                 },
 
                 // Customer selection & inline creation
@@ -2316,8 +2320,9 @@
                 // Checkout Modal Methods
                 openCheckoutModal() {
                     if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems) return;
+                    // Cash-only for v1; Card & Split are deferred to the Advanced Payments plan
                     this.checkoutModalData = {
-                        paymentMethod: this.paymentMethod || 'cash',
+                        paymentMethod: 'cash',
                         amountTendered: Math.round(this.cartTotal * 100) / 100,
                         printReceipt: true,
                     };

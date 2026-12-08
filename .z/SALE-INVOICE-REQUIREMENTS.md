@@ -13,7 +13,7 @@ Files to inspect (implementation reference)
 
 1.1 Header & Meta
 
-- Customer selection (optional) + inline Customer creation: name, mobile, email, adress. Persist to invoice.customer_id.
+- Customer selection (optional) + inline Customer creation: name, mobile, email, address. Persist to invoice.customer_id.
 - barcode/search input
 - POS terminal user/employee display (readonly).
 -
@@ -33,7 +33,7 @@ Each line must expose the following fields and labels:
   - `action: make sure validations happens on both front and backend`
 - Unit price (currency, readonly)
 
-  - `Q: if a disc hass been applied should we dispaly both orignal price and unit price after disc and display the orignal price as '~~123~~', which will add more usablity and clearty to the user . what do you think? will it be easy to implement?`
+  - `Q: if a disc has been applied should we dispaly both orignal price and unit price after disc and display the original price as '~~123~~', which will add more usablity and clearty to the user . what do you think? will it be easy to implement?`
 - Subtotal before discount (readonly) = unit price × qty (no per-item discounts applied yet).
 
   - `Q: do we need to dispaly it,how we are going to do it? if there is an applied disc will we display it price as '~~123~~'? will it be better? will it be easy to implement?`
@@ -83,7 +83,7 @@ Each line must expose the following fields and labels:
 - Shipping cost.
 - Grand total: final amount due = Items subtotal − items discounts − invoice-level discount + extras total + shipping.
 
-#### ----------------------prevous items are done ----------
+#### ----------------------previous items are done ----------
 
 ---
 
@@ -91,11 +91,11 @@ Each line must expose the following fields and labels:
 
 - ~~[done] Save as draft (persists invoice with status=draft).~~
 - ~~[done] Print finalized invoices,~~
-- [todo] Print draft invoices.
+~~- [done] Print draft invoices.~~
 - [todo] checkout modal
   ---------------------
 
-  - - ~~[done] select payment mothod~~
+  - - ~~[done] select payment method~~ *(Cash-only active for now; Card, Split & other methods marked "Coming Soon" — deferred to `.z\Advanced Payment Methods, Split Payments & Anti-Fraud Tracking implementation_plan.md`)*
     - ~~[done] display total amount~~
     - ~~[done] print invoice checkbox (check by defut)~~
     - ~~cashair helper~~

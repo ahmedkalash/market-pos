@@ -421,7 +421,7 @@ settings
 - [ ] Cashier login
 - [ ] Barcode scanning
 - [ ] Cart management
-- [ ] Payment (cash, card manual, split)
+- [ ] Payment (cash active; card manual, split & other methods marked "Coming Soon" — deferred to Advanced Payments plan below)
 - [ ] Receipt printing
 - [ ] Cash management (shift open/close)
 - [ ] Transaction hold/recall
@@ -462,8 +462,6 @@ settings
         - Require a **Source Identifier** (e.g., buyer's bank account, mobile wallet, or card number) for transactions to verify the sender.
         - Add comprehensive payment tracking and auditing to ensure every single payment succeeds and prevent fraud/theft.
         - Alter the invoices and receipts to display the received payment account identifier (where the money was deposited).
-
-
 
 - [ ] open/close shift/register
 - [ ] sound playing
