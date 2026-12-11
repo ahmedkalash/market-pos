@@ -22,7 +22,8 @@ class LocaleService
         App::setLocale($localeDto->language);
         Carbon::setLocale($fullLocale);
 
-        Session::put('locale', $fullLocale);
+        Session::put('locale', $localeDto->language);
+        Session::put('full_locale', $fullLocale);
         Session::put('locale_region', $localeDto->region);
     }
 
@@ -38,7 +39,12 @@ class LocaleService
     }
 
     /**
-     * Validate and normalize a locale string against our supported locales.
+     * Validate and normalize a locale string (e.g. 'en', 'en-US', 'en_US') against supported locales.
+     *
+     * Always returns a full locale code combining language and region (e.g. 'ar_EG', 'en_US')
+     * from `config('app.supported_locales')`. Unsupported inputs never throw — they fall back
+     * to `config('app.full_locale', 'ar_EG')`, which is why callers needing strict rejection
+     * should validate against supported languages before calling `setCurrentLocale()`.
      */
     private function validated(string $locale): string
     {
@@ -63,7 +69,7 @@ class LocaleService
 
     /**
      * Determine the locale from the request using the priority chain:
-     * App-Language header -> Session (language/locale) -> Accept-Language header -> Config fallback
+     * Session (language/locale) -> LanguageSwitch cookie -> Config fallback
      */
     private function resolveLocale(Request $request): string
     {
@@ -71,6 +77,8 @@ class LocaleService
             $candidate = Session::get('language');
         } elseif ($request->hasSession() && Session::has('locale')) {
             $candidate = Session::get('locale');
+        } elseif ($request->hasCookie('filament_language_switch_locale')) {
+            $candidate = $request->cookie('filament_language_switch_locale');
         } else {
             $candidate = config('app.locale', 'ar');
         }
@@ -89,7 +97,7 @@ class LocaleService
      */
     public static function getCurrentFullLocale(): string
     {
-        return session('locale', config('app.full_locale', 'ar_EG'));
+        return session('full_locale', config('app.full_locale', 'ar_EG'));
     }
 
     /**

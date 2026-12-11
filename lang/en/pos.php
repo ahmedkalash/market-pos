@@ -247,4 +247,5 @@ return [
     'draft_not_found_hint' => 'The selected draft invoice no longer exists. Please clear the cart or unlink it manually.',
     'coming_soon' => 'Coming Soon',
     'unauthorized_action' => 'You do not have permission to perform this action.',
+    'switch_language' => 'Switch Language',
 ];

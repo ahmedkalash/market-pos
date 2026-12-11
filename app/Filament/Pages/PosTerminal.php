@@ -18,9 +18,11 @@ use App\Models\SaleInvoice;
 use App\Models\ShippingDestination;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\LocaleService;
 use App\Services\PosCheckoutService;
 use App\Support\RpcResponse;
 use BackedEnum;
+use BezhanSalleh\LanguageSwitch\LanguageSwitch;
 use Exception;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -171,7 +173,22 @@ class PosTerminal extends Page
     {
         abort_unless(static::canAccess(), 403);
 
-        $this->refreshStoreContext();
+        $this->refreshStoreContext($this->resolvePersistedStoreId());
+    }
+
+    /**
+     * Switch the active POS interface language and reload the terminal in the chosen locale.
+     */
+    public function switchLocale(string $locale): void
+    {
+        if (! static::canAccess()) {
+            return;
+        }
+
+        app(LocaleService::class)->setCurrentLocale($locale);
+        LanguageSwitch::switchLocale(LocaleService::getCurrentLocale());
+
+        $this->redirect(static::getUrl(), navigate: false);
     }
 
     /**
@@ -198,6 +215,8 @@ class PosTerminal extends Page
 
                 return;
             }
+
+            session()->put($this->selectedStoreSessionKey(), $newStoreId);
 
             $this->refreshStoreContext($newStoreId);
         } catch (Throwable $e) {
@@ -1027,6 +1046,33 @@ class PosTerminal extends Page
         }
 
         return true;
+    }
+
+    private function selectedStoreSessionKey(): string
+    {
+        return 'pos_active_store_id_'.$this->user->company_id.'_'.$this->user->id;
+    }
+
+    private function resolvePersistedStoreId(): ?int
+    {
+        if (! $this->user->isCompanyLevel()) {
+            return null;
+        }
+
+        $sessionKey = $this->selectedStoreSessionKey();
+        $candidateStoreId = (int) session($sessionKey, 0);
+
+        if ($candidateStoreId <= 0) {
+            return null;
+        }
+
+        if (! Store::query()->where('id', $candidateStoreId)->exists()) {
+            session()->forget($sessionKey);
+
+            return null;
+        }
+
+        return $candidateStoreId;
     }
 
     /**

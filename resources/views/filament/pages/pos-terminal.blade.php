@@ -97,7 +97,7 @@
                         <span x-text="$wire.storeName"></span>
                         <i class="ph ph-caret-down text-primary-600/70 ms-1" x-show="$wire.storeList.length > 1"></i>
                     </button>
-                    <div x-show="open" x-transition x-cloak class="absolute top-full mt-2 left-0 min-w-[200px] bg-white border border-gray-200 shadow-lg rounded-xl z-50 py-2 max-h-64 overflow-y-auto">
+                    <div x-show="open" x-transition x-cloak class="absolute top-full mt-2 start-0 min-w-[200px] bg-white border border-gray-200 shadow-lg rounded-xl z-50 py-2 max-h-64 overflow-y-auto">
                         <template x-for="store in $wire.storeList" :key="store.id">
                             <button @click="$wire.changeStore(store.id); clearCart(); open = false" class="w-full text-start px-4 py-2 hover:bg-gray-50 text-sm font-medium" :class="$wire.storeId === store.id ? 'text-primary-600 bg-primary-50' : 'text-gray-700'">
                                 <span x-text="store.name"></span>
@@ -110,7 +110,7 @@
                     <button @click="open = !open" @click.outside="open = false" class="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-4 py-1.5 text-sm font-medium hover:bg-gray-50 transition-colors text-gray-600">
                         <i class="ph ph-folder text-primary-600/60 text-lg"></i> <span x-text="selectedCategoryName"></span> <i class="ph ph-caret-down text-gray-400 ms-1"></i>
                     </button>
-                    <div x-show="open" x-transition x-cloak class="absolute top-full mt-2 left-0 min-w-[200px] bg-white border border-gray-200 shadow-lg rounded-xl z-50 py-2 max-h-64 overflow-y-auto">
+                    <div x-show="open" x-transition x-cloak class="absolute top-full mt-2 start-0 min-w-[200px] bg-white border border-gray-200 shadow-lg rounded-xl z-50 py-2 max-h-64 overflow-y-auto">
                         <button @click="selectCategory(null); open = false" class="w-full text-start px-4 py-2 hover:bg-gray-50 text-sm font-medium" :class="!selectedCategoryId ? 'text-primary-600 bg-primary-50' : 'text-gray-700'">
                             {{ __('pos.all_categories') }}
                         </button>
@@ -170,6 +170,19 @@
                         <span x-show="heldCartsCount > 0" x-text="heldCartsCount" class="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold leading-none"></span>
                     </button>
                     <button @click="toggleFullscreen()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"><i class="ph ph-corners-out text-xl"></i></button>
+                    @php
+                        $isArabicLocale = app()->getLocale() === 'ar';
+                        $nextLocale = $isArabicLocale ? 'en' : 'ar';
+                        $nextLocaleLabel = $isArabicLocale ? 'EN' : 'AR';
+                    @endphp
+                    <button type="button"
+                            @click="switchPosLanguage('{{ $nextLocale }}')"
+                            :disabled="isProcessing"
+                            class="h-9 px-2.5 flex items-center justify-center gap-1 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg border border-transparent hover:border-primary-100 transition-colors text-xs font-extrabold disabled:opacity-50"
+                            title="{{ __('pos.switch_language') }}">
+                        <i class="ph ph-globe text-base"></i>
+                        <span>{{ $nextLocaleLabel }}</span>
+                    </button>
                 </div>
 
                 <!-- Cashier Display -->
@@ -1826,6 +1839,8 @@
                 },
 
                 init() {
+                    this.restoreLangSwitchState();
+
                     window.addEventListener('keydown', (e) => {
                         // Handle Escape to close active modal
                         if (e.key === 'Escape') {
@@ -2715,6 +2730,83 @@
                     } finally {
                         this.openModal('heldCarts');
                         this.discardTargetInvoice = null;
+                        this.isProcessing = false;
+                    }
+                },
+
+                getLangSwitchStorageKey() {
+                    return `pos_lang_switch_state_${@js($this->user->company_id)}_${@js(auth()->id())}`;
+                },
+
+                restoreLangSwitchState() {
+                    const storageKey = this.getLangSwitchStorageKey();
+                    const raw = sessionStorage.getItem(storageKey);
+                    if (!raw) return;
+
+                    sessionStorage.removeItem(storageKey);
+
+                    try {
+                        const saved = JSON.parse(raw);
+                        if (!saved || saved.storeId != this.storeId) return;
+
+                        if (Array.isArray(saved.cart)) this.cart = saved.cart;
+                        if (Array.isArray(saved.extraItems)) this.extraItems = saved.extraItems;
+                        if (saved.globalDiscountType) this.globalDiscountType = saved.globalDiscountType;
+                        if (saved.globalDiscountAmount !== undefined) this.globalDiscountAmount = saved.globalDiscountAmount;
+                        this.shippingDestinationId = saved.shippingDestinationId ?? null;
+                        if (saved.shippingCost !== undefined) this.shippingCost = saved.shippingCost;
+                        if (typeof saved.shippingAddress === 'string') this.shippingAddress = saved.shippingAddress;
+                        this.selectedCustomerId = saved.selectedCustomerId ?? null;
+                        if (this.selectedCustomerId && saved.selectedCustomerName) {
+                            this.selectedCustomerName = saved.selectedCustomerName;
+                        }
+                        if (saved.paymentMethod) this.paymentMethod = saved.paymentMethod;
+                        this.resumedInvoiceId = saved.resumedInvoiceId ?? null;
+                        this.resumedInvoiceNumber = saved.resumedInvoiceNumber || '';
+                        this.resumedHoldReference = saved.resumedHoldReference || '';
+                        this.holdReferenceInput = saved.holdReferenceInput || '';
+
+                        if (saved.selectedCategoryId) {
+                            this.selectedCategoryId = saved.selectedCategoryId;
+                            this.$wire.set('categoryId', saved.selectedCategoryId);
+                        }
+                    } catch (e) {
+                        console.error('Failed to restore POS state after language switch', e);
+                    }
+                },
+
+                async switchPosLanguage(targetLocale) {
+                    if (this.isProcessing) return;
+
+                    const payload = {
+                        storeId: this.storeId,
+                        cart: this.cart,
+                        extraItems: this.extraItems,
+                        globalDiscountType: this.globalDiscountType,
+                        globalDiscountAmount: this.globalDiscountAmount,
+                        shippingDestinationId: this.shippingDestinationId,
+                        shippingCost: this.shippingCost,
+                        shippingAddress: this.shippingAddress,
+                        selectedCustomerId: this.selectedCustomerId,
+                        selectedCustomerName: this.selectedCustomerName,
+                        selectedCategoryId: this.selectedCategoryId,
+                        paymentMethod: this.paymentMethod,
+                        resumedInvoiceId: this.resumedInvoiceId,
+                        resumedInvoiceNumber: this.resumedInvoiceNumber,
+                        resumedHoldReference: this.resumedHoldReference,
+                        holdReferenceInput: this.holdReferenceInput,
+                    };
+
+                    try {
+                        sessionStorage.setItem(this.getLangSwitchStorageKey(), JSON.stringify(payload));
+                    } catch (e) {
+                        console.error('Failed to stash POS state before language switch', e);
+                    }
+
+                    this.isProcessing = true;
+                    try {
+                        await this.$wire.switchLocale(targetLocale);
+                    } catch (e) {
                         this.isProcessing = false;
                     }
                 },
