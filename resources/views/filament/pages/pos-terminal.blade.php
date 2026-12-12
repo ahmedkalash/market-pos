@@ -387,8 +387,10 @@
                 <div class="px-5 pt-3 pb-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
                     <!-- Modals Buttons Row -->
                     <div class="grid grid-cols-2 gap-4 mb-4">
-                        <button @click="openGlobalDiscountModal()"
-                                class="flex justify-between items-center bg-white border border-gray-200 rounded-lg p-2.5 text-sm font-semibold transition-colors text-start shadow-sm"
+                        <button type="button"
+                                @click="openGlobalDiscountModal()"
+                                :disabled="cart.length === 0"
+                                class="flex justify-between items-center bg-white border border-gray-200 rounded-lg p-2.5 text-sm font-semibold transition-colors text-start shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                 :class="isGlobalDiscountViolated ? 'border-danger-400 bg-danger-50 ring-1 ring-danger-200 hover:border-danger-500' : (globalDiscountAmount > 0 ? 'border-primary-300 bg-primary-50/50 hover:border-primary-400' : 'hover:border-primary-300')">
                             <div class="flex items-center gap-1">
                                 <span class="text-[11px] font-bold uppercase tracking-wide" :class="isGlobalDiscountViolated ? 'text-danger-700' : 'text-gray-500'">{{ __('pos.global_discount_btn') }}</span>
@@ -697,7 +699,7 @@
                                     </div>
                                     <div class="border-t border-gray-200 pt-2 flex justify-between items-center text-xs">
                                         <span class="text-gray-700 font-bold">{{ __('pos.final_unit_price') }}</span>
-                                        <span class="text-primary-600 font-extrabold text-sm" x-text="currencySymbol + ' ' + ((modalData.unitPrice || 0) - (modalData.type === 'percentage' ? ((modalData.unitPrice || 0) * ((modalData.amount || 0) / 100)) : (modalData.amount || 0))).toFixed(2)"></span>
+                                        <span class="text-primary-600 font-extrabold text-sm" x-text="currencySymbol + ' ' + Math.max(0, (modalData.unitPrice || 0) - itemModalCalculatedDiscount).toFixed(2)"></span>
                                     </div>
                                     <div class="border-t border-dashed border-gray-200 pt-1.5 flex justify-between items-center text-[11px] text-gray-500">
                                         <span>{{ __('pos.subtotal_before_discount') }} (<span x-text="(cart[modalData.index]?.qty || 1) + ' ' + (cart[modalData.index]?.uom_name || '{{ __('pos.each') }}')"></span>)</span>
@@ -705,11 +707,11 @@
                                     </div>
                                     <div class="flex justify-between items-center text-[11px] text-gray-500">
                                         <span>{{ __('pos.total_line_impact') }}</span>
-                                        <span class="text-danger-600 font-bold" x-text="'- ' + currencySymbol + ' ' + (((modalData.type === 'percentage' ? ((modalData.unitPrice || 0) * ((modalData.amount || 0) / 100)) : (modalData.amount || 0))) * (cart[modalData.index]?.qty || 1)).toFixed(2)"></span>
+                                        <span class="text-danger-600 font-bold" x-text="'- ' + currencySymbol + ' ' + (itemModalCalculatedDiscount * (cart[modalData.index]?.qty || 1)).toFixed(2)"></span>
                                     </div>
                                     <div class="border-t border-gray-200 pt-1.5 flex justify-between items-center text-xs">
                                         <span class="text-gray-800 font-bold">{{ __('pos.final_line_total') }}</span>
-                                        <span class="text-primary-700 font-extrabold text-sm" x-text="currencySymbol + ' ' + ((((modalData.unitPrice || 0) - (modalData.type === 'percentage' ? ((modalData.unitPrice || 0) * ((modalData.amount || 0) / 100)) : (modalData.amount || 0)))) * (cart[modalData.index]?.qty || 1)).toFixed(2)"></span>
+                                        <span class="text-primary-700 font-extrabold text-sm" x-text="currencySymbol + ' ' + (Math.max(0, (modalData.unitPrice || 0) - itemModalCalculatedDiscount) * (cart[modalData.index]?.qty || 1)).toFixed(2)"></span>
                                     </div>
                                 </div>
 
@@ -741,7 +743,7 @@
                                         <span x-show="modalData.type === 'percentage'" class="absolute end-3 text-gray-400 text-sm font-bold">%</span>
                                     </div>
                                     <div x-show="modalData.type === 'percentage' && modalData.amount > 0" class="mt-1 text-center text-xs font-bold text-primary-600">
-                                        = <span x-text="currencySymbol + ' ' + ((modalData.unitPrice || 0) * ((modalData.amount || 0) / 100)).toFixed(2)"></span> {{ __('pos.discount_value') }}
+                                        = <span x-text="currencySymbol + ' ' + itemModalCalculatedDiscount.toFixed(2)"></span> {{ __('pos.discount_value') }}
                                     </div>
                                 </div>
                             </div>
@@ -1592,7 +1594,8 @@
                             <div class="p-5 space-y-3">
                                 <button type="button"
                                         @click="conflictHoldActiveAndResume()"
-                                        :disabled="isProcessing"
+                                        :disabled="isProcessing || hasInvalidCartItems"
+                                        :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : ''"
                                         class="w-full text-start p-3.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-between group">
                                     <div>
                                         <p class="font-bold text-sm text-amber-900">{{ __('pos.conflict_hold_active_and_resume') }}</p>
@@ -2017,7 +2020,7 @@
 
                 get globalModalCalculatedDiscount() {
                     const subtotal = this.modalData.subtotal || 0;
-                    const amount = parseFloat(this.modalData.amount) || 0;
+                    const amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
 
                     return this.modalData.type === 'percentage'
                         ? (subtotal * (amount / 100))
@@ -2037,6 +2040,15 @@
                     const room = Math.max(0, subtotal - (this.modalData.minAllowedTotal || 0));
 
                     return this.floorPercentage((room / subtotal) * 100);
+                },
+
+                get itemModalCalculatedDiscount() {
+                    const unitPrice = this.modalData.unitPrice || 0;
+                    const amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
+
+                    return this.modalData.type === 'percentage'
+                        ? (unitPrice * (amount / 100))
+                        : amount;
                 },
 
                 get itemModalMaxPercentage() {
@@ -2340,6 +2352,8 @@
 
                 // 3. Global Discount
                 openGlobalDiscountModal() {
+                    if (this.cart.length === 0) return;
+
                     this.openModal('globalDiscount', {
                         type: this.globalDiscountType,
                         amount: this.globalDiscountAmount,
@@ -2751,6 +2765,8 @@
                 },
 
                 async conflictHoldActiveAndResume() {
+                    if (this.hasInvalidCartItems) return;
+
                     const nextDraftId = this.pendingResumeDraftId;
                     if (!nextDraftId) return;
 
