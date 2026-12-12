@@ -57,35 +57,38 @@
 ### Phase 3 — POS Terminal (Weeks 8–11)
 - [x] Full-screen POS Terminal UI (Livewire + Alpine.js client-side cart with server-owned reference data)
 - [x] Header & Meta:
-  - [x] Store selector for company-level users (with store-level scoping)
-  - [x] Customer selector (walk-in default) + inline Customer creation modal
-  - [x] Product search & barcode input + category filter
-  - [x] Cashier / logged-in user display (read-only)
+    - [x] Store selector for company-level users (with store-level scoping)
+    - [x] Customer selector (walk-in default) + inline Customer creation modal
+    - [x] Product search & barcode input + category filter
+    - [x] Cashier / logged-in user display (read-only)
 - [x] Cart & Line Items:
-  - [x] Add item, remove item, and clear cart with confirmation
-  - [x] Retail / Wholesale price type switching with minimum wholesale quantity indicator & validation
-  - [x] Editable quantity with UOM display and stock availability warnings
-  - [x] Unit discount modal (fixed / percentage, negotiable-price check, max discount constraint, line total breakdown, strikethrough original price)
+    - [x] Add item, remove item, and clear cart with confirmation
+    - [x] Retail / Wholesale price type switching with minimum wholesale quantity indicator & validation
+    - [x] Editable quantity with UOM display and stock availability warnings
+    - [x] Unit discount modal (fixed / percentage, negotiable-price check, max discount constraint, line total breakdown, strikethrough original price)
 - [x] Extra Items / Adjustments modal (presets autofill + custom addition/subtraction entries)
 - [x] Invoice-level discount modal (fixed / percentage, max allowed invoice discount calculation)
 - [x] Shipping modal (destination selector, inline destination creation, editable cost & address)
 - [x] Order Summary breakdown (items subtotal, item & invoice discounts, extra adjustments, shipping, grand total)
 - [x] Catalog pagination controls
 - [x] Checkout modal:
-  - [x] Cash payment active (Card & Split marked "Coming Soon" — deferred to Advanced Payments plan)
-  - [x] Total payable display + cash tendered / change / shortage helper
-  - [x] Print thermal receipt toggle (auto-print finalized invoice)
+    - [x] Cash payment active (Card & Split marked "Coming Soon" — deferred to Advanced Payments plan)
+    - [x] Total payable display + cash tendered / change / shortage helper
+    - [x] Print thermal receipt toggle (auto-print finalized invoice)
 - [x] Held Carts / Draft Invoices lifecycle:
-  - [x] Save active cart as draft invoice (`hold_reference` tag/note support)
-  - [x] View & search held carts, print draft slip, and discard draft (Manager/Admin)
-  - [x] Atomic hold-and-resume swap (`holdAndResumeDraft`) with conflict resolution modal
+    - [x] Save active cart as draft invoice (`hold_reference` tag/note support)
+    - [x] View & search held carts, print draft slip, and discard draft (Manager/Admin)
+    - [x] Atomic hold-and-resume swap (`holdAndResumeDraft`) with conflict resolution modal
 - [x] Printing:
-  - [x] Thermal printing for both finalized and draft POS invoices
+    - [x] Thermal printing for both finalized and draft POS invoices
 - [x] Permissions, Roles & Security Hardening:
-  - [x] Added `access_pos` permission and synced `company_admin` across existing companies in `RolesAndPermissionsSeeder`
-  - [x] Enforced `canAccess()` page gate, server-side Livewire action permissions, `#[Locked]` `$storeId`, and company/store-scoped checkout payload & stock-locking checks
-  - [x] Aligned POS Blade UI capability flags and named `invoice.print` route
+    - [x] Added `access_pos` permission and synced `company_admin` across existing companies in `RolesAndPermissionsSeeder`
+    - [x] Enforced `canAccess()` page gate, server-side Livewire action permissions, `#[Locked]` `$storeId`, and company/store-scoped checkout payload & stock-locking checks
+    - [x] Aligned POS Blade UI capability flags and named `invoice.print` route
 - [x] Permissions & roles: apply same as [SaleInvoiceForm](../app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php)
+- [x] Lang change in pos
+
+
 
 
 ### Phase 4 — Purchasing & Vendors (Weeks 12–13)
@@ -123,6 +126,7 @@ Neither invoicesprints a title heading (e.g., "Sale Invoice / فاتورة مب�
     When a sale has no customer (customer_id is null), it prints Customer: followed by an empty line. It should say "Walk-in Customer / عميل نقدي" or be hidden
 - [x] Invoices printing
 - [x] - Add `purchase_price` to sale and return invoices item models/tables (SaleInvoiceItem, SaleReturnInvoiceItem) for accurate profit calculation and historical records.
+- [x] fix checkout error `"error":"خصم الفاتورة الإجمالي يخفض إجمالي المبلغ عن الحد الأدنى المسموح به."`
 
 
 

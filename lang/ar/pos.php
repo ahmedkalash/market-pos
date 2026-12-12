@@ -165,7 +165,7 @@ return [
     'save_customer' => 'حفظ العميل',
     'subtotal_before_discount' => 'الإجمالي قبل الخصم',
     'final_line_total' => 'إجمالي البند النهائي',
-    'resolve_cart_issues' => 'يرجى تصحيح كميات الجملة أو مشاكل المخزون قبل إتمام عملية الدفع.',
+    'resolve_cart_issues' => 'يرجى تصحيح كميات الجملة أو مشاكل المخزون أو خصم الفاتورة قبل إتمام عملية الدفع.',
     'out_of_stock' => 'نفذ من المخزون',
     'destination_created_successfully' => 'تم إضافة وجهة الشحن بنجاح',
     'customer_created_successfully' => 'تم إضافة العميل بنجاح',
@@ -248,4 +248,6 @@ return [
     'coming_soon' => 'قريباً',
     'unauthorized_action' => 'ليس لديك صلاحية لتنفيذ هذا الإجراء.',
     'switch_language' => 'تغيير اللغة',
+    'global_discount_exceeds_minimum_banner' => 'خصم الفاتورة يتجاوز الحد الأدنى المسموح به (الحد الأقصى المتاح: :max). يرجى تعديله أو إلغائه للمتابعة.',
+    'no_global_discount_room' => 'لا تتوفر مساحة لخصم إجمالي على الفاتورة للمنتجات الحالية في السلة.',
 ];

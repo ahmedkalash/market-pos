@@ -259,9 +259,9 @@ class PosTerminal extends Page
                 'wholesale_price' => (float) $variant->wholesale_price,
                 'wholesale_enabled' => (bool) $variant->wholesale_enabled,
                 'retail_is_price_negotiable' => (bool) $variant->retail_is_price_negotiable,
-                'min_retail_price' => (float) $variant->min_retail_price,
+                'min_retail_price' => $variant->getMinimumAllowedPrice(PriceType::Retail),
                 'wholesale_is_price_negotiable' => (bool) $variant->wholesale_is_price_negotiable,
-                'min_wholesale_price' => (float) $variant->min_wholesale_price,
+                'min_wholesale_price' => $variant->getMinimumAllowedPrice(PriceType::Wholesale),
                 'wholesale_qty_threshold' => (float) $variant->wholesale_qty_threshold,
                 'uom_name' => $variant->unitOfMeasure?->name ?? '',
                 'stock' => (float) $variant->quantity,
@@ -1007,6 +1007,60 @@ class PosTerminal extends Page
                 ->title(__('pos.draft_discard_failed'))
                 ->body($e->getMessage())
                 ->send();
+
+            return RpcResponse::error(message: $e->getMessage());
+        }
+    }
+
+    /**
+     * Fetch localized display names and UOM labels for a list of cart variant IDs.
+     *
+     * ### Transaction Boundary: None (Read-Only)
+     * - **Manages Transaction:** No. Read-only lookup scoped to the active store.
+     *
+     * @param  array<int, int|string>  $variantIds
+     * @return array<string, mixed>
+     */
+    public function getLocalizedCartLabels(array $variantIds): array
+    {
+        if (! static::canAccess()) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
+        if (! $this->storeId) {
+            return RpcResponse::error(message: __('pos.select_store_first'));
+        }
+
+        $cleanIds = array_values(array_unique(array_filter(
+            array_map('intval', $variantIds),
+            fn (int $id): bool => $id > 0
+        )));
+
+        if ($cleanIds === []) {
+            return RpcResponse::success(data: ['variants' => []]);
+        }
+
+        try {
+            $variants = ProductVariant::query()
+                ->filterByStore((int) $this->storeId)
+                ->whereIn('id', $cleanIds)
+                ->with(['product', 'unitOfMeasure'])
+                ->get()
+                ->mapWithKeys(fn (ProductVariant $variant): array => [
+                    $variant->id => [
+                        'name' => $variant->full_qualified_name,
+                        'uom_name' => $variant->unitOfMeasure?->name ?? '',
+                    ],
+                ])
+                ->all();
+
+            return RpcResponse::success(data: ['variants' => $variants]);
+        } catch (Throwable $e) {
+            Log::error('POS Get Localized Cart Labels Failed', [
+                'store_id' => $this->storeId,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
 
             return RpcResponse::error(message: $e->getMessage());
         }

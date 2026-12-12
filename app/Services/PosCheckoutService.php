@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
+use App\Enums\PriceType;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SequenceType;
 use App\Exceptions\DraftInvoiceUnavailableException;
@@ -370,9 +371,9 @@ class PosCheckoutService
                 'wholesale_price' => (float) $variant->wholesale_price,
                 'wholesale_enabled' => (bool) $variant->wholesale_enabled,
                 'retail_is_price_negotiable' => (bool) $variant->retail_is_price_negotiable,
-                'min_retail_price' => (float) $variant->min_retail_price,
+                'min_retail_price' => $variant->getMinimumAllowedPrice(PriceType::Retail),
                 'wholesale_is_price_negotiable' => (bool) $variant->wholesale_is_price_negotiable,
-                'min_wholesale_price' => (float) $variant->min_wholesale_price,
+                'min_wholesale_price' => $variant->getMinimumAllowedPrice(PriceType::Wholesale),
                 'wholesale_qty_threshold' => (float) $variant->wholesale_qty_threshold,
                 'uom_name' => $variant->unitOfMeasure?->name ?? '',
                 'stock' => $availableStock,

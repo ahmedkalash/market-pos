@@ -29,6 +29,7 @@ use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Services\PosCheckoutService;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -3894,5 +3895,185 @@ class PosTerminalTest extends TestCase
         ], $draftB->id);
 
         $this->assertFalse($response['success']);
+    }
+
+    public function test_catalog_view_data_exposes_effective_minimum_price_for_non_negotiable_variants(): void
+    {
+        $this->actingAs($this->user);
+
+        $nonNegotiableVariant = ProductVariant::factory()->withStock(25)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 750.00,
+            'retail_is_price_negotiable' => false,
+            'min_retail_price' => 0.00,
+            'wholesale_enabled' => true,
+            'wholesale_price' => 680.00,
+            'wholesale_is_price_negotiable' => false,
+            'min_wholesale_price' => 500.00,
+            'wholesale_qty_threshold' => 5,
+        ]);
+
+        $component = Livewire::test(PosTerminal::class);
+        $products = $component->viewData('products');
+        $serialized = collect($products->items())->firstWhere('id', $nonNegotiableVariant->id);
+
+        $this->assertNotNull($serialized);
+        $this->assertFalse($serialized['retail_is_price_negotiable']);
+        $this->assertSame(750.0, $serialized['min_retail_price']);
+        $this->assertFalse($serialized['wholesale_is_price_negotiable']);
+        $this->assertSame(680.0, $serialized['min_wholesale_price']);
+    }
+
+    public function test_draft_rehydration_exposes_effective_minimum_price_for_non_negotiable_variants(): void
+    {
+        $this->actingAs($this->user);
+
+        $nonNegotiableVariant = ProductVariant::factory()->withStock(20)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 750.00,
+            'retail_is_price_negotiable' => false,
+            'min_retail_price' => 0.00,
+            'wholesale_enabled' => true,
+            'wholesale_price' => 680.00,
+            'wholesale_is_price_negotiable' => false,
+            'min_wholesale_price' => 500.00,
+            'wholesale_qty_threshold' => 5,
+        ]);
+
+        $draft = PosCheckoutService::make()->holdCart(
+            [CartItemDTO::fromArray(['variant_id' => $nonNegotiableVariant->id, 'qty' => 1, 'price_type' => 'retail'])],
+            CheckoutMetaDataDTO::fromArray([
+                'store_id' => $this->store->id,
+                'company_id' => $this->company->id,
+                'payment_method' => 'cash',
+                'hold_reference' => 'Non-Negotiable Draft Rehydration Test',
+            ])
+        );
+
+        $rehydrated = PosCheckoutService::make()->getDraftInvoiceForRehydration($draft->id, $this->store->id);
+
+        $this->assertCount(1, $rehydrated['cart_items']);
+        $this->assertFalse($rehydrated['cart_items'][0]['retail_is_price_negotiable']);
+        $this->assertSame(750.0, $rehydrated['cart_items'][0]['min_retail_price']);
+        $this->assertFalse($rehydrated['cart_items'][0]['wholesale_is_price_negotiable']);
+        $this->assertSame(680.0, $rehydrated['cart_items'][0]['min_wholesale_price']);
+    }
+
+    public function test_checkout_and_hold_reject_global_discount_on_non_negotiable_variant(): void
+    {
+        $this->actingAs($this->user);
+
+        $nonNegotiableVariant = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 750.00,
+            'retail_is_price_negotiable' => false,
+            'min_retail_price' => 0.00,
+        ]);
+
+        $cart = [
+            [
+                'variant_id' => $nonNegotiableVariant->id,
+                'qty' => 1,
+                'price_type' => 'retail',
+            ],
+        ];
+
+        $meta = [
+            'payment_method' => 'cash',
+            'global_discount_type' => 'fixed',
+            'global_discount_amount' => 10.00,
+            'shipping_cost' => 0,
+        ];
+
+        $expectedMessage = __('sale_invoice.invoice_discount_breaches_minimum_total');
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, $meta)
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.checkout_failed'))
+                    ->body($expectedMessage)
+            )
+            ->assertNotDispatched('checkout-successful');
+
+        Livewire::test(PosTerminal::class)
+            ->call('holdCart', $cart, $meta)
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.cart_hold_failed'))
+                    ->body($expectedMessage)
+            )
+            ->assertNotDispatched('cart-held-successful');
+
+        $this->assertSame(0, SaleInvoice::where('store_id', $this->store->id)->count());
+        $this->assertSame(10.0, (float) $nonNegotiableVariant->fresh()->quantity);
+    }
+
+    public function test_checkout_rejects_stale_global_discount_breaching_minimum_total_and_accepts_valid_negotiable_discount(): void
+    {
+        $this->actingAs($this->user);
+
+        $negotiableVariant = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 5000.00,
+            'retail_is_price_negotiable' => true,
+            'min_retail_price' => 4800.00,
+        ]);
+
+        $cart = [
+            [
+                'variant_id' => $negotiableVariant->id,
+                'qty' => 1,
+                'price_type' => 'retail',
+            ],
+        ];
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, [
+                'payment_method' => 'cash',
+                'global_discount_type' => 'fixed',
+                'global_discount_amount' => 350.00,
+                'shipping_cost' => 0,
+            ])
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.checkout_failed'))
+                    ->body(__('sale_invoice.invoice_discount_breaches_minimum_total'))
+            )
+            ->assertNotDispatched('checkout-successful');
+
+        $this->assertSame(0, SaleInvoice::where('store_id', $this->store->id)->count());
+        $this->assertSame(10.0, (float) $negotiableVariant->fresh()->quantity);
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, [
+                'payment_method' => 'cash',
+                'global_discount_type' => 'fixed',
+                'global_discount_amount' => 200.00,
+                'shipping_cost' => 0,
+            ])
+            ->assertDispatched('checkout-successful');
+
+        $invoice = SaleInvoice::where('store_id', $this->store->id)->latest()->first();
+        $this->assertNotNull($invoice);
+        $this->assertEquals(SaleInvoiceStatus::Finalized, $invoice->status);
+        $this->assertEquals(4800.00, (float) $invoice->total_before_tax);
+        $this->assertEquals(4800.00, (float) $invoice->total_amount);
+        $this->assertSame(9.0, (float) $negotiableVariant->fresh()->quantity);
     }
 }

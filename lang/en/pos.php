@@ -165,7 +165,7 @@ return [
     'save_customer' => 'Save Customer',
     'subtotal_before_discount' => 'Subtotal Before Discount',
     'final_line_total' => 'Final Line Total',
-    'resolve_cart_issues' => 'Please resolve wholesale minimum quantity or stock issues before payment.',
+    'resolve_cart_issues' => 'Please resolve wholesale minimum quantity, stock, or invoice discount issues before payment.',
     'out_of_stock' => 'Out of Stock',
     'destination_created_successfully' => 'Shipping destination created successfully',
     'customer_created_successfully' => 'Customer created successfully',
@@ -248,4 +248,6 @@ return [
     'coming_soon' => 'Coming Soon',
     'unauthorized_action' => 'You do not have permission to perform this action.',
     'switch_language' => 'Switch Language',
+    'global_discount_exceeds_minimum_banner' => 'Invoice discount exceeds the allowed minimum total (Max allowed: :max). Adjust or clear it to continue.',
+    'no_global_discount_room' => 'No invoice-level discount room is available for the current cart items.',
 ];

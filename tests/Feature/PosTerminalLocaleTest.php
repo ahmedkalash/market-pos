@@ -7,7 +7,12 @@ use App\Enums\Roles;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\PosTerminal;
 use App\Models\Company;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductVariant;
 use App\Models\Store;
+use App\Models\TaxClass;
+use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Services\LocaleService;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -88,6 +93,8 @@ class PosTerminalLocaleTest extends TestCase
         $enResponse->assertOk();
         $enResponse->assertSee('dir="ltr"', false);
         $enResponse->assertSee("switchPosLanguage('ar')", false);
+        $enResponse->assertSee('<span>ع</span>', false);
+        $enResponse->assertDontSee('<span>AR</span>', false);
         $enResponse->assertDontSee('top-full mt-2 left-0', false);
 
         // Normal Filament panel page also respects English after AppLocale runs
@@ -113,6 +120,7 @@ class PosTerminalLocaleTest extends TestCase
         $arResponse->assertOk();
         $arResponse->assertSee('dir="rtl"', false);
         $arResponse->assertSee("switchPosLanguage('en')", false);
+        $arResponse->assertSee('<span>EN</span>', false);
     }
 
     public function test_switch_locale_falls_back_to_default_for_unsupported_locales(): void
@@ -203,5 +211,91 @@ class PosTerminalLocaleTest extends TestCase
             ->assertSet('storeId', null);
 
         $this->assertFalse(session()->has($adminKey));
+    }
+
+    public function test_get_localized_cart_labels_returns_store_scoped_bilingual_names(): void
+    {
+        $taxClass = TaxClass::factory()->create(['company_id' => $this->company->id]);
+
+        $categoryA = ProductCategory::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+        ]);
+        $productA = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'category_id' => $categoryA->id,
+            'tax_class_id' => $taxClass->id,
+            'name_en' => 'Espresso Roast',
+            'name_ar' => 'قهوة إسبريسو',
+        ]);
+        $uomA = UnitOfMeasure::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'name_en' => 'Bag',
+            'name_ar' => 'كيس',
+        ]);
+        $variantA = ProductVariant::factory()->withStock(20)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'product_id' => $productA->id,
+            'uom_id' => $uomA->id,
+            'name_en' => '500g',
+            'name_ar' => '500 جم',
+        ]);
+
+        // Another store's variant must not leak into Store A's lookup
+        $categoryB = ProductCategory::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeB->id,
+        ]);
+        $productB = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeB->id,
+            'category_id' => $categoryB->id,
+            'tax_class_id' => $taxClass->id,
+            'name_en' => 'Store B Tea',
+            'name_ar' => 'شاي فرع ب',
+        ]);
+        $variantB = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeB->id,
+            'product_id' => $productB->id,
+            'uom_id' => $uomA->id,
+        ]);
+
+        $admin = $this->createUserWithRole(Roles::COMPANY_ADMIN, null);
+        $this->actingAs($admin);
+        setPermissionsTeamId($this->company->id);
+
+        // Without selecting a store, RPC returns store-selection error cleanly
+        $noStoreComponent = Livewire::test(PosTerminal::class);
+        $noStoreRes = $noStoreComponent->instance()->getLocalizedCartLabels([$variantA->id]);
+        $this->assertFalse($noStoreRes['success']);
+        $this->assertSame(__('pos.select_store_first'), $noStoreRes['message']);
+
+        // With Store A selected in English
+        app(LocaleService::class)->setCurrentLocale('en');
+        $component = Livewire::test(PosTerminal::class)
+            ->call('changeStore', $this->storeA->id);
+
+        $enRes = $component->instance()->getLocalizedCartLabels([$variantA->id, $variantB->id, 0, -1]);
+        $this->assertTrue($enRes['success']);
+        $this->assertArrayHasKey($variantA->id, $enRes['data']['variants']);
+        $this->assertArrayNotHasKey($variantB->id, $enRes['data']['variants']);
+        $this->assertSame('Espresso Roast - 500g', $enRes['data']['variants'][$variantA->id]['name']);
+        $this->assertSame('Bag', $enRes['data']['variants'][$variantA->id]['uom_name']);
+
+        // Empty/invalid-only IDs return an empty map cleanly
+        $emptyRes = $component->instance()->getLocalizedCartLabels(['invalid', 0]);
+        $this->assertTrue($emptyRes['success']);
+        $this->assertSame([], $emptyRes['data']['variants']);
+
+        // Switch locale to Arabic and re-fetch
+        app(LocaleService::class)->setCurrentLocale('ar');
+        $arRes = $component->instance()->getLocalizedCartLabels([$variantA->id]);
+        $this->assertTrue($arRes['success']);
+        $this->assertSame('قهوة إسبريسو - 500 جم', $arRes['data']['variants'][$variantA->id]['name']);
+        $this->assertSame('كيس', $arRes['data']['variants'][$variantA->id]['uom_name']);
     }
 }

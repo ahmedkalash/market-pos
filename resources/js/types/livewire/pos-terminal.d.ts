@@ -244,6 +244,26 @@ interface PosTerminalWire {
         notes: string | null;
     }>>;
 
+    /**
+     * Switch the active POS interface language and reload the terminal in the chosen locale.
+     */
+    switchLocale(locale: string): Promise<void>;
+
+    /**
+     * Fetch localized display names and UOM labels for a list of cart variant IDs.
+     */
+    getLocalizedCartLabels(variantIds: number[]): Promise<{
+        success: boolean;
+        data: {
+            variants: Record<number, {
+                name: string;
+                uom_name: string;
+            }>;
+        } | null;
+        message: string | null;
+        errors: Record<string, string[]>;
+    }>;
+
     // -------------------------------------------------------------------------
     // Standard Livewire $wire helpers
     // -------------------------------------------------------------------------

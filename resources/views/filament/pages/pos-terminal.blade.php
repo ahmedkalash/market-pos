@@ -173,7 +173,7 @@
                     @php
                         $isArabicLocale = app()->getLocale() === 'ar';
                         $nextLocale = $isArabicLocale ? 'en' : 'ar';
-                        $nextLocaleLabel = $isArabicLocale ? 'EN' : 'AR';
+                        $nextLocaleLabel = $isArabicLocale ? 'EN' : 'ع';
                     @endphp
                     <button type="button"
                             @click="switchPosLanguage('{{ $nextLocale }}')"
@@ -387,14 +387,16 @@
                 <div class="px-5 pt-3 pb-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
                     <!-- Modals Buttons Row -->
                     <div class="grid grid-cols-2 gap-4 mb-4">
-                        <button @click="openGlobalDiscountModal()" class="flex justify-between items-center bg-white border border-gray-200 rounded-lg p-2.5 text-sm font-semibold hover:border-primary-300 transition-colors text-start shadow-sm" :class="globalDiscountAmount > 0 ? 'border-primary-300 bg-primary-50/50' : ''">
+                        <button @click="openGlobalDiscountModal()"
+                                class="flex justify-between items-center bg-white border border-gray-200 rounded-lg p-2.5 text-sm font-semibold transition-colors text-start shadow-sm"
+                                :class="isGlobalDiscountViolated ? 'border-danger-400 bg-danger-50 ring-1 ring-danger-200 hover:border-danger-500' : (globalDiscountAmount > 0 ? 'border-primary-300 bg-primary-50/50 hover:border-primary-400' : 'hover:border-primary-300')">
                             <div class="flex items-center gap-1">
-                                <span class="text-[11px] font-bold text-gray-500 uppercase tracking-wide">{{ __('pos.global_discount_btn') }}</span>
-                                <span class="text-gray-400 hover:text-gray-600 cursor-help" title="{{ __('pos.global_discount_tooltip') }}">
+                                <span class="text-[11px] font-bold uppercase tracking-wide" :class="isGlobalDiscountViolated ? 'text-danger-700' : 'text-gray-500'">{{ __('pos.global_discount_btn') }}</span>
+                                <span class="cursor-help" :class="isGlobalDiscountViolated ? 'text-danger-500 hover:text-danger-700' : 'text-gray-400 hover:text-gray-600'" title="{{ __('pos.global_discount_tooltip') }}">
                                     <i class="ph ph-info text-xs"></i>
                                 </span>
                             </div>
-                            <span class="text-gray-800 font-bold" x-text="globalDiscountAmount > 0 ? (globalDiscountType === 'percentage' ? globalDiscountAmount + '% (' + currencySymbol + ' ' + cartGlobalDiscount.toFixed(2) + ')' : currencySymbol + ' ' + parseFloat(globalDiscountAmount).toFixed(2)) : '{{ __('pos.add') }}'"></span>
+                            <span class="font-bold" :class="isGlobalDiscountViolated ? 'text-danger-700' : 'text-gray-800'" x-text="globalDiscountAmount > 0 ? (globalDiscountType === 'percentage' ? globalDiscountAmount + '% (' + currencySymbol + ' ' + cartGlobalDiscount.toFixed(2) + ')' : currencySymbol + ' ' + parseFloat(globalDiscountAmount).toFixed(2)) : '{{ __('pos.add') }}'"></span>
                         </button>
                         <button @click="openShippingModal()" class="flex justify-between items-center bg-white border border-gray-200 rounded-lg p-2.5 text-sm font-semibold hover:border-primary-300 transition-colors text-start shadow-sm" :class="(shippingDestinationId || shippingCost > 0) ? 'border-primary-300 bg-primary-50/50' : ''">
                             <div class="flex items-center gap-1">
@@ -406,6 +408,16 @@
                             <span class="text-gray-800 font-bold" x-text="(shippingDestinationId || shippingCost > 0) ? currencySymbol + ' ' + parseFloat(shippingCost || 0).toFixed(2) : '{{ __('pos.add') }}'"></span>
                         </button>
                     </div>
+
+                    <!-- Global Discount Violation Inline Warning -->
+                    <button type="button"
+                            x-show="isGlobalDiscountViolated"
+                            @click="openGlobalDiscountModal()"
+                            class="w-full mb-3 px-3 py-2 bg-danger-50 border border-danger-200 text-danger-700 rounded-lg text-[11px] font-bold flex items-center gap-2 text-start hover:bg-danger-100 transition-colors"
+                            x-cloak>
+                        <i class="ph ph-warning-circle text-sm shrink-0 text-danger-600"></i>
+                        <span x-text="globalDiscountViolationMessage"></span>
+                    </button>
 
                     <!-- Totals Grid Display -->
                     <div class="grid grid-cols-2 gap-2 mb-2 px-1 text-[11px] font-bold">
@@ -715,7 +727,7 @@
                                             <!-- Max Allowed Discount Badge (Switches dynamically between % and Currency) -->
                                             <span class="text-[10px] font-extrabold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200"
                                                   x-text="modalData.type === 'percentage'
-                                                      ? '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + ((modalData.unitPrice || 0) > 0 ? Math.max(0, (((modalData.unitPrice || 0) - (modalData.minAllowed || 0)) / (modalData.unitPrice || 1)) * 100).toFixed(1) + '%' : '0%')
+                                                      ? '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + itemModalMaxPercentage.toFixed(2) + '%'
                                                       : '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + Math.max(0, (modalData.unitPrice || 0) - (modalData.minAllowed || 0)).toFixed(2) + ' ' + currencySymbol">
                                             </span>
                                             <span class="text-[9px] font-bold text-primary-500 bg-primary-50 px-1.5 py-0.5 rounded">{{ __('pos.applied_per_unit') }}</span>
@@ -750,6 +762,12 @@
                                 <button @click="closeModal()" class="text-gray-400 hover:text-gray-600"><i class="ph ph-x text-lg"></i></button>
                             </div>
 
+                            <!-- No Discount Room Warning -->
+                            <div x-show="cartMaxGlobalDiscount <= 0" class="mx-4 mt-4 p-3 bg-warning-50 text-warning-700 text-xs font-bold rounded-lg border border-warning-200 flex items-start gap-2">
+                                <i class="ph ph-info text-base shrink-0"></i>
+                                <span>{{ __('pos.no_global_discount_room') }}</span>
+                            </div>
+
                             <!-- Error Message -->
                             <div x-show="modalData.error" class="mx-4 mt-4 p-3 bg-danger-50 text-danger-600 text-xs font-bold rounded-lg border border-danger-100 flex items-start gap-2">
                                 <i class="ph ph-warning-circle text-base"></i>
@@ -763,47 +781,53 @@
                                         <span class="text-gray-500 font-semibold">{{ __('pos.gross_total') }}</span>
                                         <span class="text-gray-800 font-bold" x-text="currencySymbol + ' ' + cartSubtotal.toFixed(2)"></span>
                                     </div>
+                                    <div x-show="cartItemsDiscountTotal > 0" class="flex justify-between items-center text-xs">
+                                        <span class="text-gray-500 font-semibold">{{ __('pos.line_items_discount') }}</span>
+                                        <span class="text-danger-600 font-bold" x-text="'- ' + currencySymbol + ' ' + cartItemsDiscountTotal.toFixed(2)"></span>
+                                    </div>
                                     <div class="flex justify-between items-center text-xs">
                                         <span class="text-gray-500 font-semibold">{{ __('pos.min_allowed_total') }}</span>
                                         <span class="text-warning-600 font-bold" x-text="currencySymbol + ' ' + (modalData.minAllowedTotal || 0).toFixed(2)"></span>
                                     </div>
                                     <div class="border-t border-gray-200 pt-2 flex justify-between items-center text-xs">
                                         <span class="text-gray-700 font-bold">{{ __('pos.final_total_after_discount') }}</span>
-                                        <span class="text-primary-600 font-extrabold text-sm" x-text="currencySymbol + ' ' + Math.max(0, (modalData.subtotal || 0) - (modalData.type === 'percentage' ? ((modalData.subtotal || 0) * ((modalData.amount || 0) / 100)) : (modalData.amount || 0))).toFixed(2)"></span>
+                                        <span class="text-primary-600 font-extrabold text-sm" x-text="currencySymbol + ' ' + globalModalFinalTotal.toFixed(2)"></span>
                                     </div>
                                 </div>
 
-                                <div>
-                                    <label class="text-[11px] font-bold text-gray-500 uppercase tracking-wide">{{ __('pos.discount_type') }}</label>
-                                    <div class="flex mt-1.5 border border-gray-200 rounded-lg overflow-hidden p-0.5 bg-gray-50">
-                                        <button @click="modalData.type = 'percentage'; modalData.error = ''" :class="modalData.type === 'percentage' ? 'bg-white text-primary-600 font-bold shadow-sm' : 'text-gray-500'" class="flex-1 py-1.5 text-sm rounded-md transition-all">{{ __('pos.percentage') }}</button>
-                                        <button @click="modalData.type = 'fixed'; modalData.error = ''" :class="modalData.type === 'fixed' ? 'bg-white text-primary-600 font-bold shadow-sm' : 'text-gray-500'" class="flex-1 py-1.5 text-sm rounded-md transition-all">{{ __('pos.fixed_amount') }}</button>
+                                <div class="space-y-4" :class="cartMaxGlobalDiscount <= 0 ? 'opacity-50 pointer-events-none' : ''">
+                                    <div>
+                                        <label class="text-[11px] font-bold text-gray-500 uppercase tracking-wide">{{ __('pos.discount_type') }}</label>
+                                        <div class="flex mt-1.5 border border-gray-200 rounded-lg overflow-hidden p-0.5 bg-gray-50">
+                                            <button @click="modalData.type = 'percentage'; modalData.error = ''" :class="modalData.type === 'percentage' ? 'bg-white text-primary-600 font-bold shadow-sm' : 'text-gray-500'" class="flex-1 py-1.5 text-sm rounded-md transition-all">{{ __('pos.percentage') }}</button>
+                                            <button @click="modalData.type = 'fixed'; modalData.error = ''" :class="modalData.type === 'fixed' ? 'bg-white text-primary-600 font-bold shadow-sm' : 'text-gray-500'" class="flex-1 py-1.5 text-sm rounded-md transition-all">{{ __('pos.fixed_amount') }}</button>
+                                        </div>
                                     </div>
-                                </div>
-                                <div>
-                                    <div class="flex justify-between items-center mb-1">
-                                        <label class="text-[11px] font-bold text-gray-500 uppercase tracking-wide">{{ __('pos.discount_amount') }}</label>
-                                        <!-- Max Allowed Global Discount Badge (Switches dynamically between % and Currency) -->
-                                        <span class="text-[10px] font-extrabold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200"
-                                              x-text="modalData.type === 'percentage'
-                                                  ? '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + ((modalData.subtotal || 0) > 0 ? Math.max(0, (((modalData.subtotal || 0) - (modalData.minAllowedTotal || 0)) / (modalData.subtotal || 1)) * 100).toFixed(1) + '%' : '0%')
-                                                  : '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + Math.max(0, (modalData.subtotal || 0) - (modalData.minAllowedTotal || 0)).toFixed(2) + ' ' + currencySymbol">
-                                        </span>
-                                    </div>
-                                    <div class="relative mt-1.5 flex items-center">
-                                        <input type="number" x-model.number="modalData.amount" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center" min="0" :class="modalData.type === 'fixed' ? 'ps-8 pe-4' : 'ps-4 pe-8'">
+                                    <div>
+                                        <div class="flex justify-between items-center mb-1">
+                                            <label class="text-[11px] font-bold text-gray-500 uppercase tracking-wide">{{ __('pos.discount_amount') }}</label>
+                                            <!-- Max Allowed Global Discount Badge (Switches dynamically between % and Currency) -->
+                                            <span class="text-[10px] font-extrabold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200"
+                                                  x-text="modalData.type === 'percentage'
+                                                      ? '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + globalModalMaxPercentage.toFixed(2) + '%'
+                                                      : '{{ __('pos.max_allowed_discount', ['max' => '']) }}' + Math.max(0, (modalData.subtotal || 0) - (modalData.minAllowedTotal || 0)).toFixed(2) + ' ' + currencySymbol">
+                                            </span>
+                                        </div>
+                                        <div class="relative mt-1.5 flex items-center">
+                                            <input type="number" x-model.number="modalData.amount" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center" min="0" :class="modalData.type === 'fixed' ? 'ps-8 pe-4' : 'ps-4 pe-8'">
 
-                                        <span x-show="modalData.type === 'fixed'" class="absolute start-3 text-gray-400 text-sm font-bold" x-text="currencySymbol"></span>
-                                        <span x-show="modalData.type === 'percentage'" class="absolute end-3 text-gray-400 text-sm font-bold">%</span>
-                                    </div>
-                                    <div x-show="modalData.type === 'percentage' && modalData.amount > 0" class="mt-1 text-center text-xs font-bold text-primary-600">
-                                        = <span x-text="currencySymbol + ' ' + ((modalData.subtotal || 0) * ((modalData.amount || 0) / 100)).toFixed(2)"></span> {{ __('pos.discount_value') }}
+                                            <span x-show="modalData.type === 'fixed'" class="absolute start-3 text-gray-400 text-sm font-bold" x-text="currencySymbol"></span>
+                                            <span x-show="modalData.type === 'percentage'" class="absolute end-3 text-gray-400 text-sm font-bold">%</span>
+                                        </div>
+                                        <div x-show="modalData.type === 'percentage' && modalData.amount > 0" class="mt-1 text-center text-xs font-bold text-primary-600">
+                                            = <span x-text="currencySymbol + ' ' + globalModalCalculatedDiscount.toFixed(2)"></span> {{ __('pos.discount_value') }}
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                             <div class="p-4 border-t border-gray-100 flex gap-2 bg-gray-50/50 rounded-b-xl">
-                                <button @click="modalData.amount = 0; applyGlobalDiscount()" class="flex-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 py-2.5 rounded-lg font-bold text-sm shadow-sm">{{ __('pos.clear_discount') }}</button>
-                                <button @click="applyGlobalDiscount()" class="flex-1 bg-primary-600 hover:bg-primary-700 text-white py-2.5 rounded-lg font-bold text-sm shadow-sm">{{ __('pos.apply_discount') }}</button>
+                                <button @click="modalData.amount = 0; applyGlobalDiscount()" :disabled="cartMaxGlobalDiscount <= 0 && globalDiscountAmount <= 0" class="flex-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 py-2.5 rounded-lg font-bold text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">{{ __('pos.clear_discount') }}</button>
+                                <button @click="applyGlobalDiscount()" :disabled="cartMaxGlobalDiscount <= 0" class="flex-1 bg-primary-600 hover:bg-primary-700 text-white py-2.5 rounded-lg font-bold text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">{{ __('pos.apply_discount') }}</button>
                             </div>
                         </div>
                     </template>
@@ -1912,16 +1936,43 @@
                     return this.selectedCustomerName.charAt(0).toUpperCase();
                 },
 
+                roundMoney(amount) {
+                    return Math.round(((parseFloat(amount) || 0) + Number.EPSILON) * 100) / 100;
+                },
+
+                floorPercentage(pct) {
+                    return Math.floor((Math.max(0, pct) * 100) + 1e-9) / 100;
+                },
+
+                getItemUnitPrice(item) {
+                    return item.priceType === 'wholesale' ? item.wholesale_price : item.retail_price;
+                },
+
+                getItemMinAllowedPrice(item) {
+                    const isNegotiable = item.priceType === 'wholesale'
+                        ? !!item.wholesale_is_price_negotiable
+                        : !!item.retail_is_price_negotiable;
+
+                    if (!isNegotiable) {
+                        return this.getItemUnitPrice(item);
+                    }
+
+                    const minPrice = item.priceType === 'wholesale'
+                        ? item.min_wholesale_price
+                        : item.min_retail_price;
+
+                    return parseFloat(minPrice) || 0;
+                },
+
                 get cartSubtotal() {
                     return this.cart.reduce((sum, item) => {
-                        let activePrice = item.priceType === 'wholesale' ? item.wholesale_price : item.retail_price;
-                        return sum + (activePrice * item.qty);
+                        return sum + (this.getItemUnitPrice(item) * item.qty);
                     }, 0);
                 },
 
                 get cartItemsDiscountTotal() {
                     return this.cart.reduce((sum, item) => {
-                        let activePrice = item.priceType === 'wholesale' ? item.wholesale_price : item.retail_price;
+                        let activePrice = this.getItemUnitPrice(item);
                         let itemDiscount = item.discountType === 'percentage'
                             ? (activePrice * (item.discountAmount / 100))
                             : (parseFloat(item.discountAmount) || 0);
@@ -1939,6 +1990,64 @@
                         ? (base * ((parseFloat(this.globalDiscountAmount) || 0) / 100))
                         : (parseFloat(this.globalDiscountAmount) || 0);
                     return Math.min(discount, base);
+                },
+
+                get cartMinAllowedTotal() {
+                    return this.roundMoney(
+                        this.cart.reduce((sum, item) => sum + (this.getItemMinAllowedPrice(item) * item.qty), 0)
+                    );
+                },
+
+                get cartMaxGlobalDiscount() {
+                    return Math.max(0, this.roundMoney(this.cartSubtotalAfterItemsDiscount - this.cartMinAllowedTotal));
+                },
+
+                get isGlobalDiscountViolated() {
+                    if (this.cart.length === 0 || this.cartGlobalDiscount <= 0) {
+                        return false;
+                    }
+
+                    return this.roundMoney(this.cartSubtotalAfterItemsDiscount - this.cartGlobalDiscount) < this.cartMinAllowedTotal;
+                },
+
+                get globalDiscountViolationMessage() {
+                    return @js(__('pos.global_discount_exceeds_minimum_banner', ['max' => '__MAX__']))
+                        .replace('__MAX__', `${this.currencySymbol} ${this.cartMaxGlobalDiscount.toFixed(2)}`);
+                },
+
+                get globalModalCalculatedDiscount() {
+                    const subtotal = this.modalData.subtotal || 0;
+                    const amount = parseFloat(this.modalData.amount) || 0;
+
+                    return this.modalData.type === 'percentage'
+                        ? (subtotal * (amount / 100))
+                        : amount;
+                },
+
+                get globalModalFinalTotal() {
+                    return Math.max(0, (this.modalData.subtotal || 0) - this.globalModalCalculatedDiscount);
+                },
+
+                get globalModalMaxPercentage() {
+                    const subtotal = this.modalData.subtotal || 0;
+                    if (subtotal <= 0) {
+                        return 0;
+                    }
+
+                    const room = Math.max(0, subtotal - (this.modalData.minAllowedTotal || 0));
+
+                    return this.floorPercentage((room / subtotal) * 100);
+                },
+
+                get itemModalMaxPercentage() {
+                    const unitPrice = this.modalData.unitPrice || 0;
+                    if (unitPrice <= 0) {
+                        return 0;
+                    }
+
+                    const room = Math.max(0, unitPrice - (this.modalData.minAllowed || 0));
+
+                    return this.floorPercentage((room / unitPrice) * 100);
                 },
 
                 get cartTotalDiscounts() {
@@ -1964,6 +2073,10 @@
                 },
 
                 get hasInvalidCartItems() {
+                    if (this.isGlobalDiscountViolated) {
+                        return true;
+                    }
+
                     return this.cart.some(item => {
                         const wholesaleViolated = item.priceType === 'wholesale' && item.wholesale_qty_threshold > 0 && item.qty < item.wholesale_qty_threshold;
                         const stockViolated = item.stock !== undefined && item.qty > item.stock;
@@ -2104,6 +2217,11 @@
 
                 removeItem(index) {
                     this.cart.splice(index, 1);
+
+                    if (this.cart.length === 0) {
+                        this.globalDiscountAmount = 0;
+                        this.globalDiscountType = 'fixed';
+                    }
                 },
 
                 confirmClearCart() {
@@ -2151,9 +2269,9 @@
                     const item = this.cart[index];
                     if (!item) return;
 
-                    const isNegotiable = item.priceType === 'wholesale' ? item.wholesale_is_price_negotiable : item.retail_is_price_negotiable;
-                    const minAllowed = item.priceType === 'wholesale' ? item.min_wholesale_price : item.min_retail_price;
-                    const unitPrice = item.priceType === 'wholesale' ? item.wholesale_price : item.retail_price;
+                    const isNegotiable = item.priceType === 'wholesale' ? !!item.wholesale_is_price_negotiable : !!item.retail_is_price_negotiable;
+                    const unitPrice = this.getItemUnitPrice(item);
+                    const minAllowed = this.getItemMinAllowedPrice(item);
 
                     this.openModal('itemDiscount', {
                         index: index,
@@ -2168,14 +2286,14 @@
                 },
                 applyItemDiscount() {
                     const idx = this.modalData.index;
-                    let amount = parseFloat(this.modalData.amount) || 0;
+                    let amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
                     let calculatedFixedDiscount = this.modalData.type === 'percentage'
                         ? (this.modalData.unitPrice * (amount / 100))
                         : amount;
 
                     let finalPrice = this.modalData.unitPrice - calculatedFixedDiscount;
 
-                    if (amount > 0 && Math.round(finalPrice * 100) < Math.round((this.modalData.minAllowed || 0) * 100)) {
+                    if (amount > 0 && this.roundMoney(finalPrice) < this.roundMoney(this.modalData.minAllowed || 0)) {
                         this.modalData.error = `{{ __('pos.discount_exceeds_minimum') }} (${this.currencySymbol} ${(this.modalData.minAllowed || 0).toFixed(2)})`;
                         return; // Prevent applying
                     }
@@ -2222,28 +2340,23 @@
 
                 // 3. Global Discount
                 openGlobalDiscountModal() {
-                    let minAllowedTotal = this.cart.reduce((sum, item) => {
-                        let minPrice = item.priceType === 'wholesale' ? item.min_wholesale_price : item.min_retail_price;
-                        return sum + (minPrice * item.qty);
-                    }, 0);
-
                     this.openModal('globalDiscount', {
                         type: this.globalDiscountType,
                         amount: this.globalDiscountAmount,
                         subtotal: this.cartSubtotalAfterItemsDiscount,
-                        minAllowedTotal: minAllowedTotal,
+                        minAllowedTotal: this.cartMinAllowedTotal,
                         error: ''
                     });
                 },
                 applyGlobalDiscount() {
-                    let amount = parseFloat(this.modalData.amount) || 0;
+                    let amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
                     let calculatedFixedDiscount = this.modalData.type === 'percentage'
                         ? (this.modalData.subtotal * (amount / 100))
                         : amount;
 
                     let finalTotal = this.modalData.subtotal - calculatedFixedDiscount;
 
-                    if (amount > 0 && Math.round(finalTotal * 100) < Math.round(((this.modalData.minAllowedTotal || 0)) * 100)) {
+                    if (amount > 0 && this.roundMoney(finalTotal) < this.roundMoney(this.modalData.minAllowedTotal || 0)) {
                         this.modalData.error = `{{ __('pos.discount_exceeds_minimum_total') }} (${this.currencySymbol} ${(this.modalData.minAllowedTotal || 0).toFixed(2)})`;
                         return;
                     }
@@ -2738,7 +2851,7 @@
                     return `pos_lang_switch_state_${@js($this->user->company_id)}_${@js(auth()->id())}`;
                 },
 
-                restoreLangSwitchState() {
+                async restoreLangSwitchState() {
                     const storageKey = this.getLangSwitchStorageKey();
                     const raw = sessionStorage.getItem(storageKey);
                     if (!raw) return;
@@ -2769,6 +2882,26 @@
                         if (saved.selectedCategoryId) {
                             this.selectedCategoryId = saved.selectedCategoryId;
                             this.$wire.set('categoryId', saved.selectedCategoryId);
+                        }
+
+                        if (this.cart.length > 0) {
+                            const variantIds = [...new Set(this.cart.map(item => item.variant_id).filter(Boolean))];
+                            if (variantIds.length > 0) {
+                                const response = await this.$wire.getLocalizedCartLabels(variantIds);
+                                const localizedVariants = response?.success ? response.data?.variants : null;
+                                if (localizedVariants) {
+                                    this.cart = this.cart.map((item) => {
+                                        const localized = localizedVariants[item.variant_id] ?? localizedVariants[String(item.variant_id)];
+                                        if (!localized) return item;
+
+                                        return {
+                                            ...item,
+                                            name: localized.name ?? item.name,
+                                            uom_name: localized.uom_name ?? item.uom_name,
+                                        };
+                                    });
+                                }
+                            }
                         }
                     } catch (e) {
                         console.error('Failed to restore POS state after language switch', e);
