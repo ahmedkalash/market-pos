@@ -2105,7 +2105,7 @@
 
                 get shortageAmount() {
                     if (this.checkoutModalData.paymentMethod !== 'cash') return 0;
-                    const tendered = parseFloat(this.checkoutModalData.amountTendered) || 0;
+                    const tendered = Math.max(0, parseFloat(this.checkoutModalData.amountTendered) || 0);
                     const diff = this.cartTotal - tendered;
                     return diff > 0 ? Math.round(diff * 100) / 100 : 0;
                 },
@@ -2453,7 +2453,7 @@
                 },
                 applyShipping() {
                     this.modalData.error = '';
-                    let cost = parseFloat(this.modalData.cost) || 0;
+                    let cost = Math.max(0, parseFloat(this.modalData.cost) || 0);
                     let destId = this.modalData.destinationId ? parseInt(this.modalData.destinationId) : null;
 
                     if (cost > 0 && !destId) {
