@@ -170,6 +170,15 @@
                         <span x-show="heldCartsCount > 0" x-text="heldCartsCount" class="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold leading-none"></span>
                     </button>
                     <button @click="toggleFullscreen()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"><i class="ph ph-corners-out text-xl"></i></button>
+                    <button type="button"
+                            @click="toggleSoundMute()"
+                            :aria-pressed="isSoundMuted ? 'true' : 'false'"
+                            :aria-label="isSoundMuted ? @js(__('pos.unmute_sound')) : @js(__('pos.mute_sound'))"
+                            :title="isSoundMuted ? @js(__('pos.sound_off')) : @js(__('pos.sound_on'))"
+                            :class="isSoundMuted ? 'text-amber-600 bg-amber-50 border border-amber-200 hover:bg-amber-100' : 'text-gray-400 hover:text-gray-700 hover:bg-gray-100'"
+                            class="w-9 h-9 flex items-center justify-center rounded-lg transition-colors">
+                        <i class="ph text-xl" :class="isSoundMuted ? 'ph-speaker-slash' : 'ph-speaker-high'"></i>
+                    </button>
                     @php
                         $isArabicLocale = app()->getLocale() === 'ar';
                         $nextLocale = $isArabicLocale ? 'en' : 'ar';
@@ -510,7 +519,7 @@
                                         $isOutOfStock = ($product['stock'] ?? 0) <= 0;
                                     @endphp
                                     <div class="bg-white rounded-2xl border border-gray-200 p-3 flex flex-col shadow-sm transition-all h-full {{ $isOutOfStock ? 'opacity-60 cursor-not-allowed' : 'hover:shadow-md hover:border-primary-200 cursor-pointer group' }}"
-                                         @click="{{ $isOutOfStock ? 'null' : 'addToCart(' . Js::from($product) . ')' }}">
+                                         @click="{{ $isOutOfStock ? "playSound('warning')" : 'addToCart(' . Js::from($product) . ')' }}">
                                         <div class="aspect-square bg-gray-50 rounded-xl mb-3 overflow-hidden flex items-center justify-center border border-gray-100 relative">
                                             @if($isOutOfStock)
                                                 <span class="absolute top-2 start-2 bg-danger-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow uppercase tracking-wider z-10">
@@ -1033,7 +1042,7 @@
                             </div>
                             <div class="p-4 bg-gray-50/70 border-t border-gray-100 flex gap-2.5">
                                 <button @click="closeModal()" class="flex-1 bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 py-2.5 rounded-xl font-bold text-xs shadow-sm transition-colors">{{ __('pos.cancel') }}</button>
-                                <button @click="clearCart(); closeModal()" class="flex-1 bg-danger-600 hover:bg-danger-700 text-white py-2.5 rounded-xl font-bold text-xs shadow-sm transition-colors">{{ __('pos.confirm_clear') }}</button>
+                                <button @click="confirmAndClearCart()" class="flex-1 bg-danger-600 hover:bg-danger-700 text-white py-2.5 rounded-xl font-bold text-xs shadow-sm transition-colors">{{ __('pos.confirm_clear') }}</button>
                             </div>
                         </div>
                     </template>
@@ -1820,6 +1829,7 @@
                 // Local processing & Modal state
                 isProcessing: false,
                 isSavingCustomer: false,
+                isSoundMuted: false,
                 showSuccessModal: false,
                 completedInvoiceNumber: '',
                 completedInvoiceTotal: 0,
@@ -1867,6 +1877,12 @@
 
                 init() {
                     this.restoreLangSwitchState();
+                    this.isSoundMuted = window.PosSoundEngine ? window.PosSoundEngine.isMuted() : false;
+
+                    this._soundStateHandler = (e) => {
+                        this.isSoundMuted = Boolean(e.detail?.muted);
+                    };
+                    window.addEventListener('pos-sound-state-changed', this._soundStateHandler);
 
                     window.addEventListener('keydown', (e) => {
                         // Handle Escape to close active modal
@@ -1926,6 +1942,13 @@
                     window.addEventListener('cart-held-successful', (e) => {
                         this.handleCartHeld(e.detail ? (e.detail[0] || e.detail) : null);
                     });
+                },
+
+                destroy() {
+                    if (this._soundStateHandler) {
+                        window.removeEventListener('pos-sound-state-changed', this._soundStateHandler);
+                        this._soundStateHandler = null;
+                    }
                 },
 
                 get selectedCategoryName() {
@@ -2148,6 +2171,7 @@
                         const response = await this.$wire.createCustomer(this.modalData.customer);
 
                         if (!RpcHandler.handle(response, this.modalData, ['name', 'phone', 'email', 'address'])) {
+                            this.playSound('error');
                             return;
                         }
 
@@ -2155,10 +2179,12 @@
                         this.customers.push(created);
                         this.selectCustomer(created);
                         this.closeModal();
+                        this.playSound('action_success');
 
                     } catch (e) {
                         console.error('RPC Network Failure', e);
                         this.modalData.error = e?.message || '{{ __('pos.network_error') }}';
+                        this.playSound('error');
                     } finally {
                         this.isSavingCustomer = false;
                     }
@@ -2171,15 +2197,18 @@
 
                 addToCart(product) {
                     if (product.stock !== undefined && product.stock <= 0) {
+                        this.playSound('warning');
                         return;
                     }
 
                     const existing = this.cart.find(item => item.variant_id === product.id);
                     if (existing) {
                         if (existing.stock !== undefined && existing.qty >= existing.stock) {
+                            this.playSound('warning');
                             return;
                         }
                         existing.qty++;
+                        this.playSound('scan_add');
                     } else {
                         this.cart.unshift({
                             variant_id: product.id,
@@ -2199,6 +2228,7 @@
                             discountType: 'fixed',
                             discountAmount: 0,
                         });
+                        this.playSound('scan_add');
                     }
                 },
 
@@ -2212,10 +2242,12 @@
                     }
 
                     if (delta > 0 && item.stock !== undefined && item.qty >= item.stock) {
+                        this.playSound('warning');
                         return;
                     }
 
                     item.qty += delta;
+                    this.playSound(delta > 0 ? 'scan_add' : 'item_removed');
 
                     // Note: Do NOT silently switch wholesale to retail if qty < threshold!
                     // An inline warning is displayed and checkout is blocked until resolved.
@@ -2234,11 +2266,19 @@
                         this.globalDiscountAmount = 0;
                         this.globalDiscountType = 'fixed';
                     }
+
+                    this.playSound('item_removed');
                 },
 
                 confirmClearCart() {
                     if (this.cart.length === 0) return;
                     this.openModal('confirmClearCart');
+                },
+
+                confirmAndClearCart() {
+                    this.clearCart();
+                    this.closeModal();
+                    this.playSound('item_removed');
                 },
 
                 clearCart() {
@@ -2307,6 +2347,7 @@
 
                     if (amount > 0 && this.roundMoney(finalPrice) < this.roundMoney(this.modalData.minAllowed || 0)) {
                         this.modalData.error = `{{ __('pos.discount_exceeds_minimum') }} (${this.currencySymbol} ${(this.modalData.minAllowed || 0).toFixed(2)})`;
+                        this.playSound('warning');
                         return; // Prevent applying
                     }
 
@@ -2372,6 +2413,7 @@
 
                     if (amount > 0 && this.roundMoney(finalTotal) < this.roundMoney(this.modalData.minAllowedTotal || 0)) {
                         this.modalData.error = `{{ __('pos.discount_exceeds_minimum_total') }} (${this.currencySymbol} ${(this.modalData.minAllowedTotal || 0).toFixed(2)})`;
+                        this.playSound('warning');
                         return;
                     }
 
@@ -2430,6 +2472,7 @@
                         });
                         console.log('RPC Response for createShippingDestination:', response);
                         if (!RpcHandler.handle(response, this.modalData, ['name', 'cost'])) {
+                            this.playSound('error');
                             return;
                         }
 
@@ -2440,6 +2483,7 @@
                         this.modalData.address = created.name;
                         this.newDestination = { name: '', cost: 0 };
                         this.showNewDestinationForm = false;
+                        this.playSound('action_success');
 
                         this.$nextTick(() => {
                             const selectEl = document.getElementById('shippingDestinationSelect');
@@ -2449,6 +2493,7 @@
                     } catch (e) {
                         console.error('RPC Network Failure', e);
                         this.modalData.error = e?.message || '{{ __('pos.network_error') }}';
+                        this.playSound('error');
                     }
                 },
                 applyShipping() {
@@ -2458,6 +2503,7 @@
 
                     if (cost > 0 && !destId) {
                         this.modalData.error = '{{ __('pos.shipping_destination_required') }}';
+                        this.playSound('warning');
                         return;
                     }
 
@@ -2478,6 +2524,18 @@
                         });
                     } else if (document.exitFullscreen) {
                         document.exitFullscreen();
+                    }
+                },
+
+                playSound(type) {
+                    window.PosSoundEngine?.play(type);
+                },
+
+                toggleSoundMute() {
+                    if (!window.PosSoundEngine) return;
+                    this.isSoundMuted = window.PosSoundEngine.toggleMute();
+                    if (!this.isSoundMuted) {
+                        this.playSound('scan_add');
                     }
                 },
 
@@ -2544,13 +2602,19 @@
                         draft_invoice_id: this.resumedInvoiceId || null,
                         hold_reference: this.resumedHoldReference || null,
                         extra_items: this.extraItems,
+                    }).catch(() => {
+                        this.playSound('error');
                     }).finally(() => {
                         this.isProcessing = false;
                     });
                 },
 
                 openHoldModal() {
-                    if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems) return;
+                    if (this.cart.length === 0 || this.isProcessing) return;
+                    if (this.hasInvalidCartItems) {
+                        this.playSound('warning');
+                        return;
+                    }
                     this.holdReferenceInput = this.resumedHoldReference || '';
                     this.shouldPrintHeldSlip = false;
                     this.openModal('holdCart');
@@ -2597,6 +2661,8 @@
                         draft_invoice_id: this.resumedInvoiceId || null,
                         hold_reference: ref,
                         extra_items: this.extraItems,
+                    }).catch(() => {
+                        this.playSound('error');
                     }).finally(() => {
                         this.isProcessing = false;
                     });
@@ -2616,6 +2682,7 @@
 
                     this.showSuccessModal = true;
                     this.clearCart();
+                    this.playSound('checkout_success');
                 },
 
                 closeSuccessModal() {
@@ -2631,6 +2698,7 @@
                     if (!this.pendingResumeDraftId) {
                         this.clearCart();
                     }
+                    this.playSound('action_success');
                     this.focusSearch();
                 },
 
@@ -2646,9 +2714,11 @@
                             this.heldInvoicesList = response.data || [];
                         } else {
                             console.error('Failed to load held invoices', response);
+                            this.playSound('error');
                         }
                     } catch (e) {
                         console.error('Network error loading held invoices', e);
+                        this.playSound('error');
                     } finally {
                         this.isLoadingHeldInvoices = false;
                     }
@@ -2663,9 +2733,11 @@
                             this.heldInvoicesList = response.data || [];
                         } else {
                             console.error('Failed to search held invoices', response);
+                            this.playSound('error');
                         }
                     } catch (e) {
                         console.error('Network error searching held invoices', e);
+                        this.playSound('error');
                     } finally {
                         this.isLoadingHeldInvoices = false;
                     }
@@ -2679,6 +2751,7 @@
                 resumeHeldCart(invoiceId) {
                     if (this.cart.length > 0) {
                         this.pendingResumeDraftId = invoiceId;
+                        this.playSound('warning');
                         this.openModal('cartConflict');
                     } else {
                         this.closeModal();
@@ -2744,6 +2817,7 @@
 
                     this.closeModal();
                     this.pendingResumeDraftId = null;
+                    this.playSound('action_success');
                     this.focusSearch();
                 },
 
@@ -2753,12 +2827,14 @@
                         const response = await this.$wire.fetchDraftInvoice(invoiceId);
                         if (!response || !response.success) {
                             console.error('Failed to resume draft invoice', response);
+                            this.playSound('error');
                             return;
                         }
 
                         this.applyDraftToCart(response.data);
                     } catch (e) {
                         console.error('Error executing draft rehydration', e);
+                        this.playSound('error');
                     } finally {
                         this.isProcessing = false;
                     }
@@ -2804,6 +2880,7 @@
                         const response = await this.$wire.holdAndResumeDraft(formattedCart, metaData, nextDraftId);
                         if (!response || !response.success) {
                             console.error('Failed to hold current cart and resume draft', response);
+                            this.playSound('error');
                             return;
                         }
 
@@ -2814,6 +2891,7 @@
                         this.applyDraftToCart(response.data?.resumed_draft);
                     } catch (e) {
                         console.error('Error holding current cart during conflict resolution', e);
+                        this.playSound('error');
                     } finally {
                         this.isProcessing = false;
                     }
@@ -2853,9 +2931,14 @@
                             if (this.resumedInvoiceId === targetId) {
                                 this.clearCart();
                             }
+
+                            this.playSound('item_removed');
+                        } else {
+                            this.playSound('error');
                         }
                     } catch (e) {
                         console.error('Error discarding held cart', e);
+                        this.playSound('error');
                     } finally {
                         this.openModal('heldCarts');
                         this.discardTargetInvoice = null;

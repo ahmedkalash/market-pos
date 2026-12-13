@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\SaleReturnInvoices\Schemas;
 
 use App\Enums\ExtraItemActionType;
+use App\Enums\SoundType;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -101,10 +102,10 @@ class SaleReturnInvoiceForm
                                             if ($invoice) {
                                                 self::hydrateOriginalInvoiceMetadata($set, $invoice);
                                                 Notification::make()->success()->title(__('sale_return.invoice_found_success'))->send();
-                                                $livewire->dispatch('play-sound-success');
+                                                SoundType::ScanAdd->dispatch($livewire);
                                             } else {
                                                 Notification::make()->warning()->title(__('sale_return.invoice_not_found'))->send();
-                                                $livewire->dispatch('play-sound-error');
+                                                SoundType::Error->dispatch($livewire);
                                             }
                                         }
                                     })
@@ -504,7 +505,7 @@ class SaleReturnInvoiceForm
         $maxReturnable = $originalItem->getRemainingReturnableQuantity();
         if ($maxReturnable <= 0) {
             Notification::make()->warning()->title(__('sale_return.no_remaining_quantity'))->send();
-            $livewire->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
             $livewire->dispatch('focus-barcode');
 
             return;
@@ -519,7 +520,7 @@ class SaleReturnInvoiceForm
 
         if ($alreadyExists) {
             Notification::make()->warning()->title(__('sale_return.item_already_added'))->send();
-            $livewire->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
             $livewire->dispatch('focus-barcode');
 
             return;
@@ -548,7 +549,7 @@ class SaleReturnInvoiceForm
 
         $set('items', $items);
         self::calcTotalAmount($get, $set, $livewire);
-        $livewire->dispatch('play-sound-success');
+        SoundType::ScanAdd->dispatch($livewire);
         $livewire->dispatch('focus-barcode');
     }
 
@@ -700,7 +701,7 @@ class SaleReturnInvoiceForm
                 ->title(__('sale_invoice.negative_total_warning'))
                 ->body(__('sale_invoice.deductions_exceed_total_message'))
                 ->send();
-            $livewire?->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
         }
 
         $set($prefix.'items_refund_total', round($itemsRefundTotal, 2));

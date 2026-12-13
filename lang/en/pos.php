@@ -250,4 +250,8 @@ return [
     'switch_language' => 'Switch Language',
     'global_discount_exceeds_minimum_banner' => 'Invoice discount exceeds the allowed minimum total (Max allowed: :max). Adjust or clear it to continue.',
     'no_global_discount_room' => 'No invoice-level discount room is available for the current cart items.',
+    'sound_on' => 'Sound On (Click to mute)',
+    'sound_off' => 'Sound Muted (Click to unmute)',
+    'mute_sound' => 'Mute sound',
+    'unmute_sound' => 'Unmute sound',
 ];

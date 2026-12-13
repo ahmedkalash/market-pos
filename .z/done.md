@@ -87,10 +87,11 @@
     - [x] Aligned POS Blade UI capability flags and named `invoice.print` route
 - [x] Permissions & roles: apply same as [SaleInvoiceForm](../app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php)
 - [x] Lang change in pos
-
-
-
-
+- [x] Cart management
+- [x] Transaction hold/recall
+- [x] Cashier login
+- [x] Receipt printing
+- [x] sound playing
 ### Phase 4 — Purchasing & Vendors (Weeks 12–13)
 - [x] Vendor management
 - [x] Purchase Invoices (Direct Receiving — existing variants only)

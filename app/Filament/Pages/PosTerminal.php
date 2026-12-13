@@ -8,6 +8,7 @@ use App\Enums\DiscountType;
 use App\Enums\ExtraItemActionType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
+use App\Enums\SoundType;
 use App\Exceptions\BusinessLogicException;
 use App\Models\Customer;
 use App\Models\InvoiceExtraItemPreset;
@@ -213,6 +214,8 @@ class PosTerminal extends Page
                     ->title(__('pos.store_not_found'))
                     ->send();
 
+                $this->dispatchSound(SoundType::Error);
+
                 return;
             }
 
@@ -231,6 +234,8 @@ class PosTerminal extends Page
                 ->title(__('pos.store_switch_failed'))
                 ->body($e->getMessage())
                 ->send();
+
+            $this->dispatchSound(SoundType::Error);
         }
     }
 
@@ -316,7 +321,7 @@ class PosTerminal extends Page
             ? 'update_sale_invoice'
             : 'create_sale_invoice';
 
-        if (! $this->authorizeAction([$draftPermission, 'finalize_sale_invoice'], __('pos.checkout_failed'))) {
+        if (! $this->authorizeAction([$draftPermission, 'finalize_sale_invoice'], __('pos.checkout_failed'), dispatchErrorSound: true)) {
             return;
         }
 
@@ -358,6 +363,8 @@ class PosTerminal extends Page
                 ->body($e->getMessage())
                 ->send();
 
+            $this->dispatchSound(SoundType::Error);
+
             return;
         } catch (ValidationException $e) {
             $errorMessage = $e->validator->errors()->first();
@@ -368,6 +375,8 @@ class PosTerminal extends Page
                 ->body($errorMessage)
                 ->send();
 
+            $this->dispatchSound(SoundType::Error);
+
             return;
         } catch (Throwable $e) {
             Log::error('POS Checkout Failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
@@ -377,6 +386,8 @@ class PosTerminal extends Page
                 ->title(__('pos.checkout_failed'))
                 ->body($e->getMessage())
                 ->send();
+
+            $this->dispatchSound(SoundType::Error);
 
             return;
         }
@@ -424,7 +435,7 @@ class PosTerminal extends Page
             ? 'update_sale_invoice'
             : 'create_sale_invoice';
 
-        if (! $this->authorizeAction([$draftPermission], __('pos.cart_hold_failed'))) {
+        if (! $this->authorizeAction([$draftPermission], __('pos.cart_hold_failed'), dispatchErrorSound: true)) {
             return;
         }
 
@@ -467,6 +478,8 @@ class PosTerminal extends Page
                 ->body($e->getMessage())
                 ->send();
 
+            $this->dispatchSound(SoundType::Error);
+
             return;
         } catch (ValidationException $e) {
             $errorMessage = $e->validator->errors()->first();
@@ -477,6 +490,8 @@ class PosTerminal extends Page
                 ->body($errorMessage)
                 ->send();
 
+            $this->dispatchSound(SoundType::Error);
+
             return;
         } catch (Throwable $e) {
             Log::error('POS Hold Cart Failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
@@ -486,6 +501,8 @@ class PosTerminal extends Page
                 ->title(__('pos.cart_hold_failed'))
                 ->body($e->getMessage())
                 ->send();
+
+            $this->dispatchSound(SoundType::Error);
 
             return;
         }
@@ -1067,11 +1084,19 @@ class PosTerminal extends Page
     }
 
     /**
+     * Dispatch a sound cue event to the browser sound engine.
+     */
+    private function dispatchSound(SoundType $sound): void
+    {
+        $sound->dispatch($this);
+    }
+
+    /**
      * Authorize a POS action against page access and all required Spatie permissions.
      *
      * @param  array<int, string>  $permissions
      */
-    private function authorizeAction(array $permissions, ?string $title = null): bool
+    private function authorizeAction(array $permissions, ?string $title = null, bool $dispatchErrorSound = false): bool
     {
         if (static::canAccess() && $this->hasAllPermissions($permissions)) {
             return true;
@@ -1082,6 +1107,10 @@ class PosTerminal extends Page
             ->title($title ?? __('pos.operation_failed'))
             ->body(__('pos.unauthorized_action'))
             ->send();
+
+        if ($dispatchErrorSound) {
+            $this->dispatchSound(SoundType::Error);
+        }
 
         return false;
     }

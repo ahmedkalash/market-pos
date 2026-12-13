@@ -6,6 +6,7 @@ use App\Enums\DiscountType;
 use App\Enums\ExtraItemActionType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
+use App\Enums\SoundType;
 use App\Filament\Resources\Customers\Schemas\CustomerForm;
 use App\Filament\Resources\ShippingDestinations\ShippingDestinationResource;
 use App\Models\InvoiceExtraItemPreset;
@@ -149,7 +150,7 @@ class SaleInvoiceForm
 
                                     if (! $variant) {
                                         Notification::make()->warning()->title(__('sale_invoice.product_not_found'))->send();
-                                        $livewire->dispatch('play-sound-error');
+                                        SoundType::Error->dispatch($livewire);
                                         $livewire->dispatch('focus-barcode');
 
                                         return;
@@ -200,7 +201,7 @@ class SaleInvoiceForm
 
                                     if (! $variant) {
                                         Notification::make()->warning()->title(__('sale_invoice.product_not_found'))->send();
-                                        $livewire->dispatch('play-sound-error');
+                                        SoundType::Error->dispatch($livewire);
 
                                         return;
                                     }
@@ -1075,7 +1076,7 @@ class SaleInvoiceForm
         // Validate variant belongs to the selected store
         if ($storeId && $variant->product->store_id !== (int) $storeId) {
             Notification::make()->warning()->title(__('sale_invoice.product_wrong_store'))->send();
-            $livewire->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
             $livewire->dispatch('focus-barcode');
 
             return;
@@ -1091,7 +1092,7 @@ class SaleInvoiceForm
 
         if ($alreadyExists) {
             Notification::make()->warning()->title(__('sale_invoice.duplicate_barcode'))->send();
-            $livewire->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
             $livewire->dispatch('focus-barcode');
 
             return;
@@ -1126,7 +1127,7 @@ class SaleInvoiceForm
             ->success()
             ->send();
 
-        $livewire->dispatch('play-sound-success');
+        SoundType::ScanAdd->dispatch($livewire);
         $livewire->dispatch('focus-barcode');
     }
 

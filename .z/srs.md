@@ -418,16 +418,11 @@ settings
 
 
 ### Phase 3 — POS Terminal (Weeks 8–11)
-- [ ] Cashier login
 - [ ] Barcode scanning
-- [ ] Cart management
-- [ ] Payment (cash active; card manual, split & other methods marked "Coming Soon" — deferred to Advanced Payments plan below)
-- [ ] Receipt printing
-- [ ] Cash management (shift open/close)
-- [ ] Transaction hold/recall
+- [ ] Cash management open/close shift/register
 - [ ] POS User Experience (UX)
-- [ ] Hotkeys: The cashier interface must be fully navigable via
-- [ ] keyboard (F-keys, arrows, Enter) without ever touching a mouse.
+  - [ ] Minor bug spotted: The Held Carts buttons in pos-terminal.blade.php (L167) & L226 show tooltip (F4), while L1906–L1913 actually binds F4 to Clear Cart and F6/Alt+H to Held Carts.
+- [ ] Hotkeys: The cashier interface must be fully navigable via full keyboard shortcuts (F-keys, arrows, Enter) without ever touching a mouse.
 - [ ] Performance Optimization - (Future Version):
         In product search like [`PosTerminal`](./../app/Filament/Pages/PosTerminal.php#448)The combined `OR` condition between `fullNameSearch` and `barcodes` forces MySQL into full-table scans.
         Consider:
@@ -435,7 +430,7 @@ settings
             only fallback to fullNameSearch if no barcode is found.
          2. Hardware Scanner Interceptor: In Alpine, detect <30ms keypress bursts + Enter to dispatch 
             instant addToCartByBarcode() without filtering catalog pagination.
-        3. UI Mode Toggle: Add an explicit `[Name | Barcode]` filter toggle to isolate index usage.
+        2. UI Mode Toggle: Add an explicit `[Name | Barcode]` filter toggle to isolate index usage.
 
 - [ ]  Implement Full Dark Mode for POS Terminal
         **Description:**
@@ -462,10 +457,6 @@ settings
         - Require a **Source Identifier** (e.g., buyer's bank account, mobile wallet, or card number) for transactions to verify the sender.
         - Add comprehensive payment tracking and auditing to ensure every single payment succeeds and prevent fraud/theft.
         - Alter the invoices and receipts to display the received payment account identifier (where the money was deposited).
-
-- [ ] open/close shift/register
-- [ ] sound playing
-- [ ] full keyboard shortcuts
 - [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md`
 
 

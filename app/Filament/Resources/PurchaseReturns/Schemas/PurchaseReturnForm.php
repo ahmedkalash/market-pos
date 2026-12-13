@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\PurchaseReturns\Schemas;
 
 use App\Enums\ExtraItemActionType;
+use App\Enums\SoundType;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
@@ -79,10 +80,10 @@ class PurchaseReturnForm
                                         if ($invoice) {
                                             self::hydrateOriginalInvoiceMetadata($set, $invoice);
                                             Notification::make()->success()->title(__('purchase_return.invoice_found_success'))->send();
-                                            $livewire->dispatch('play-sound-success');
+                                            SoundType::ScanAdd->dispatch($livewire);
                                         } else {
                                             Notification::make()->warning()->title(__('purchase_return.invoice_not_found'))->send();
-                                            $livewire->dispatch('play-sound-error');
+                                            SoundType::Error->dispatch($livewire);
                                         }
                                     }
                                 })
@@ -485,7 +486,7 @@ class PurchaseReturnForm
                 ->title(__('purchase_return.no_remaining_quantity'))
                 ->body(__('purchase_return.no_remaining_quantity_body'))
                 ->send();
-            $livewire->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
             $livewire->dispatch('focus-barcode');
 
             return;
@@ -501,7 +502,7 @@ class PurchaseReturnForm
 
         if ($alreadyExists) {
             Notification::make()->warning()->title(__('purchase_return.item_already_added'))->send();
-            $livewire->dispatch('play-sound-error');
+            SoundType::Error->dispatch($livewire);
             $livewire->dispatch('focus-barcode');
 
             return;
@@ -527,7 +528,7 @@ class PurchaseReturnForm
 
         $set('items', $items);
         static::calcTotalAmount($get, $set);
-        $livewire->dispatch('play-sound-success');
+        SoundType::ScanAdd->dispatch($livewire);
         $livewire->dispatch('focus-barcode');
     }
 
