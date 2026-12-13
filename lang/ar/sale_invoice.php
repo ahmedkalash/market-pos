@@ -20,6 +20,8 @@ return [
     'payment_method' => 'طريقة الدفع',
     'payment_method_cash' => 'نقدي',
     'payment_method_card' => 'بطاقة',
+    'payment_method_mobile_wallet' => 'محفظة إلكترونية',
+    'payment_method_instapay' => 'إنستاباي',
     'payment_method_split' => 'مقسم',
     'items' => 'بنود الفاتورة الاساسية',
     'item' => 'بند',

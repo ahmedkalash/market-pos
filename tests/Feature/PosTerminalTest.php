@@ -12,6 +12,7 @@ use App\Enums\MovementType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\SaleInvoiceStatus;
+use App\Enums\SoundType;
 use App\Exceptions\DraftInvoiceUnavailableException;
 use App\Filament\Pages\PosTerminal;
 use App\Models\Company;
@@ -4102,5 +4103,199 @@ class PosTerminalTest extends TestCase
         $arHint = DraftInvoiceUnavailableException::alreadySettled()->getMessage();
         $this->assertStringContainsString('(F4)', $arHint);
         $this->assertStringNotContainsString('(F7)', $arHint);
+    }
+
+    public function test_cashier_can_checkout_with_card_payment_and_print_card_receipt(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        $cart = [
+            [
+                'variant_id' => $this->variant->id,
+                'qty' => 2,
+                'price_type' => 'retail',
+            ],
+        ];
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, [
+                'payment_method' => PaymentMethod::Card->value,
+            ])
+            ->assertDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_success'));
+
+        $invoice = SaleInvoice::where('store_id', $this->store->id)->latest()->first();
+        $this->assertNotNull($invoice);
+        $this->assertEquals(SaleInvoiceStatus::Finalized, $invoice->status);
+        $this->assertEquals(PaymentMethod::Card, $invoice->payment_method);
+        $this->assertEquals(40.00, (float) $invoice->total_amount);
+        $this->assertSame(48.0, (float) $this->variant->fresh()->quantity);
+
+        $printResponse = $this->get(route('invoice.print', [
+            'type' => InvoiceType::SaleInvoice->value,
+            'id' => $invoice->id,
+        ]));
+
+        $printResponse->assertOk();
+        $printResponse->assertSee(PaymentMethod::Card->getLabel(), false);
+    }
+
+    public function test_hold_and_resume_draft_preserves_card_payment_method(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        $cart = [
+            [
+                'variant_id' => $this->variant->id,
+                'qty' => 1,
+                'price_type' => 'retail',
+            ],
+        ];
+
+        Livewire::test(PosTerminal::class)
+            ->call('holdCart', $cart, [
+                'payment_method' => PaymentMethod::Card->value,
+                'hold_reference' => 'Visa Pending',
+            ])
+            ->assertDispatched('cart-held-successful');
+
+        $draft = SaleInvoice::where('store_id', $this->store->id)->draft()->latest()->first();
+        $this->assertNotNull($draft);
+        $this->assertEquals(PaymentMethod::Card, $draft->payment_method);
+
+        Livewire::test(PosTerminal::class)
+            ->call('fetchDraftInvoice', $draft->id)
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && ($res['data']['payment_method'] ?? null) === PaymentMethod::Card->value);
+    }
+
+    public function test_pos_checkout_and_hold_cart_reject_disabled_split_payment_method(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        $cart = [
+            [
+                'variant_id' => $this->variant->id,
+                'qty' => 1,
+                'price_type' => 'retail',
+            ],
+        ];
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, [
+                'payment_method' => 'split',
+            ])
+            ->assertNotified(__('pos.checkout_failed'))
+            ->assertDispatched('play-sound', type: SoundType::Error->value)
+            ->assertNotDispatched('checkout-successful');
+
+        Livewire::test(PosTerminal::class)
+            ->call('holdCart', $cart, [
+                'payment_method' => 'split',
+            ])
+            ->assertNotified(__('pos.cart_hold_failed'))
+            ->assertDispatched('play-sound', type: SoundType::Error->value)
+            ->assertNotDispatched('cart-held-successful');
+
+        $this->assertSame(0, SaleInvoice::where('store_id', $this->store->id)->count());
+        $this->assertSame(50.0, (float) $this->variant->fresh()->quantity);
+    }
+
+    public function test_pos_terminal_renders_enabled_payment_methods_and_coming_soon_split_in_english_and_arabic(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        App::setLocale('en');
+        $enResponse = $this->withSession(['locale' => 'en', 'full_locale' => 'en_US'])
+            ->get(PosTerminal::getUrl());
+
+        $enResponse->assertOk();
+        $enResponse->assertSee("selectCheckoutPaymentMethod('cash')", false);
+        $enResponse->assertSee("selectCheckoutPaymentMethod('card')", false);
+        $enResponse->assertSee("selectCheckoutPaymentMethod('mobile_wallet')", false);
+        $enResponse->assertSee("selectCheckoutPaymentMethod('instapay')", false);
+        $enResponse->assertSee(__('pos.card_settlement_title', [], 'en'), false);
+        $enResponse->assertSee(__('pos.card_settlement_helper', [], 'en'), false);
+        $enResponse->assertSee(__('pos.mobile_wallet_settlement_title', [], 'en'), false);
+        $enResponse->assertSee(__('pos.mobile_wallet_settlement_helper', [], 'en'));
+        $enResponse->assertSee(__('pos.instapay_settlement_title', [], 'en'), false);
+        $enResponse->assertSee(__('pos.instapay_settlement_helper', [], 'en'), false);
+        $enResponse->assertSee(__('pos.payment_split', [], 'en'), false);
+        $enResponse->assertSee(__('pos.coming_soon', [], 'en'), false);
+
+        App::setLocale('ar');
+        $arResponse = $this->withSession(['locale' => 'ar', 'full_locale' => 'ar_EG'])
+            ->get(PosTerminal::getUrl());
+
+        $arResponse->assertOk();
+        $arResponse->assertSee("selectCheckoutPaymentMethod('card')", false);
+        $arResponse->assertSee("selectCheckoutPaymentMethod('mobile_wallet')", false);
+        $arResponse->assertSee("selectCheckoutPaymentMethod('instapay')", false);
+        $arResponse->assertSee(__('pos.card_settlement_title', [], 'ar'), false);
+        $arResponse->assertSee(__('pos.card_settlement_helper', [], 'ar'), false);
+        $arResponse->assertSee(__('pos.mobile_wallet_settlement_title', [], 'ar'), false);
+        $arResponse->assertSee(__('pos.mobile_wallet_settlement_helper', [], 'ar'), false);
+        $arResponse->assertSee(__('pos.instapay_settlement_title', [], 'ar'), false);
+        $arResponse->assertSee(__('pos.instapay_settlement_helper', [], 'ar'), false);
+        $arResponse->assertSee(__('pos.coming_soon', [], 'ar'), false);
+    }
+
+    public function test_cashier_can_checkout_hold_resume_and_print_with_mobile_wallet_and_instapay(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        foreach ([PaymentMethod::MobileWallet, PaymentMethod::Instapay] as $method) {
+            $cart = [
+                [
+                    'variant_id' => $this->variant->id,
+                    'qty' => 1,
+                    'price_type' => 'retail',
+                ],
+            ];
+
+            Livewire::test(PosTerminal::class)
+                ->call('holdCart', $cart, [
+                    'payment_method' => $method->value,
+                    'hold_reference' => 'Ref '.$method->value,
+                ])
+                ->assertDispatched('cart-held-successful');
+
+            $draft = SaleInvoice::where('store_id', $this->store->id)->draft()->latest('id')->first();
+            $this->assertNotNull($draft);
+            $this->assertEquals($method, $draft->payment_method);
+
+            Livewire::test(PosTerminal::class)
+                ->call('fetchDraftInvoice', $draft->id)
+                ->assertReturned(fn (array $res): bool => $res['success'] === true
+                    && ($res['data']['payment_method'] ?? null) === $method->value);
+
+            Livewire::test(PosTerminal::class)
+                ->call('processCheckout', $cart, [
+                    'payment_method' => $method->value,
+                    'draft_invoice_id' => $draft->id,
+                ])
+                ->assertDispatched('checkout-successful')
+                ->assertNotified(__('pos.checkout_success'));
+
+            $finalized = SaleInvoice::find($draft->id);
+            $this->assertNotNull($finalized);
+            $this->assertEquals(SaleInvoiceStatus::Finalized, $finalized->status);
+            $this->assertEquals($method, $finalized->payment_method);
+
+            $printResponse = $this->get(route('invoice.print', [
+                'type' => InvoiceType::SaleInvoice->value,
+                'id' => $finalized->id,
+            ]));
+
+            $printResponse->assertOk();
+            $printResponse->assertSee($method->getLabel(), false);
+        }
+
+        $this->assertSame(48.0, (float) $this->variant->fresh()->quantity);
     }
 }

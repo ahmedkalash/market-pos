@@ -20,6 +20,8 @@
                             500: '#6366f1',
                             600: '#4f46e5',
                             700: '#4338ca',
+                            800: '#3730a3',
+                            900: '#312e81',
                         },
                         success: { 100: '#d1fae5', 500: '#10b981', 600: '#059669' },
                         danger: { 50: '#fff1f2', 100: '#ffe4e6', 500: '#f43f5e', 600: '#e11d48' },
@@ -660,7 +662,7 @@
                 <button type="button"
                         class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 py-3 rounded-xl font-bold transition-colors"
                         @click="closeSuccessModal()">
-                    {{ __('pos.new_sale') }} (Enter)
+                    {{ __('pos.new_sale') }}
                 </button>
             </div>
         </div>
@@ -1209,51 +1211,41 @@
                                     <label class="text-xs font-bold text-gray-500 uppercase tracking-wider block mb-2">
                                         {{ __('pos.payment_method') }}
                                     </label>
-                                    <div class="grid grid-cols-3 gap-3">
-                                        <!-- Cash -->
-                                        <button type="button"
-                                                @click="selectCheckoutPaymentMethod('cash')"
-                                                class="p-3.5 rounded-xl border-2 text-start transition-all relative flex flex-col justify-between h-24 cursor-pointer"
-                                                :class="checkoutModalData.paymentMethod === 'cash' ? 'border-primary-600 bg-primary-50/60 shadow-xs' : 'border-gray-200 hover:border-gray-300 bg-white'">
-                                            <div class="flex items-center justify-between">
-                                                <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors"
-                                                      :class="checkoutModalData.paymentMethod === 'cash' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600'">
-                                                    <i class="ph ph-money"></i>
-                                                </span>
-                                                <i class="ph ph-check-circle-fill text-primary-600 text-lg" x-show="checkoutModalData.paymentMethod === 'cash'"></i>
-                                            </div>
-                                            <div>
-                                                <span class="font-bold text-sm text-gray-900 block leading-tight">{{ __('pos.payment_cash') }}</span>
-                                                <span class="text-[11px] text-gray-400 font-medium">{{ __('pos.pay_at_counter') }}</span>
-                                            </div>
-                                        </button>
+                                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                        @php
+                                            $posPaymentCards = [
+                                                ['value' => 'cash', 'icon' => 'ph-money', 'title' => __('pos.payment_cash'), 'subtitle' => __('pos.pay_at_counter')],
+                                                ['value' => 'card', 'icon' => 'ph-credit-card', 'title' => __('pos.payment_card'), 'subtitle' => __('pos.card_terminal')],
+                                                ['value' => 'mobile_wallet', 'icon' => 'ph-device-mobile', 'title' => __('pos.payment_mobile_wallet'), 'subtitle' => __('pos.mobile_wallet_subtitle')],
+                                                ['value' => 'instapay', 'icon' => 'ph-bank', 'title' => __('pos.payment_instapay'), 'subtitle' => __('pos.instapay_subtitle')],
+                                            ];
+                                        @endphp
 
-                                        <!-- Card (Deferred: Advanced Payments Plan) -->
-                                        <button type="button"
-                                                disabled
-                                                aria-disabled="true"
-                                                title="{{ __('pos.coming_soon') }}"
-                                                class="p-3.5 rounded-xl border-2 border-gray-200 bg-gray-50/70 opacity-60 cursor-not-allowed text-start relative flex flex-col justify-between h-24">
-                                            <div class="flex items-center justify-between gap-2">
-                                                <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg bg-gray-100 text-gray-400">
-                                                    <i class="ph ph-credit-card"></i>
-                                                </span>
-                                                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
-                                                    {{ __('pos.coming_soon') }}
-                                                </span>
-                                            </div>
-                                            <div>
-                                                <span class="font-bold text-sm text-gray-500 block leading-tight">{{ __('pos.payment_card') }}</span>
-                                                <span class="text-[11px] text-gray-400 font-medium">{{ __('pos.card_terminal') }}</span>
-                                            </div>
-                                        </button>
+                                        @foreach ($posPaymentCards as $paymentCard)
+                                            <button type="button"
+                                                    @click="selectCheckoutPaymentMethod('{{ $paymentCard['value'] }}')"
+                                                    class="p-3.5 rounded-xl border-2 text-start transition-all relative flex flex-col justify-between min-h-24 cursor-pointer"
+                                                    :class="checkoutModalData.paymentMethod === '{{ $paymentCard['value'] }}' ? 'border-primary-600 bg-primary-50/60 shadow-xs' : 'border-gray-200 hover:border-gray-300 bg-white'">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors"
+                                                          :class="checkoutModalData.paymentMethod === '{{ $paymentCard['value'] }}' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600'">
+                                                        <i class="ph {{ $paymentCard['icon'] }}"></i>
+                                                    </span>
+                                                    <i class="ph ph-check-circle-fill text-primary-600 text-lg" x-show="checkoutModalData.paymentMethod === '{{ $paymentCard['value'] }}'"></i>
+                                                </div>
+                                                <div class="mt-2">
+                                                    <span class="font-bold text-sm text-gray-900 block leading-tight">{{ $paymentCard['title'] }}</span>
+                                                    <span class="text-[11px] text-gray-400 font-medium leading-tight block mt-0.5">{{ $paymentCard['subtitle'] }}</span>
+                                                </div>
+                                            </button>
+                                        @endforeach
 
                                         <!-- Split (Deferred: Advanced Payments Plan) -->
                                         <button type="button"
                                                 disabled
                                                 aria-disabled="true"
                                                 title="{{ __('pos.coming_soon') }}"
-                                                class="p-3.5 rounded-xl border-2 border-gray-200 bg-gray-50/70 opacity-60 cursor-not-allowed text-start relative flex flex-col justify-between h-24">
+                                                class="p-3.5 rounded-xl border-2 border-gray-200 bg-gray-50/70 opacity-60 cursor-not-allowed text-start relative flex flex-col justify-between min-h-24">
                                             <div class="flex items-center justify-between gap-2">
                                                 <span class="w-8 h-8 rounded-lg flex items-center justify-center text-lg bg-gray-100 text-gray-400">
                                                     <i class="ph ph-arrows-split"></i>
@@ -1262,9 +1254,9 @@
                                                     {{ __('pos.coming_soon') }}
                                                 </span>
                                             </div>
-                                            <div>
+                                            <div class="mt-2">
                                                 <span class="font-bold text-sm text-gray-500 block leading-tight">{{ __('pos.payment_split') }}</span>
-                                                <span class="text-[11px] text-gray-400 font-medium">{{ __('pos.multiple_methods') }}</span>
+                                                <span class="text-[11px] text-gray-400 font-medium leading-tight block mt-0.5">{{ __('pos.multiple_methods') }}</span>
                                             </div>
                                         </button>
                                     </div>
@@ -1333,6 +1325,31 @@
                                         <span>{{ __('pos.tendered_insufficient') }}</span>
                                     </div>
                                 </div>
+
+                                <!-- Non-Cash Settlement Confirmation Panels -->
+                                @php
+                                    $nonCashSettlementPanels = [
+                                        ['value' => 'card', 'icon' => 'ph-credit-card', 'title' => __('pos.card_settlement_title'), 'helper' => __('pos.card_settlement_helper')],
+                                        ['value' => 'mobile_wallet', 'icon' => 'ph-device-mobile', 'title' => __('pos.mobile_wallet_settlement_title'), 'helper' => __('pos.mobile_wallet_settlement_helper')],
+                                        ['value' => 'instapay', 'icon' => 'ph-bank', 'title' => __('pos.instapay_settlement_title'), 'helper' => __('pos.instapay_settlement_helper')],
+                                    ];
+                                @endphp
+                                @foreach ($nonCashSettlementPanels as $settlementPanel)
+                                    <div x-show="checkoutModalData.paymentMethod === '{{ $settlementPanel['value'] }}'" class="space-y-3 pt-2 border-t border-gray-100" x-cloak>
+                                        <div class="p-4 rounded-xl border border-primary-200 bg-primary-50/70 flex items-start gap-3">
+                                            <div class="w-10 h-10 rounded-lg bg-primary-600 text-white flex items-center justify-center shrink-0">
+                                                <i class="ph {{ $settlementPanel['icon'] }} text-xl"></i>
+                                            </div>
+                                            <div class="flex-1 min-w-0">
+                                                <div class="flex items-center justify-between gap-2 mb-1">
+                                                    <span class="text-xs font-extrabold text-primary-900 uppercase tracking-wide">{{ $settlementPanel['title'] }}</span>
+                                                    <span class="text-base font-black text-primary-700" x-text="currencySymbol + ' ' + cartTotal.toFixed(2)"></span>
+                                                </div>
+                                                <p class="text-xs text-gray-700 leading-relaxed">{{ $settlementPanel['helper'] }}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                @endforeach
 
                                 @if ($this->canPrintReceipt)
                                     <!-- Thermal Print Option -->
@@ -1832,6 +1849,7 @@
 
                 // Local processing & Modal state
                 shortcuts: @js($shortcuts),
+                enabledPaymentMethods: @js(array_column(\App\Enums\PaymentMethod::cases(), 'value')),
                 isProcessing: false,
                 isSavingCustomer: false,
                 isSoundMuted: false,
@@ -2163,7 +2181,7 @@
                 },
 
                 get isCheckoutBlocked() {
-                    return this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || this.checkoutModalData.paymentMethod !== 'cash' || this.isCheckoutUnderpaid;
+                    return this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || !this.enabledPaymentMethods.includes(this.checkoutModalData.paymentMethod) || this.isCheckoutUnderpaid;
                 },
 
                 // Customer selection & inline creation
@@ -2312,6 +2330,7 @@
                     this.shippingCost = 0;
                     this.shippingDestinationId = null;
                     this.shippingAddress = '';
+                    this.paymentMethod = 'cash';
                     this.selectCustomer(null);
                     this.unlinkResumedCart();
                 },
@@ -2565,9 +2584,9 @@
                 // Checkout Modal Methods
                 openCheckoutModal() {
                     if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems) return;
-                    // Cash-only for v1; Card & Split are deferred to the Advanced Payments plan
+                    const initialMethod = this.enabledPaymentMethods.includes(this.paymentMethod) ? this.paymentMethod : 'cash';
                     this.checkoutModalData = {
-                        paymentMethod: 'cash',
+                        paymentMethod: initialMethod,
                         amountTendered: Math.round(this.cartTotal * 100) / 100,
                         printReceipt: true,
                     };
@@ -2575,8 +2594,8 @@
                 },
 
                 selectCheckoutPaymentMethod(method) {
+                    if (!this.enabledPaymentMethods.includes(method)) return;
                     this.checkoutModalData.paymentMethod = method;
-                    this.paymentMethod = method;
                     if (method === 'cash') {
                         const tendered = parseFloat(this.checkoutModalData.amountTendered) || 0;
                         if (tendered < this.cartTotal) {
@@ -2798,8 +2817,8 @@
                     this.selectedCustomerId = draft.customer_id;
                     this.selectedCustomerName = draft.customer_name || '{{ __('pos.walk_in') }}';
 
-                    // Hydrate payment method
-                    this.paymentMethod = draft.payment_method || 'cash';
+                    // Hydrate payment method (fallback to cash if a back-office draft used a disabled method like split)
+                    this.paymentMethod = this.enabledPaymentMethods.includes(draft.payment_method) ? draft.payment_method : 'cash';
 
                     // Hydrate discounts
                     this.globalDiscountType = draft.global_discount_type || 'fixed';

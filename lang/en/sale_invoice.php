@@ -20,6 +20,8 @@ return [
     'payment_method' => 'Payment Method',
     'payment_method_cash' => 'Cash',
     'payment_method_card' => 'Card',
+    'payment_method_mobile_wallet' => 'Mobile Wallet',
+    'payment_method_instapay' => 'InstaPay',
     'payment_method_split' => 'Split',
     'items' => 'Line Items',
     'item' => 'Line Item',
