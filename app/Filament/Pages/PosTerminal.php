@@ -47,6 +47,19 @@ class PosTerminal extends Page
 {
     use WithPagination;
 
+    /**
+     * Single source of truth for POS Terminal keyboard shortcuts.
+     *
+     * @var array<string, string>
+     */
+    public const SHORTCUTS = [
+        'search' => 'F2',
+        'clear_cart' => 'F4',
+        'held_carts' => 'F6',
+        'held_carts_alt' => 'Alt+H',
+        'hold_cart' => 'F8',
+    ];
+
     public bool $isProcessing = false;
 
     public string $search = '';

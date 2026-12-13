@@ -420,35 +420,13 @@ settings
 ### Phase 3 — POS Terminal (Weeks 8–11)
 - [ ] Barcode scanning
 - [ ] Cash management open/close shift/register
-- [ ] POS User Experience (UX)
-  - [ ] Minor bug spotted: The Held Carts buttons in pos-terminal.blade.php (L167) & L226 show tooltip (F4), while L1906–L1913 actually binds F4 to Clear Cart and F6/Alt+H to Held Carts.
-- [ ] Hotkeys: The cashier interface must be fully navigable via full keyboard shortcuts (F-keys, arrows, Enter) without ever touching a mouse.
-- [ ] Performance Optimization - (Future Version):
-        In product search like [`PosTerminal`](./../app/Filament/Pages/PosTerminal.php#448)The combined `OR` condition between `fullNameSearch` and `barcodes` forces MySQL into full-table scans.
-        Consider:
-        1. Fast-Path Barcode Check: If ctype_alnum($this->search), query ProductBarcode index first;
-            only fallback to fullNameSearch if no barcode is found.
-         2. Hardware Scanner Interceptor: In Alpine, detect <30ms keypress bursts + Enter to dispatch 
-            instant addToCartByBarcode() without filtering catalog pagination.
-        2. UI Mode Toggle: Add an explicit `[Name | Barcode]` filter toggle to isolate index usage.
-
-- [ ]  Implement Full Dark Mode for POS Terminal
-        **Description:**
-        The POS Terminal currently only supports light mode styling, which causes a UI bug (invisible/white text on a white background in numeric inputs) for users who have Dark Mode enabled in their Filament account preferences (like the Store Manager account). To fix this comprehensively and improve the user experience, we need to fully implement Dark Mode for the POS interface.
-
-        **Tasks:**
-        - [ ] **Add a Theme Toggle Button:** Add a light/dark mode toggle button to the POS Terminal header (e.g., near the fullscreen and user profile icons) to allow users to switch themes directly from the POS interface.
-        - [ ] **Implement Dark Mode Classes:** Update `pos-terminal.blade.php` to include Tailwind `dark:` variants for all UI elements (e.g., `dark:bg-gray-900`, `dark:text-white`, `dark:border-gray-700`).
-        - [ ] **Fix Form Inputs:** Ensure all `<input>`, `<select>`, and `<textarea>` elements correctly handle dark mode (e.g., `dark:bg-gray-800 dark:text-gray-100 dark:border-gray-600`) so that numeric input text is always visible.
-        - [ ] **Persist Theme State:** Ensure the theme toggle interacts correctly with the user's existing Filament theme preference or Alpine.js local storage state.
-        - [ ] **Test Across Roles:** Verify the POS terminal looks correct in both modes for both Company Admin and Store Manager accounts.
 
 - [ ] Payment `.z\Advanced Payment Methods, Split Payments & Anti-Fraud Tracking implementation_plan.md`
   - [ ] what payment methods should we include and how we will each method
   - [ ] multi payment method 
     - ![img_1.png](img_1.png)
   - [ ] payment methods reference and enhancements
-    - when paying by non cash method, we need some ref for trust or record keeping or something that can verify that hte client has paid
+    - when paying by none cash method, we need some ref for trust or record keeping or something that can verify that hte client has paid
       - and allow us to track the payment  and the reference for it in the future
       - like card number, bank account num, mobile wallet num or transaction id, or something like that or all of them
   - [ ] **Advanced Payment Methods & Tracking :** 
@@ -457,21 +435,15 @@ settings
         - Require a **Source Identifier** (e.g., buyer's bank account, mobile wallet, or card number) for transactions to verify the sender.
         - Add comprehensive payment tracking and auditing to ensure every single payment succeeds and prevent fraud/theft.
         - Alter the invoices and receipts to display the received payment account identifier (where the money was deposited).
+  
 - [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md`
 
 
 ## current
-- [] review blade, js, alpine
-- [] front end validations
-- [] review POS Math
-
-
-
-
-
-
-
-
+- [] review front end 
+  - blade, js, alpine
+  - POS Math
+  - front end validations
 
 
 
@@ -596,7 +568,6 @@ Feature
       - **Audit Trail:** Any change made to an already finalized invoice (even if non-financial) must be immutably logged in the `finalized_invoices_audit_logs` table with a clear description of what was modified.
       - **Financial Consistency:** If a financial field like `shipping_cost` is edited, the system MUST trigger `recalculateTotals()` on the invoice so that `total_amount` stays consistent with the updated data.
 
-
 - [ ] Smart Reconciliation (Stocktake Mode)
     The Idea: Periodic counting is a nightmare for staff.
     The Feature: A specialized view where they scan items and enter the "Physical Count." The system automatically calculates the difference and creates the "Manual Edit" records for them.
@@ -620,8 +591,26 @@ Feature
       - **Decimal Support:** Add an `allow_decimals` toggle. If enabled, allow the user to specify the `allowed_decimals` count (e.g., 2 for Meters, 3 for Grams). This ensures a clean UX (preventing cashiers from selling "1.5 Pieces") while cleanly handling weight/length measurements.
       - **Base Units & Conversions (V2):** Allow defining base units (e.g., Piece) and related composite units (e.g., Carton = 24 Pieces, Box = 12 Pieces) for advanced purchasing and inventory breakdown.
       - **Active/Inactive Status:** A toggle to disable unused units from appearing in dropdowns without deleting them and breaking historical records.
-
-
+ 
+— [ ] POS Terminal
+      - [Future_Version] Hotkeys: The cashier interface must be fully navigable via full keyboard shortcuts (F-keys, arrows, Enter) without ever touching a mouse.
+      - [Future_Version] Performance Optimization - (Future Version):
+              In product search like [`PosTerminal`](./../app/Filament/Pages/PosTerminal.php#448)The combined `OR` condition between `fullNameSearch` and `barcodes` forces MySQL into full-table scans.
+              Consider:
+              1. Fast-Path Barcode Check: If ctype_alnum($this->search), query ProductBarcode index first;
+                  only fallback to fullNameSearch if no barcode is found.
+               2. Hardware Scanner Interceptor: In Alpine, detect <30ms keypress bursts + Enter to dispatch 
+                  instant addToCartByBarcode() without filtering catalog pagination.
+              2. UI Mode Toggle: Add an explicit `[Name | Barcode]` filter toggle to isolate index usage.
+      - [Future_Version]  Implement Full Dark Mode for POS Terminal
+              **Description:**
+              The POS Terminal currently only supports light mode styling, which causes a UI bug (invisible/white text on a white background in numeric inputs) for users who have Dark Mode enabled in their Filament account preferences (like the Store Manager account). To fix this comprehensively and improve the user experience, we need to fully implement Dark Mode for the POS interface.
+              **Tasks:**
+              - [ ] **Add a Theme Toggle Button:** Add a light/dark mode toggle button to the POS Terminal header (e.g., near the fullscreen and user profile icons) to allow users to switch themes directly from the POS interface.
+              - [ ] **Implement Dark Mode Classes:** Update `pos-terminal.blade.php` to include Tailwind `dark:` variants for all UI elements (e.g., `dark:bg-gray-900`, `dark:text-white`, `dark:border-gray-700`).
+              - [ ] **Fix Form Inputs:** Ensure all `<input>`, `<select>`, and `<textarea>` elements correctly handle dark mode (e.g., `dark:bg-gray-800 dark:text-gray-100 dark:border-gray-600`) so that numeric input text is always visible.
+              - [ ] **Persist Theme State:** Ensure the theme toggle interacts correctly with the user's existing Filament theme preference or Alpine.js local storage state.
+              - [ ] **Test Across Roles:** Verify the POS terminal looks correct in both modes for both Company Admin and Store Manager accounts.
 
 
 

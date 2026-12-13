@@ -1,3 +1,7 @@
+@php
+    $shortcuts = \App\Filament\Pages\PosTerminal::SHORTCUTS;
+@endphp
+
 <div class="pos-root">
     <!-- Tailwind CSS & Phosphor Icons -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -164,7 +168,7 @@
                     @if ($this->canCreateCustomer)
                         <button @click="openCustomerModal()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="{{ __('pos.create_customer') }}"><i class="ph ph-user-plus text-xl"></i></button>
                     @endif
-                    <button @click="openHeldInvoicesModal()" class="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-all text-xs font-bold" :class="heldCartsCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'" title="{{ __('pos.held_carts') }} (F4)">
+                    <button @click="openHeldInvoicesModal()" class="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-all text-xs font-bold" :class="heldCartsCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'" title="{{ __('pos.held_carts') }} ({{ $shortcuts['held_carts'] }} / {{ $shortcuts['held_carts_alt'] }})">
                         <i class="ph ph-pause-circle text-base"></i>
                         <span class="hidden md:inline">{{ __('pos.held_carts') }}</span>
                         <span x-show="heldCartsCount > 0" x-text="heldCartsCount" class="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold leading-none"></span>
@@ -232,7 +236,7 @@
                         <button type="button"
                                 @click="openHeldInvoicesModal()"
                                 class="w-9 h-9 flex items-center justify-center bg-gray-50 rounded-xl border border-gray-200 hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200 text-gray-500 transition-all shadow-sm group relative"
-                                title="{{ __('pos.held_carts') }} (F4)">
+                                title="{{ __('pos.held_carts') }} ({{ $shortcuts['held_carts'] }} / {{ $shortcuts['held_carts_alt'] }})">
                             <i class="ph ph-receipt font-bold text-lg group-hover:scale-110 transition-transform"></i>
                             <span x-show="heldCartsCount > 0" x-text="heldCartsCount" class="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-white ring-2 ring-white"></span>
                         </button>
@@ -246,7 +250,7 @@
                                     :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
                                     :class="(cart.length === 0 || isProcessing || hasInvalidCartItems) ? 'opacity-40 cursor-not-allowed' : 'hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200 text-gray-500'"
                                     class="w-9 h-9 flex items-center justify-center bg-gray-50 rounded-xl border border-gray-200 transition-all shadow-sm group"
-                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip') }}'">
+                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip', ['key' => $shortcuts['hold_cart']]) }}'">
                                 <i class="ph ph-pause font-bold text-lg group-hover:scale-110 transition-transform" x-show="!isProcessing"></i>
                                 <i class="ph ph-spinner animate-spin text-sm" x-show="isProcessing" x-cloak></i>
                             </button>
@@ -255,7 +259,7 @@
                                 :disabled="cart.length === 0"
                                 :class="cart.length === 0 ? 'opacity-40 cursor-not-allowed' : 'hover:text-danger-600 hover:bg-danger-50 hover:border-danger-200'"
                                 class="w-9 h-9 flex items-center justify-center text-gray-500 bg-gray-50 rounded-xl border border-gray-200 transition-all shadow-sm group"
-                                title="{{ __('pos.clear') }}">
+                                title="{{ __('pos.clear') }} ({{ $shortcuts['clear_cart'] }})">
                             <i class="ph ph-trash font-bold text-lg group-hover:scale-110 transition-transform"></i>
                         </button>
                     </div>
@@ -603,7 +607,7 @@
                                     class="bg-amber-500 hover:bg-amber-600 text-white px-6 py-4 rounded-xl font-bold text-lg transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                                     @click="openHoldModal()"
                                     :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
-                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip') }}'">
+                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : '{{ __('pos.hold_cart_tooltip', ['key' => $shortcuts['hold_cart']]) }}'">
                                 <i class="ph ph-pause-circle text-xl" x-show="!isProcessing"></i>
                                 <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
                                 <span>{{ __('pos.hold_cart') }}</span>
@@ -1379,7 +1383,7 @@
                                     </div>
                                     <div>
                                         <h3 class="font-extrabold text-gray-800 text-base">{{ __('pos.hold_cart_title') }}</h3>
-                                        <p class="text-xs text-gray-500">{{ __('pos.hold_cart_tooltip') }}</p>
+                                        <p class="text-xs text-gray-500">{{ __('pos.hold_cart_tooltip', ['key' => $shortcuts['hold_cart']]) }}</p>
                                     </div>
                                 </div>
                                 <button type="button" @click="closeModal()" class="w-8 h-8 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-white flex items-center justify-center transition-colors">
@@ -1608,7 +1612,7 @@
                                         class="w-full text-start p-3.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-between group">
                                     <div>
                                         <p class="font-bold text-sm text-amber-900">{{ __('pos.conflict_hold_active_and_resume') }}</p>
-                                        <p class="text-xs text-amber-700">{{ __('pos.hold_cart_tooltip') }}</p>
+                                        <p class="text-xs text-amber-700">{{ __('pos.hold_cart_tooltip', ['key' => $shortcuts['hold_cart']]) }}</p>
                                     </div>
                                     <i class="ph ph-pause-circle text-xl text-amber-600 group-hover:scale-110 transition-transform"></i>
                                 </button>
@@ -1827,6 +1831,7 @@
                 selectedCategoryId: null,
 
                 // Local processing & Modal state
+                shortcuts: @js($shortcuts),
                 isProcessing: false,
                 isSavingCustomer: false,
                 isSoundMuted: false,
@@ -1884,7 +1889,9 @@
                     };
                     window.addEventListener('pos-sound-state-changed', this._soundStateHandler);
 
-                    window.addEventListener('keydown', (e) => {
+                    const altHeldKey = (this.shortcuts.held_carts_alt || 'Alt+H').split('+').pop().toLowerCase();
+
+                    this._keydownHandler = (e) => {
                         // Handle Escape to close active modal
                         if (e.key === 'Escape') {
                             if (this.showSuccessModal) {
@@ -1915,39 +1922,55 @@
                         // Don't intercept shortcuts if a modal is open
                         if (this.activeModal || this.showSuccessModal) return;
 
-                        if (e.key === 'F2') {
+                        if (e.key === this.shortcuts.search) {
                             e.preventDefault();
                             this.focusSearch();
                         }
-                        if (e.key === 'F4') {
+                        if (e.key === this.shortcuts.clear_cart) {
                             e.preventDefault();
                             this.confirmClearCart();
                         }
-                        if (e.key === 'F6' || (e.altKey && e.key.toLowerCase() === 'h')) {
+                        if (e.key === this.shortcuts.held_carts || (e.altKey && e.key.toLowerCase() === altHeldKey)) {
                             e.preventDefault();
                             this.openHeldInvoicesModal();
                         }
-                        if (e.key === 'F8') {
+                        if (e.key === this.shortcuts.hold_cart) {
                             e.preventDefault();
                             @if ($this->canHoldCart)
                                 this.openHoldModal();
                             @endif
                         }
-                    });
+                    };
+                    window.addEventListener('keydown', this._keydownHandler);
 
                     // Listen to Livewire checkout events
-                    window.addEventListener('checkout-successful', (e) => {
+                    this._checkoutSuccessHandler = (e) => {
                         this.handleCheckoutSuccess(e.detail[0] || e.detail);
-                    });
-                    window.addEventListener('cart-held-successful', (e) => {
+                    };
+                    window.addEventListener('checkout-successful', this._checkoutSuccessHandler);
+
+                    this._cartHeldHandler = (e) => {
                         this.handleCartHeld(e.detail ? (e.detail[0] || e.detail) : null);
-                    });
+                    };
+                    window.addEventListener('cart-held-successful', this._cartHeldHandler);
                 },
 
                 destroy() {
                     if (this._soundStateHandler) {
                         window.removeEventListener('pos-sound-state-changed', this._soundStateHandler);
                         this._soundStateHandler = null;
+                    }
+                    if (this._keydownHandler) {
+                        window.removeEventListener('keydown', this._keydownHandler);
+                        this._keydownHandler = null;
+                    }
+                    if (this._checkoutSuccessHandler) {
+                        window.removeEventListener('checkout-successful', this._checkoutSuccessHandler);
+                        this._checkoutSuccessHandler = null;
+                    }
+                    if (this._cartHeldHandler) {
+                        window.removeEventListener('cart-held-successful', this._cartHeldHandler);
+                        this._cartHeldHandler = null;
                     }
                 },
 

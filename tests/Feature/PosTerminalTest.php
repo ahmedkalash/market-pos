@@ -12,6 +12,7 @@ use App\Enums\MovementType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\SaleInvoiceStatus;
+use App\Exceptions\DraftInvoiceUnavailableException;
 use App\Filament\Pages\PosTerminal;
 use App\Models\Company;
 use App\Models\Customer;
@@ -31,6 +32,7 @@ use App\Services\PosCheckoutService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\App;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
@@ -4075,5 +4077,30 @@ class PosTerminalTest extends TestCase
         $this->assertEquals(4800.00, (float) $invoice->total_before_tax);
         $this->assertEquals(4800.00, (float) $invoice->total_amount);
         $this->assertSame(9.0, (float) $negotiableVariant->fresh()->quantity);
+    }
+
+    public function test_pos_terminal_tooltips_and_settled_draft_hints_match_single_source_shortcuts(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        App::setLocale('en');
+        $response = $this->withSession(['locale' => 'en', 'full_locale' => 'en_US'])
+            ->get(PosTerminal::getUrl());
+
+        $response->assertOk();
+        $response->assertSee('title="'.__('pos.held_carts', [], 'en').' (F6 / Alt+H)"', false);
+        $response->assertDontSee('title="'.__('pos.held_carts', [], 'en').' (F4)"', false);
+        $response->assertSee('title="'.__('pos.clear', [], 'en').' (F4)"', false);
+        $response->assertSee(__('pos.hold_cart_tooltip', ['key' => 'F8'], 'en'), false);
+
+        $enHint = DraftInvoiceUnavailableException::alreadySettled()->getMessage();
+        $this->assertStringContainsString('(F4)', $enHint);
+        $this->assertStringNotContainsString('(F7)', $enHint);
+
+        App::setLocale('ar');
+        $arHint = DraftInvoiceUnavailableException::alreadySettled()->getMessage();
+        $this->assertStringContainsString('(F4)', $arHint);
+        $this->assertStringNotContainsString('(F7)', $arHint);
     }
 }
