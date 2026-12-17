@@ -10,7 +10,9 @@ use App\Enums\CashShiftStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\Roles;
+use App\Enums\SaleInvoiceStatus;
 use App\Exceptions\CashShiftException;
+use App\Models\CashShift;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -25,6 +27,8 @@ use App\Services\PosCheckoutService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class CashShiftServiceTest extends TestCase
@@ -124,7 +128,8 @@ class CashShiftServiceTest extends TestCase
                 'store_id' => $this->store->id,
                 'payment_method' => $method->value,
                 'draft_invoice_id' => $draftId,
-            ])
+            ]),
+            $user->id
         );
     }
 
@@ -388,7 +393,8 @@ class CashShiftServiceTest extends TestCase
                     'company_id' => $this->company->id,
                     'store_id' => $storeB->id,
                     'payment_method' => PaymentMethod::Cash->value,
-                ])
+                ]),
+                $admin->id
             );
             $this->fail('Expected CashShiftException because Store B has no open shift for admin.');
         } catch (CashShiftException $e) {
@@ -412,7 +418,8 @@ class CashShiftServiceTest extends TestCase
                 'company_id' => $this->company->id,
                 'store_id' => $storeB->id,
                 'payment_method' => PaymentMethod::Cash->value,
-            ])
+            ]),
+            $admin->id
         );
 
         $this->assertSame($shiftB->id, $invoiceB->cash_shift_id);
@@ -455,5 +462,143 @@ class CashShiftServiceTest extends TestCase
         }
 
         $this->assertTrue($shiftB->fresh()->isOpen());
+    }
+
+    public function test_open_shift_translates_concurrent_unique_constraint_violation_into_cash_shift_exception(): void
+    {
+        $this->actingAs($this->cashierA);
+        $simulatedRaceFired = false;
+
+        // Simulate a concurrent request winning the insert right after exists() returned false
+        CashShift::creating(function (CashShift $shift) use (&$simulatedRaceFired): void {
+            if ($simulatedRaceFired) {
+                return;
+            }
+
+            $simulatedRaceFired = true;
+
+            DB::table('cash_shifts')->insert([
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'user_id' => $this->cashierA->id,
+                'status' => CashShiftStatus::Open->value,
+                'open_lock' => 1,
+                'opening_float' => 100.00,
+                'opened_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        try {
+            CashShiftService::make()->openShift($this->store->id, $this->cashierA->id, 200.00);
+            $this->fail('Expected CashShiftException::alreadyHasOpenShift() when unique open_lock constraint fires.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.already_has_open_shift'), $e->getMessage());
+        } finally {
+            CashShift::flushEventListeners();
+            CashShift::boot();
+        }
+    }
+
+    public function test_record_movement_rejects_sub_cent_amounts_that_round_to_zero(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+
+        foreach ([0.004, 0.001, 0.0049] as $subCentAmount) {
+            try {
+                $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashIn, $subCentAmount, 'Tiny amount');
+                $this->fail("Expected CashShiftException for sub-cent amount [{$subCentAmount}].");
+            } catch (CashShiftException $e) {
+                $this->assertSame(__('cash_shift.invalid_amount'), $e->getMessage());
+            }
+        }
+
+        $this->assertDatabaseCount('cash_movements', 0);
+    }
+
+    public function test_close_shift_rejects_negative_actual_cash_and_handles_negative_expected_cash_and_rounding(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+
+        // 1. Negative actual cash is rejected
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+
+        try {
+            $service->closeShift($shift, $this->cashierA->id, -0.01);
+            $this->fail('Expected CashShiftException for negative actual_cash.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.invalid_amount'), $e->getMessage());
+        }
+
+        // 2. Negative expected cash (outflows exceed opening float + cash sales) is NOT clamped to 0
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashRefund, 150.00, 'Large cash refund');
+        $closedNegativeExpected = $service->closeShift($shift, $this->cashierA->id, 0.00);
+
+        $this->assertSame('-50.00', $closedNegativeExpected->expected_cash);
+        $this->assertSame('0.00', $closedNegativeExpected->actual_cash);
+        $this->assertSame('50.00', $closedNegativeExpected->variance);
+
+        // 3. Multi-decimal rounding precision (100.11 - 33.34 = 66.77, actual 66.77 -> 0.00 variance)
+        $precisionShift = $service->openShift($this->store->id, $this->cashierA->id, 100.105);
+        $service->recordMovement($precisionShift, $this->cashierA->id, CashMovementType::PettyCashOut, 33.335, 'Rounding check');
+        $closedPrecision = $service->closeShift($precisionShift, $this->cashierA->id, 66.774);
+
+        $this->assertSame('100.11', $closedPrecision->opening_float);
+        $this->assertSame('66.77', $closedPrecision->expected_cash);
+        $this->assertSame('66.77', $closedPrecision->actual_cash);
+        $this->assertSame('0.00', $closedPrecision->variance);
+    }
+
+    public function test_get_shift_breakdown_logs_warning_and_preserves_totals_for_unrecognized_db_enum_values(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+
+        $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0); // 100.00 Cash
+
+        // Simulate future/legacy unrecognized enum values persisted directly in VARCHAR columns
+        DB::table('sale_invoices')->insert([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => $shift->id,
+            'invoice_number' => 'SI-UNKNOWN-001',
+            'status' => SaleInvoiceStatus::Finalized->value,
+            'payment_method' => 'bank_transfer_future',
+            'subtotal' => 250.00,
+            'total_before_tax' => 250.00,
+            'total_tax_amount' => 0.00,
+            'total_amount' => 250.00,
+            'created_by' => $this->cashierA->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('cash_movements')->insert([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => $shift->id,
+            'user_id' => $this->cashierA->id,
+            'type' => 'future_adjustment_type',
+            'amount' => 25.00,
+            'reason' => 'Legacy movement',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        Log::spy();
+
+        $breakdown = $service->getShiftBreakdown($shift);
+
+        $this->assertSame(100.00, $breakdown['cash_sales']);
+        $this->assertSame(350.00, $breakdown['total_sales']);
+        $this->assertSame(2, $breakdown['invoices_count']);
+        $this->assertSame(1, $breakdown['movements_count']);
+
+        Log::shouldHaveReceived('warning')->twice();
     }
 }

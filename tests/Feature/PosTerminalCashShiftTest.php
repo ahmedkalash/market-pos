@@ -21,7 +21,12 @@ use App\Models\User;
 use App\Services\CashShiftService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
+use Mockery;
+use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -304,5 +309,221 @@ class PosTerminalCashShiftTest extends TestCase
             ->assertSee(__('cash_shift.shift_open', [], 'ar'))
             ->assertSee(__('cash_shift.shift_closed', [], 'ar'))
             ->assertSee(__('cash_shift.register_closed_banner', [], 'ar'));
+    }
+
+    public function test_shift_validation_rejects_sub_cent_three_decimal_and_scientific_notation_inputs(): void
+    {
+        $this->actingAs($this->cashier);
+
+        $component = Livewire::test(PosTerminal::class);
+
+        foreach (['10.123', '1e4'] as $invalidFloat) {
+            $component->call('openCashShift', ['opening_float' => $invalidFloat])
+                ->assertReturned(fn (array $res): bool => $res['success'] === false && isset($res['errors']['opening_float']));
+        }
+
+        $component->call('openCashShift', ['opening_float' => '100.25'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === true);
+
+        foreach (['0.004', '12.345', '1e3'] as $invalidMovementAmount) {
+            $component->call('recordCashMovement', [
+                'type' => CashMovementType::CashIn->value,
+                'amount' => $invalidMovementAmount,
+                'reason' => 'Invalid decimal format',
+            ])->assertReturned(fn (array $res): bool => $res['success'] === false && isset($res['errors']['amount']));
+        }
+
+        foreach (['50.999', '2e2'] as $invalidActualCash) {
+            $component->call('closeCashShift', ['actual_cash' => $invalidActualCash])
+                ->assertReturned(fn (array $res): bool => $res['success'] === false && isset($res['errors']['actual_cash']));
+        }
+
+        $this->assertDatabaseCount('cash_movements', 0);
+        $this->assertSame(CashShiftStatus::Open, CashShift::firstOrFail()->status);
+    }
+
+    public function test_closed_shift_movement_returns_closed_shift_message_and_unauthorized_rpcs_do_not_send_duplicate_toast(): void
+    {
+        $this->actingAs($this->cashier);
+
+        // No open shift -> recordCashMovement returns cannot_modify_closed_shift (not checkout-specific open_shift_required)
+        Livewire::test(PosTerminal::class)
+            ->call('recordCashMovement', [
+                'type' => CashMovementType::CashDrop->value,
+                'amount' => '50.00',
+                'reason' => 'Safe drop',
+            ])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('cash_shift.cannot_modify_closed_shift'));
+
+        // Unauthorized user calling shift modal RPCs receives RpcResponse error WITHOUT duplicate Filament toast
+        setPermissionsTeamId($this->company->id);
+        $restrictedRole = Role::create([
+            'name' => 'no_shift_pos',
+            'company_id' => $this->company->id,
+            'guard_name' => 'web',
+        ]);
+        $restrictedRole->syncPermissions(['access_pos']);
+
+        $restrictedUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'is_active' => true,
+        ]);
+        $restrictedUser->assignRole($restrictedRole);
+
+        $this->actingAs($restrictedUser);
+
+        Livewire::test(PosTerminal::class)
+            ->call('openCashShift', ['opening_float' => '100'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.unauthorized_action'))
+            ->assertNotNotified();
+    }
+
+    public function test_pos_checkout_blocked_when_require_open_shift_enabled_and_mid_session_toggle_syncs_state(): void
+    {
+        // Start with require_open_shift = false
+        $this->storeA->update(['require_open_shift' => false]);
+        $this->actingAs($this->cashier);
+
+        $component = Livewire::test(PosTerminal::class)
+            ->assertSet('requireOpenShift', false)
+            ->assertSet('activeShift', null);
+
+        // Manager enables require_open_shift mid-session
+        $this->storeA->update(['require_open_shift' => true]);
+
+        // Cashier tries to checkout without an open shift -> blocked, stock untouched, requireOpenShift synced to true
+        $component->call('processCheckout', [
+            [
+                'variant_id' => $this->variantA->id,
+                'qty' => 2,
+                'price_type' => 'retail',
+            ],
+        ], [
+            'payment_method' => PaymentMethod::Cash->value,
+        ])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'))
+            ->assertSet('requireOpenShift', true);
+
+        $this->assertEquals(50.0, (float) $this->variantA->fresh()->quantity);
+    }
+
+    public function test_company_admin_without_selected_store_receives_select_store_error_on_shift_rpcs(): void
+    {
+        $this->actingAs($this->admin);
+
+        $component = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', null);
+
+        $component->call('openCashShift', ['opening_float' => '100'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.select_store_first'));
+
+        $component->call('recordCashMovement', [
+            'type' => CashMovementType::CashIn->value,
+            'amount' => '10',
+            'reason' => 'Coins',
+        ])->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.select_store_first'));
+
+        $component->call('closeCashShift', ['actual_cash' => '100'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.select_store_first'));
+    }
+
+    public function test_duplicate_open_double_close_and_mid_session_manager_force_close_sync_pos_shift_state(): void
+    {
+        $this->actingAs($this->cashier);
+
+        $component = Livewire::test(PosTerminal::class);
+
+        // Calling close before any shift is open returns shift_already_closed
+        $component->call('closeCashShift', ['actual_cash' => '0'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('cash_shift.shift_already_closed'));
+
+        // Open shift -> duplicate open returns already_has_open_shift and keeps activeShift intact
+        $component->call('openCashShift', ['opening_float' => '200'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === true);
+
+        $shift = CashShift::firstOrFail();
+
+        $component->call('openCashShift', ['opening_float' => '300'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('cash_shift.already_has_open_shift'))
+            ->assertSet('activeShift.id', $shift->id);
+
+        // Manager force-closes the cashier's shift mid-session
+        $this->actingAs($this->manager);
+        CashShiftService::make()->closeShift($shift, $this->manager->id, 200.00, 'Force closed mid-session');
+
+        // Cashier tries to record a movement on their stale POS session -> receives error and shift state resets cleanly
+        $this->actingAs($this->cashier);
+        $component->call('recordCashMovement', [
+            'type' => CashMovementType::PettyCashOut->value,
+            'amount' => '15.00',
+            'reason' => 'Late expense',
+        ])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('cash_shift.cannot_modify_closed_shift'))
+            ->assertSet('activeShift', null)
+            ->assertSet('activeShiftMovements', []);
+    }
+
+    public function test_locked_shift_properties_cannot_be_tampered_from_client(): void
+    {
+        $this->actingAs($this->cashier);
+
+        foreach ([
+            ['requireOpenShift', false],
+            ['activeShift', ['id' => 999]],
+            ['activeShiftMovements', [['id' => 1, 'amount' => 10]]],
+        ] as [$property, $payload]) {
+            try {
+                Livewire::test(PosTerminal::class)->set($property, $payload);
+                $this->fail("Expected CannotUpdateLockedPropertyException when mutating locked property [{$property}].");
+            } catch (CannotUpdateLockedPropertyException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_unexpected_exception_in_shift_rpcs_logs_structured_context_reports_and_hides_raw_error(): void
+    {
+        $this->actingAs($this->cashier);
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->cashier->id, 100.00);
+
+        $component = Livewire::test(PosTerminal::class);
+
+        $rawDbException = new RuntimeException('SQLSTATE[HY000]: secret internal database detail');
+
+        $mockService = Mockery::mock(CashShiftService::class);
+        $mockService->shouldReceive('openShift')->once()->andThrow($rawDbException);
+        $mockService->shouldReceive('getActiveShift')->twice()->andReturn($shift);
+        $mockService->shouldReceive('recordMovement')->once()->andThrow($rawDbException);
+        $mockService->shouldReceive('closeShift')->once()->andThrow($rawDbException);
+
+        $this->instance(CashShiftService::class, $mockService);
+
+        Exceptions::fake();
+        Log::spy();
+
+        $component->call('openCashShift', ['opening_float' => '100'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.unexpected_error'));
+
+        $component->call('recordCashMovement', [
+            'type' => CashMovementType::CashIn->value,
+            'amount' => '10.00',
+            'reason' => 'Test',
+        ])->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.unexpected_error'));
+
+        $component->call('closeCashShift', ['actual_cash' => '100'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === false && $res['message'] === __('pos.unexpected_error'));
+
+        Exceptions::assertReportedCount(3);
+        Log::shouldHaveReceived('error')
+            ->withArgs(function (string $message, array $context): bool {
+                return isset($context['company_id'], $context['store_id'], $context['user_id'], $context['exception'])
+                    && $context['company_id'] === $this->company->id
+                    && $context['store_id'] === $this->storeA->id
+                    && $context['user_id'] === $this->cashier->id
+                    && $context['exception'] === RuntimeException::class;
+            })
+            ->times(3);
     }
 }

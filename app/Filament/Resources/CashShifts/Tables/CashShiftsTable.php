@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CashShifts\Tables;
 
 use App\Enums\CashShiftStatus;
+use App\Exceptions\BusinessLogicException;
 use App\Models\CashShift;
 use App\Models\User;
 use App\Services\CashShiftService;
@@ -26,6 +27,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class CashShiftsTable
@@ -334,11 +336,40 @@ class CashShiftsTable
                     if ($afterClose) {
                         $afterClose($record);
                     }
-                } catch (Throwable $e) {
+                } catch (BusinessLogicException $e) {
+                    Log::warning('Force Close Cash Shift Conflict', [
+                        'company_id' => $record->company_id,
+                        'store_id' => $record->store_id,
+                        'shift_id' => $record->id,
+                        'closed_by' => Auth::id(),
+                        'exception' => $e::class,
+                        'message' => $e->getMessage(),
+                    ]);
+
                     Notification::make()
                         ->danger()
                         ->title(__('cash_shift.force_close_failed'))
                         ->body($e->getMessage())
+                        ->send();
+
+                    throw (new Halt)->rollBackDatabaseTransaction(true);
+                } catch (Throwable $e) {
+                    Log::error('Force Close Cash Shift Failed', [
+                        'company_id' => $record->company_id,
+                        'store_id' => $record->store_id,
+                        'shift_id' => $record->id,
+                        'closed_by' => Auth::id(),
+                        'exception' => $e::class,
+                        'error' => $e->getMessage(),
+                        'trace' => $e->getTraceAsString(),
+                    ]);
+
+                    report($e);
+
+                    Notification::make()
+                        ->danger()
+                        ->title(__('cash_shift.force_close_failed'))
+                        ->body(__('pos.unexpected_error'))
                         ->send();
 
                     throw (new Halt)->rollBackDatabaseTransaction(true);

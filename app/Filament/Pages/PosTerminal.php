@@ -88,12 +88,15 @@ class PosTerminal extends Page
 
     public int $heldCartsCount = 0;
 
+    #[Locked]
     public bool $requireOpenShift = false;
 
     /** @var array<string, mixed>|null */
+    #[Locked]
     public ?array $activeShift = null;
 
     /** @var array<int, array<string, mixed>> */
+    #[Locked]
     public array $activeShiftMovements = [];
 
     public ?int $perPage = 10;
@@ -374,15 +377,15 @@ class PosTerminal extends Page
                 throw new Exception(__('pos.select_store_first'));
             }
 
-            $metaData['store_id'] = (int) $this->storeId;
-            $metaData['company_id'] = (int) $this->user->company_id;
+            $metaData['store_id'] = $this->storeId;
+            $metaData['company_id'] = $this->user->company_id;
 
             $this->validateCheckoutPayload($cartData, $metaData);
 
             $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
             $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
 
-            $invoice = PosCheckoutService::make()->checkout($cartItems, $metaDto);
+            $invoice = PosCheckoutService::make()->checkout($cartItems, $metaDto, $this->user->id);
 
             Notification::make()
                 ->success()
@@ -518,8 +521,6 @@ class PosTerminal extends Page
             ]);
 
         } catch (BusinessLogicException $e) {
-            $this->refreshActiveShiftState();
-
             Notification::make()
                 ->danger()
                 ->title($e->getTitle())
@@ -770,10 +771,7 @@ class PosTerminal extends Page
             return RpcResponse::fromValidator($validator);
         }
 
-        $validated = array_map(
-            fn ($value) => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
-            $validator->validated()
-        );
+        $validated = $this->sanitizeValidatedInput($validator->validated());
 
         try {
             $result = DB::transaction(function () use ($validated) {
@@ -840,10 +838,7 @@ class PosTerminal extends Page
             return RpcResponse::fromValidator($validator);
         }
 
-        $validated = array_map(
-            fn ($value) => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
-            $validator->validated()
-        );
+        $validated = $this->sanitizeValidatedInput($validator->validated());
 
         try {
             $result = DB::transaction(function () use ($validated) {
@@ -1139,7 +1134,7 @@ class PosTerminal extends Page
      */
     public function openCashShift(array $data): array
     {
-        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.open_shift_failed'))) {
+        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.open_shift_failed'), sendNotification: false)) {
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
@@ -1148,7 +1143,7 @@ class PosTerminal extends Page
         }
 
         $validator = validator($data, [
-            'opening_float' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'opening_float' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:999999999.99'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -1156,10 +1151,7 @@ class PosTerminal extends Page
             return RpcResponse::fromValidator($validator);
         }
 
-        $validated = array_map(
-            fn ($value) => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
-            $validator->validated()
-        );
+        $validated = $this->sanitizeValidatedInput($validator->validated());
 
         try {
             CashShiftService::make()->openShift(
@@ -1183,16 +1175,19 @@ class PosTerminal extends Page
         } catch (BusinessLogicException $e) {
             $this->refreshActiveShiftState();
 
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            Log::error('POS Open Cash Shift Failed', [
+            Log::warning('POS Open Cash Shift Conflict', [
+                'company_id' => $this->user->company_id,
                 'store_id' => $this->storeId,
                 'user_id' => $this->user->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
             ]);
 
             return RpcResponse::error(message: $e->getMessage());
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Open Cash Shift Failed', $e);
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
         }
     }
 
@@ -1204,7 +1199,7 @@ class PosTerminal extends Page
      */
     public function recordCashMovement(array $data): array
     {
-        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.record_movement_failed'))) {
+        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.record_movement_failed'), sendNotification: false)) {
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
@@ -1214,7 +1209,7 @@ class PosTerminal extends Page
 
         $validator = validator($data, [
             'type' => ['required', Rule::enum(CashMovementType::class)],
-            'amount' => ['required', 'numeric', 'gt:0', 'max:999999999.99'],
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999.99'],
             'reason' => ['required', 'string', 'max:255'],
         ]);
 
@@ -1222,10 +1217,8 @@ class PosTerminal extends Page
             return RpcResponse::fromValidator($validator);
         }
 
-        $validated = array_map(
-            fn ($value) => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
-            $validator->validated()
-        );
+        $validated = $this->sanitizeValidatedInput($validator->validated());
+        $shift = null;
 
         try {
             $shift = CashShiftService::make()->getActiveShift(
@@ -1236,7 +1229,15 @@ class PosTerminal extends Page
             if (! $shift) {
                 $this->refreshActiveShiftState();
 
-                return RpcResponse::error(message: __('cash_shift.open_shift_required'));
+                Log::warning('POS Record Cash Movement Conflict', [
+                    'company_id' => $this->user->company_id,
+                    'store_id' => $this->storeId,
+                    'user_id' => $this->user->id,
+                    'movement_type' => $validated['type'] ?? null,
+                    'message' => __('cash_shift.cannot_modify_closed_shift'),
+                ]);
+
+                return RpcResponse::error(message: __('cash_shift.cannot_modify_closed_shift'));
             }
 
             CashShiftService::make()->recordMovement(
@@ -1260,16 +1261,24 @@ class PosTerminal extends Page
         } catch (BusinessLogicException $e) {
             $this->refreshActiveShiftState();
 
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            Log::error('POS Record Cash Movement Failed', [
+            Log::warning('POS Record Cash Movement Conflict', [
+                'company_id' => $this->user->company_id,
                 'store_id' => $this->storeId,
                 'user_id' => $this->user->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'shift_id' => $shift?->id,
+                'movement_type' => $validated['type'] ?? null,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
             ]);
 
             return RpcResponse::error(message: $e->getMessage());
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Record Cash Movement Failed', $e, [
+                'shift_id' => $shift?->id,
+                'movement_type' => $validated['type'] ?? null,
+            ]);
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
         }
     }
 
@@ -1281,7 +1290,7 @@ class PosTerminal extends Page
      */
     public function closeCashShift(array $data): array
     {
-        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.close_shift_failed'))) {
+        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.close_shift_failed'), sendNotification: false)) {
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
@@ -1290,7 +1299,7 @@ class PosTerminal extends Page
         }
 
         $validator = validator($data, [
-            'actual_cash' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'actual_cash' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:999999999.99'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -1298,10 +1307,8 @@ class PosTerminal extends Page
             return RpcResponse::fromValidator($validator);
         }
 
-        $validated = array_map(
-            fn ($value) => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
-            $validator->validated()
-        );
+        $validated = $this->sanitizeValidatedInput($validator->validated());
+        $shift = null;
 
         try {
             $service = CashShiftService::make();
@@ -1313,6 +1320,13 @@ class PosTerminal extends Page
 
             if (! $shift) {
                 $this->refreshActiveShiftState();
+
+                Log::warning('POS Close Cash Shift Conflict', [
+                    'company_id' => $this->user->company_id,
+                    'store_id' => $this->storeId,
+                    'user_id' => $this->user->id,
+                    'message' => __('cash_shift.shift_already_closed'),
+                ]);
 
                 return RpcResponse::error(message: __('cash_shift.shift_already_closed'));
             }
@@ -1342,16 +1356,22 @@ class PosTerminal extends Page
         } catch (BusinessLogicException $e) {
             $this->refreshActiveShiftState();
 
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            Log::error('POS Close Cash Shift Failed', [
+            Log::warning('POS Close Cash Shift Conflict', [
+                'company_id' => $this->user->company_id,
                 'store_id' => $this->storeId,
                 'user_id' => $this->user->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'shift_id' => $shift?->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
             ]);
 
             return RpcResponse::error(message: $e->getMessage());
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Close Cash Shift Failed', $e, [
+                'shift_id' => $shift?->id,
+            ]);
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
         }
     }
 
@@ -1368,23 +1388,62 @@ class PosTerminal extends Page
      *
      * @param  array<int, string>  $permissions
      */
-    private function authorizeAction(array $permissions, ?string $title = null, bool $dispatchErrorSound = false): bool
-    {
+    private function authorizeAction(
+        array $permissions,
+        ?string $title = null,
+        bool $dispatchErrorSound = false,
+        bool $sendNotification = true,
+    ): bool {
         if (static::canAccess() && $this->hasAllPermissions($permissions)) {
             return true;
         }
 
-        Notification::make()
-            ->danger()
-            ->title($title ?? __('pos.operation_failed'))
-            ->body(__('pos.unauthorized_action'))
-            ->send();
+        if ($sendNotification) {
+            Notification::make()
+                ->danger()
+                ->title($title ?? __('pos.operation_failed'))
+                ->body(__('pos.unauthorized_action'))
+                ->send();
+        }
 
         if ($dispatchErrorSound) {
             $this->dispatchSound(SoundType::Error);
         }
 
         return false;
+    }
+
+    /**
+     * Trim validated string inputs and convert blank strings to null.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function sanitizeValidatedInput(array $validated): array
+    {
+        return array_map(
+            fn (mixed $value): mixed => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
+            $validated
+        );
+    }
+
+    /**
+     * Log an unexpected exception with structured multi-tenant context and forward it to Laravel's reporter.
+     *
+     * @param  array<string, mixed>  $extra
+     */
+    private function logUnexpectedException(string $contextLabel, Throwable $e, array $extra = []): void
+    {
+        Log::error($contextLabel, array_merge([
+            'company_id' => $this->user->company_id,
+            'store_id' => $this->storeId,
+            'user_id' => $this->user->id,
+            'exception' => $e::class,
+            'error' => $e->getMessage(),
+            'trace' => $e->getTraceAsString(),
+        ], $extra));
+
+        report($e);
     }
 
     /**
@@ -1471,11 +1530,16 @@ class PosTerminal extends Page
     private function refreshActiveShiftState(): void
     {
         if (! $this->storeId || ! Auth::check()) {
+            $this->requireOpenShift = false;
             $this->activeShift = null;
             $this->activeShiftMovements = [];
 
             return;
         }
+
+        $this->requireOpenShift = (bool) Store::query()
+            ->whereKey($this->storeId)
+            ->value('require_open_shift');
 
         /** @var CashShift|null $shift */
         $shift = CashShiftService::make()->getActiveShift(

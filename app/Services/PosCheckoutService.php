@@ -53,7 +53,7 @@ class PosCheckoutService
      * @throws \RuntimeException If wholesale threshold or discount rules are violated.
      * @throws Throwable
      */
-    public function checkout(array $cartData, CheckoutMetaDataDTO|array $metaData): SaleInvoice
+    public function checkout(array $cartData, CheckoutMetaDataDTO|array $metaData, int $userId): SaleInvoice
     {
         $cartItems = array_map(
             fn ($item): CartItemDTO => $item instanceof CartItemDTO ? $item : CartItemDTO::fromArray($item),
@@ -61,10 +61,10 @@ class PosCheckoutService
         );
         $meta = $metaData instanceof CheckoutMetaDataDTO ? $metaData : CheckoutMetaDataDTO::fromArray($metaData);
 
-        return DB::transaction(function () use ($cartItems, $meta) {
+        return DB::transaction(function () use ($cartItems, $meta, $userId) {
             $activeShift = CashShiftService::make()->resolveActiveShiftForCheckout(
                 storeId: $meta->storeId,
-                userId: auth()->id(),
+                userId: $userId,
             );
 
             $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId, $activeShift?->id);
@@ -73,7 +73,7 @@ class PosCheckoutService
             SaleInvoiceService::make()->finalize($invoice);
 
             return $invoice->fresh();
-        });
+        }, 3);
     }
 
     /**

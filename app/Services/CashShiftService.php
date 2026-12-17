@@ -11,7 +11,9 @@ use App\Models\CashShift;
 use App\Models\SaleInvoice;
 use App\Models\Store;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Manages POS cash shift lifecycles, drawer movements, and shift reconciliation.
@@ -73,6 +75,17 @@ class CashShiftService
     /**
      * Open a new cash shift for a cashier in a store.
      *
+     * ### Contract
+     * - **Preconditions:** Caller must have an authenticated user and pass a valid, authorized `$storeId`
+     *   within the user's company/store boundary (`BelongsToCompany` fills `company_id` on creation).
+     * - **Postconditions:** Creates an open `CashShift` with `open_lock = 1` and `opened_at = now()`.
+     *
+     * ### Concurrency (Optimistic Unique-Constraint Guard)
+     * You cannot `lockForUpdate()` a row that does not exist yet. If two simultaneous requests pass the
+     * `exists()` check at the same millisecond, MySQL's `cash_shifts_open_lock_unique` index atomically
+     * allows only one insert to succeed; catching `UniqueConstraintViolationException` translates the
+     * losing request cleanly into `CashShiftException::alreadyHasOpenShift()`.
+     *
      * @throws CashShiftException|\Throwable If opening float is invalid or an open shift already exists.
      */
     public function openShift(int $storeId, int $userId, float $openingFloat, ?string $notes = null): CashShift
@@ -84,22 +97,32 @@ class CashShiftService
         $notes = filled($notes) ? trim($notes) : null;
         $roundedFloat = round($openingFloat, 2);
 
-        return DB::transaction(function () use ($storeId, $userId, $roundedFloat, $notes): CashShift {
-            if ($this->activeShiftQuery($storeId, $userId)->exists()) {
+        try {
+            return DB::transaction(function () use ($storeId, $userId, $roundedFloat, $notes): CashShift {
+                if ($this->activeShiftQuery($storeId, $userId)->exists()) {
+                    throw CashShiftException::alreadyHasOpenShift();
+                }
+
+                return CashShift::create([
+                    'store_id' => $storeId,
+                    'user_id' => $userId,
+                    'status' => CashShiftStatus::Open,
+                    'open_lock' => 1,
+                    'opening_float' => $roundedFloat,
+                    'opened_at' => now(),
+                    'notes' => $notes,
+                ]);
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            if (
+                str_contains($e->getMessage(), 'cash_shifts_open_lock_unique')
+                || $this->activeShiftQuery($storeId, $userId)->exists()
+            ) {
                 throw CashShiftException::alreadyHasOpenShift();
             }
 
-            return CashShift::create([
-                'store_id' => $storeId,
-                'user_id' => $userId,
-                'status' => CashShiftStatus::Open,
-                'open_lock' => 1,
-                'opening_float' => $roundedFloat,
-                'opened_at' => now(),
-                'notes' => $notes,
-            ]);
-        });
-
+            throw $e;
+        }
     }
 
     /**
@@ -109,12 +132,13 @@ class CashShiftService
      */
     public function recordMovement(CashShift $shift, int $userId, CashMovementType $type, float $amount, string $reason): CashMovement
     {
-        if ($amount <= 0) {
+        $roundedAmount = round($amount, 2);
+
+        if ($roundedAmount <= 0) {
             throw CashShiftException::invalidAmount();
         }
 
         $cleanReason = trim($reason);
-        $roundedAmount = round($amount, 2);
 
         return DB::transaction(function () use ($shift, $userId, $type, $roundedAmount, $cleanReason): CashMovement {
             /** @var CashShift $lockedShift */
@@ -171,23 +195,33 @@ class CashShiftService
             ->groupBy('payment_method')
             ->get();
 
-        $salesByMethod = [
-            PaymentMethod::Cash->value => 0.0,
-            PaymentMethod::Card->value => 0.0,
-            PaymentMethod::MobileWallet->value => 0.0,
-            PaymentMethod::Instapay->value => 0.0,
-        ];
+        $salesByMethod = [];
+        foreach (PaymentMethod::cases() as $paymentMethod) {
+            $salesByMethod[$paymentMethod->value] = 0.0;
+        }
+        $totalSales = 0.0;
         $invoicesCount = 0;
 
         foreach ($salesRows as $row) {
-            $methodKey = $row->payment_method instanceof PaymentMethod
-                ? $row->payment_method->value
-                : (string) $row->payment_method;
+            $rawMethod = $row->getRawOriginal('payment_method');
+            $method = $rawMethod instanceof PaymentMethod
+                ? $rawMethod
+                : PaymentMethod::tryFrom((string) $rawMethod);
+            $rowTotal = round((float) $row->total_sum, 2);
 
-            if (array_key_exists($methodKey, $salesByMethod)) {
-                $salesByMethod[$methodKey] = round((float) $row->total_sum, 2);
+            if ($method !== null) {
+                $salesByMethod[$method->value] = round(($salesByMethod[$method->value] ?? 0.0) + $rowTotal, 2);
+            } else {
+                Log::warning('Unrecognized payment_method encountered in CashShiftService::getShiftBreakdown', [
+                    'company_id' => $shift->company_id,
+                    'store_id' => $shift->store_id,
+                    'cash_shift_id' => $shift->id,
+                    'payment_method' => (string) $rawMethod,
+                    'row_total' => $rowTotal,
+                ]);
             }
 
+            $totalSales = round($totalSales + $rowTotal, 2);
             $invoicesCount += (int) $row->invoice_count;
         }
 
@@ -197,21 +231,37 @@ class CashShiftService
             ->groupBy('type')
             ->get();
 
-        $movementsByType = [
-            CashMovementType::CashIn->value => 0.0,
-            CashMovementType::CashDrop->value => 0.0,
-            CashMovementType::PettyCashOut->value => 0.0,
-            CashMovementType::CashRefund->value => 0.0,
-        ];
+        $movementsByType = [];
+        foreach (CashMovementType::cases() as $movementType) {
+            $movementsByType[$movementType->value] = 0.0;
+        }
+        $totalCashIn = 0.0;
+        $totalCashOut = 0.0;
         $movementsCount = 0;
 
         foreach ($movementRows as $row) {
-            $typeKey = $row->type instanceof CashMovementType
-                ? $row->type->value
-                : (string) $row->type;
+            $rawType = $row->getRawOriginal('type');
+            $type = $rawType instanceof CashMovementType
+                ? $rawType
+                : CashMovementType::tryFrom((string) $rawType);
+            $rowTotal = round((float) $row->total_sum, 2);
 
-            if (array_key_exists($typeKey, $movementsByType)) {
-                $movementsByType[$typeKey] = round((float) $row->total_sum, 2);
+            if ($type !== null) {
+                $movementsByType[$type->value] = round(($movementsByType[$type->value] ?? 0.0) + $rowTotal, 2);
+
+                if ($type->isInflow()) {
+                    $totalCashIn = round($totalCashIn + $rowTotal, 2);
+                } else {
+                    $totalCashOut = round($totalCashOut + $rowTotal, 2);
+                }
+            } else {
+                Log::warning('Unrecognized cash_movement type encountered in CashShiftService::getShiftBreakdown', [
+                    'company_id' => $shift->company_id,
+                    'store_id' => $shift->store_id,
+                    'cash_shift_id' => $shift->id,
+                    'movement_type' => (string) $rawType,
+                    'row_total' => $rowTotal,
+                ]);
             }
 
             $movementsCount += (int) $row->movement_count;
@@ -222,16 +272,14 @@ class CashShiftService
         $cardSales = $salesByMethod[PaymentMethod::Card->value];
         $mobileWalletSales = $salesByMethod[PaymentMethod::MobileWallet->value];
         $instapaySales = $salesByMethod[PaymentMethod::Instapay->value];
-        $totalSales = round($cashSales + $cardSales + $mobileWalletSales + $instapaySales, 2);
 
         $cashIn = $movementsByType[CashMovementType::CashIn->value];
         $cashDrop = $movementsByType[CashMovementType::CashDrop->value];
         $pettyCashOut = $movementsByType[CashMovementType::PettyCashOut->value];
         $cashRefund = $movementsByType[CashMovementType::CashRefund->value];
-        $totalCashOut = round($cashDrop + $pettyCashOut + $cashRefund, 2);
-        $netCashMovements = round($cashIn - $totalCashOut, 2);
+        $netCashMovements = round($totalCashIn - $totalCashOut, 2);
 
-        $expectedCash = round($openingFloat + $cashSales + $cashIn - $totalCashOut, 2);
+        $expectedCash = round($openingFloat + $cashSales + $totalCashIn - $totalCashOut, 2);
 
         return [
             'opening_float' => $openingFloat,

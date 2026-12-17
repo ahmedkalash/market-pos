@@ -43,12 +43,4 @@ class CashShiftException extends BusinessLogicException
             __('cash_shift.invalid_amount')
         );
     }
-
-    public static function storeMismatch(): self
-    {
-        return new self(
-            __('app.operation_failed'),
-            __('cash_shift.shift_store_mismatch')
-        );
-    }
 }

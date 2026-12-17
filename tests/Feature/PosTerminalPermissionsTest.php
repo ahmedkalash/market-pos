@@ -477,7 +477,8 @@ class PosTerminalPermissionsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'customer_id' => $this->customerA->id,
-            ])
+            ]),
+            $cashierA->id
         );
 
         // Cashier in Store A can print Store A's invoice

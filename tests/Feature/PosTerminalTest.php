@@ -1119,7 +1119,7 @@ class PosTerminalTest extends TestCase
             'store_id' => $this->store->id,
             'company_id' => $this->company->id,
             'payment_method' => 'cash',
-        ]);
+        ], $this->user->id);
     }
 
     public function test_wholesale_checkout_succeeds_when_quantity_meets_or_exceeds_threshold(): void
@@ -1245,7 +1245,7 @@ class PosTerminalTest extends TestCase
             'store_id' => $this->store->id,
             'company_id' => $this->company->id,
             'payment_method' => 'cash',
-        ]);
+        ], $this->user->id);
     }
 
     public function test_checkout_rejected_when_item_price_is_non_negotiable_and_discount_is_applied(): void
@@ -1681,7 +1681,7 @@ class PosTerminalTest extends TestCase
             extraItems: [$extraItem]
         );
 
-        $invoice = PosCheckoutService::make()->checkout($cartItems, $metaData);
+        $invoice = PosCheckoutService::make()->checkout($cartItems, $metaData, $this->user->id);
 
         $this->assertNotNull($invoice);
         $this->assertEquals(SaleInvoiceStatus::Finalized, $invoice->status);
@@ -3674,7 +3674,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'draft_invoice_id' => $invoice->id,
-            ])
+            ]),
+            $this->user->id
         );
 
         $this->assertEquals(49.0, (float) $this->variant->fresh()->quantity);

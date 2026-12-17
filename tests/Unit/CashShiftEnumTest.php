@@ -8,6 +8,17 @@ use Tests\TestCase;
 
 class CashShiftEnumTest extends TestCase
 {
+    public function test_enum_backing_value_contracts_match_database_storage_keys(): void
+    {
+        $this->assertSame('open', CashShiftStatus::Open->value);
+        $this->assertSame('closed', CashShiftStatus::Closed->value);
+
+        $this->assertSame('cash_in', CashMovementType::CashIn->value);
+        $this->assertSame('cash_drop', CashMovementType::CashDrop->value);
+        $this->assertSame('petty_cash_out', CashMovementType::PettyCashOut->value);
+        $this->assertSame('cash_refund', CashMovementType::CashRefund->value);
+    }
+
     public function test_cash_shift_status_labels_and_colors_in_english_and_arabic(): void
     {
         app()->setLocale('en');
