@@ -25,6 +25,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 
 class InventoryMovementResource extends Resource
 {
@@ -50,6 +51,22 @@ class InventoryMovementResource extends Resource
     public static function getPluralModelLabel(): string
     {
         return __('inventory.inventory_movements');
+    }
+
+    public static function canViewAny(): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('view_inventory_movement') ?? false;
+    }
+
+    public static function canView(Model $record): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('view_inventory_movement') ?? false;
     }
 
     public static function canDeleteAny(): bool

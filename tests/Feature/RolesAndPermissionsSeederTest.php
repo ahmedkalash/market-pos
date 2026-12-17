@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\Roles;
 use App\Models\Company;
 use App\Models\User;
@@ -104,5 +105,127 @@ class RolesAndPermissionsSeederTest extends TestCase
 
         $this->assertDatabaseMissing('permissions', ['name' => 'obsolete_legacy_permission']);
         $this->assertCount(0, $globalRole->fresh()->permissions);
+    }
+
+    public function test_platform_company_and_plan_permissions_are_excluded_pruned_and_default_roles_sync_cleanly(): void
+    {
+        $removedPermissions = [
+            'view_any_company',
+            'view_company',
+            'update_company',
+            'view_any_plan',
+            'view_plan',
+        ];
+
+        $permissionsByModule = config('company_permissions.permissions', []);
+        $flattenedPermissions = Arr::flatten($permissionsByModule);
+
+        $this->assertArrayNotHasKey('Companies', $permissionsByModule);
+        $this->assertArrayNotHasKey('Plans', $permissionsByModule);
+
+        foreach ($removedPermissions as $removedPermission) {
+            $this->assertNotContains($removedPermission, $flattenedPermissions);
+        }
+
+        $standardRolesConfig = config('company_standard_roles.roles', []);
+
+        foreach ($standardRolesConfig as $roleName => $roleConfig) {
+            $rolePermissions = $roleConfig['permissions'] ?? [];
+
+            foreach ($rolePermissions as $permissionName) {
+                $this->assertNotContains(
+                    $permissionName,
+                    $removedPermissions,
+                    "Standard role [{$roleName}] must not reference removed permission [{$permissionName}]."
+                );
+
+                if ($permissionName !== 'ALL_COMPANY_PERMISSIONS') {
+                    $this->assertContains(
+                        $permissionName,
+                        $flattenedPermissions,
+                        "Standard role [{$roleName}] references undefined permission [{$permissionName}]."
+                    );
+                }
+            }
+        }
+
+        // Simulate a legacy DB state where those 5 platform permissions existed and were attached to tenant roles
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        foreach ($removedPermissions as $removedPermission) {
+            Permission::create(['name' => $removedPermission, 'guard_name' => 'web']);
+        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $legacyCompany = Company::factory()->create(['is_active' => true]);
+        setPermissionsTeamId($legacyCompany->id);
+
+        $legacyAdminRole = Role::create([
+            'name' => Roles::COMPANY_ADMIN->value,
+            'guard_name' => 'web',
+            'company_id' => $legacyCompany->id,
+        ]);
+        $legacyAdminRole->syncPermissions(array_merge($flattenedPermissions, $removedPermissions));
+
+        $legacyManagerRole = Role::create([
+            'name' => Roles::STORE_MANAGER->value,
+            'guard_name' => 'web',
+            'company_id' => $legacyCompany->id,
+        ]);
+        $legacyManagerRole->syncPermissions(['access_pos', 'update_company', 'view_company']);
+
+        $legacyAccountantRole = Role::create([
+            'name' => Roles::ACCOUNTANT->value,
+            'guard_name' => 'web',
+            'company_id' => $legacyCompany->id,
+        ]);
+        $legacyAccountantRole->syncPermissions(['company_dashboard', 'view_any_company', 'view_plan', 'view_any_plan']);
+
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        foreach ($removedPermissions as $removedPermission) {
+            $this->assertDatabaseMissing('permissions', ['name' => $removedPermission]);
+        }
+
+        foreach ([$legacyAdminRole, $legacyManagerRole, $legacyAccountantRole] as $role) {
+            $assignedNames = $role->fresh()->permissions->pluck('name')->all();
+
+            foreach ($removedPermissions as $removedPermission) {
+                $this->assertNotContains($removedPermission, $assignedNames);
+            }
+        }
+
+        $this->assertContains('access_pos', $legacyManagerRole->fresh()->permissions->pluck('name')->all());
+        $this->assertContains('company_dashboard', $legacyAccountantRole->fresh()->permissions->pluck('name')->all());
+
+        // Verify creating default roles for a brand-new company succeeds cleanly without PermissionDoesNotExist
+        $newCompany = Company::factory()->create(['is_active' => true]);
+        setPermissionsTeamId($newCompany->id);
+
+        (new CreateDefaultCompanyRolesAction)->execute($newCompany);
+
+        $expectedStandardRoles = [
+            Roles::COMPANY_ADMIN->value,
+            Roles::STORE_MANAGER->value,
+            Roles::CASHIER->value,
+            Roles::STOCK_CLERK->value,
+            Roles::ACCOUNTANT->value,
+        ];
+
+        foreach ($expectedStandardRoles as $expectedRoleName) {
+            $createdRole = Role::query()
+                ->where('company_id', $newCompany->id)
+                ->where('name', $expectedRoleName)
+                ->where('guard_name', 'web')
+                ->first();
+
+            $this->assertNotNull($createdRole, "Expected standard role [{$expectedRoleName}] was not created.");
+
+            $createdRolePermissions = $createdRole->permissions->pluck('name')->all();
+
+            foreach ($removedPermissions as $removedPermission) {
+                $this->assertNotContains($removedPermission, $createdRolePermissions);
+            }
+        }
     }
 }

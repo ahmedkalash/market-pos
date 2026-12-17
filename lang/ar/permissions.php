@@ -22,13 +22,6 @@ return [
     'delete_store' => 'حذف فرع',
     'delete_any_store' => 'حذف عدة فروع',
 
-    'view_any_company' => 'عرض كل الشركات',
-    'view_company' => 'عرض الشركة',
-    'update_company' => 'تعديل الشركة',
-
-    'view_any_plan' => 'عرض كل الخطط',
-    'view_plan' => 'عرض الخطة',
-
     'view_any_setting' => 'عرض كل الإعدادات',
     'update_setting' => 'تعديل الإعدادات',
 
@@ -107,6 +100,11 @@ return [
     'finalize_sale_invoice' => 'اعتماد فاتورة البيع',
     'access_pos' => 'الدخول إلى نقطة البيع',
 
+    'view_any_cash_shift' => 'عرض كل ورديات الكاشير',
+    'view_cash_shift' => 'عرض وردية الكاشير',
+    'manage_own_cash_shift' => 'إدارة وردية الكاشير الخاصة',
+    'force_close_cash_shift' => 'إغلاق إجباري لوردية الكاشير',
+
     'view_any_customer' => 'عرض كل العملاء',
     'view_customer' => 'عرض العميل',
     'create_customer' => 'إضافة عميل',
@@ -130,12 +128,17 @@ return [
     'delete_invoice_extra_item_preset' => 'حذف قالب بند فاتورة إضافي',
     'delete_any_invoice_extra_item_preset' => 'حذف عدة قوالب بنود فواتير إضافية',
 
+    'view_any_shipping_destination' => 'عرض كل وجهات الشحن',
+    'view_shipping_destination' => 'عرض وجهة الشحن',
+    'create_shipping_destination' => 'إضافة وجهة شحن',
+    'update_shipping_destination' => 'تعديل وجهة شحن',
+    'delete_shipping_destination' => 'حذف وجهة شحن',
+    'delete_any_shipping_destination' => 'حذف عدة وجهات شحن',
+
     // Module Headers
     'users' => 'المستخدمين',
     'roles' => 'الأدوار والصلاحيات',
     'stores' => 'المتاجر',
-    'companies' => 'الشركات',
-    'plans' => 'الخطط',
     'settings' => 'الإعدادات',
     'dashboard' => 'لوحة التحكم',
     'product category' => 'فئات المنتجات',
@@ -149,7 +152,9 @@ return [
     'purchase returns' => 'مرتجعات الشراء',
     'sale invoices' => 'فواتير البيع',
     'pos' => 'نقطة البيع',
+    'cash shifts' => 'ورديات الكاشير',
     'sale returns' => 'مرتجعات البيع',
     'customers' => 'العملاء',
     'invoice extra item presets' => 'قوالب بنود الفواتير الإضافية',
+    'shipping destinations' => 'وجهات الشحن',
 ];

@@ -117,6 +117,7 @@ class BrandResource extends Resource
                     ->sortable(),
                 ToggleColumn::make('is_active')
                     ->label(__('brand.is_active'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_brand') ?? false))
                     ->sortable(),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))

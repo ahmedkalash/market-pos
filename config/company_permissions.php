@@ -62,15 +62,6 @@ return [
             'delete_store',
             'delete_any_store',
         ],
-        'Companies' => [
-            'view_any_company',
-            'view_company',
-            'update_company',
-        ],
-        'Plans' => [
-            'view_any_plan',
-            'view_plan',
-        ],
         'Settings' => [
             'view_any_setting', // company settings
             'update_setting', // company settings
@@ -158,6 +149,12 @@ return [
         'POS' => [
             'access_pos',
         ],
+        'Cash Shifts' => [
+            'view_any_cash_shift',
+            'view_cash_shift',
+            'manage_own_cash_shift',
+            'force_close_cash_shift',
+        ],
         'Customers' => [
             'view_any_customer',
             'view_customer',
@@ -184,6 +181,14 @@ return [
             'update_invoice_extra_item_preset',
             'delete_invoice_extra_item_preset',
             'delete_any_invoice_extra_item_preset',
+        ],
+        'Shipping Destinations' => [
+            'view_any_shipping_destination',
+            'view_shipping_destination',
+            'create_shipping_destination',
+            'update_shipping_destination',
+            'delete_shipping_destination',
+            'delete_any_shipping_destination',
         ],
     ],
 ];

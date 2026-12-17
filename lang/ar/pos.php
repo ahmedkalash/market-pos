@@ -4,7 +4,7 @@ return [
     'select_store_first' => 'الرجاء اختيار فرع من القائمة العلوية للبدء بالبيع',
     'select_store' => 'اختر الفرع',
     'terminal' => 'نقطة البيع',
-    'register' => 'الصندوق',
+    'register' => 'نقاط البيع',
     'closed' => 'مغلق',
     'open' => 'مفتوح',
     'customer' => 'العميل',

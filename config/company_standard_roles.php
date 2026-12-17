@@ -78,6 +78,11 @@ return [
                 'finalize_sale_invoice',
                 // POS
                 'access_pos',
+                // cash shifts
+                'view_any_cash_shift',
+                'view_cash_shift',
+                'manage_own_cash_shift',
+                'force_close_cash_shift',
                 // customers
                 'view_any_customer',
                 'view_customer',
@@ -85,6 +90,13 @@ return [
                 'update_customer',
                 'delete_customer',
                 'delete_any_customer',
+                // shipping destinations
+                'view_any_shipping_destination',
+                'view_shipping_destination',
+                'create_shipping_destination',
+                'update_shipping_destination',
+                'delete_shipping_destination',
+                'delete_any_shipping_destination',
             ],
         ],
         Roles::CASHIER->value => [
@@ -113,6 +125,8 @@ return [
                 'finalize_sale_invoice',
                 // POS
                 'access_pos',
+                // cash shifts
+                'manage_own_cash_shift',
                 // customers
                 'view_any_customer',
                 'view_customer',
@@ -165,11 +179,13 @@ return [
             'permissions' => [
                 'view_any_store',
                 'view_store',
-                'view_any_company',
                 'company_dashboard',
                 // sale invoices (read-only)
                 'view_any_sale_invoice',
                 'view_sale_invoice',
+                // cash shifts (read-only)
+                'view_any_cash_shift',
+                'view_cash_shift',
             ],
         ],
     ],

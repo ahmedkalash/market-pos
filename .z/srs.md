@@ -419,9 +419,9 @@ settings
 
 ### Phase 3 — POS Terminal (Weeks 8–11)
 - [ ] Barcode scanning
+  - note: barcode scanners for later: you also don't need to buy a physical scanner to build/test Barcode Scanning — USB scanners just act as a fast keyboard that types digits + presses Enter, so you can test 100% of it with your regular keyboard!
 - [ ] Cash management open/close shift/register
-
-- [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md`
+- [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md` and `.z\POS Core Architecture & Code Review Audit`
 
 
 ## current

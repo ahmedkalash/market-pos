@@ -448,18 +448,22 @@ class VariantsRelationManager extends RelationManager
 
                 ToggleColumn::make('retail_is_price_negotiable')
                     ->label(__('product.negotiable'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false))
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 ToggleColumn::make('wholesale_is_price_negotiable')
                     ->label(__('product.wholesale_is_price_negotiable'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false))
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 ToggleColumn::make('wholesale_enabled')
                     ->label(__('product.wholesale_enabled'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false))
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 ToggleColumn::make('is_active')
-                    ->label(__('app.active')),
+                    ->label(__('app.active'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false)),
             ])
             ->filters([
                 TernaryFilter::make('is_active')

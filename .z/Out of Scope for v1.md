@@ -5,7 +5,9 @@ The following will be planned for **v2.0 and beyond**:
 
 Feature                                      
 -------------------------------------------
-- Export invoices to Excel                   
+- Export invoices to Excel
+- Add explicit backing-value enums assertions as a lightweight contract guard.
+- Review and enforce permissions for each role and each action
 - Loyalty points program                     
 - Online ordering / delivery                 
 - Mobile app                                 
@@ -17,7 +19,7 @@ Feature
 - HR / Payroll                               
 - ERP integration                            
 - Offline support                            
-- other countries except egypt               
+- other countries except Egypt               
 - Performance & Database Optimization
   - **Optimize `max_returnable` Calculation in Returns (N+1 Prevention):**
         - In `SaleReturnInvoiceForm`, the `max_returnable` is currently calculated dynamically by querying the database for the original `SaleInvoiceItem` inside a repeater loop, causing N+1 queries.
@@ -100,3 +102,24 @@ Feature
                 - Add comprehensive payment tracking and auditing to ensure every single payment succeeds and prevent fraud/theft.
                 - Alter the invoices and receipts to display the received payment account identifier (where the money was deposited).
   
+- [ ] Advanced Cash management open/close shift/register v2 (post-revenue): 
+        - [ ] Physical Registers / Terminals Table (registers — "Counter 1", "Counter 2", "Counter 3"):
+          - What it is: Large supermarkets have 5+ PCs in the same branch. A registers table lets an admin register each physical counter so shifts belong to a physical machine/drawer (even if 2 cashiers share Counter #1 during a shift).
+          - Why wait for v2: Tying a shift to (store_id, user_id) in v1 already handles small/medium stores cleanly (even with 2–3 PCs where each cashier logs into their own account) without adding an extra setup CRUD page.
+
+        - [ ] Blind Count (Anti-Cheating Close Screen):
+          - What it is: If the close screen shows Expected Cash: 4,850 before the cashier counts and the drawer actually holds 5,000 (e.g., an extra 150 from wrong change), a dishonest cashier could pocket the 150 and type 4,850 ("Balanced!"). With Blind Count, the cashier only sees a blank "Enter counted cash" input — they cannot see Expected Cash until after closing (or only the Manager sees the variance).
+          - Good news: Blind count is actually trivial to include in v1 (just hiding Expected Cash on the close form — zero extra backend complexity) if you want it!
+
+        - [ ] Manager PIN Override:
+          - What it is: When a cashier triggers a sensitive action (like Petty Cash Out or Cash Drop), a popup lets the Store Manager walk over and enter a 4-digit PIN on the cashier's screen to approve it without logging the cashier out.
+          - Why wait for v2: Needs hashed PIN columns, PIN management UI, lockout/rate-limiting, and approved_by audit trails. In v1, standard Spatie permissions already control who is allowed to perform each shift action.
+
+        - [ ] Printable Thermal Z-Report Slip:
+          - What it is: An 80mm thermal paper printout at shift close showing Float, Cash/Card/Wallet/InstaPay totals, Drops, Expected vs. Actual, Variance, and Cashier / Manager signature lines to wrap around the cash bundle for the safe.
+          - Why wait for v2 (or v1.1): Managers already have the full Shift Summary screen in Filament. Adding a thermal Blade view later takes ~1 hour once Shift Lite is live.
+
+        - [ ] Two-Way Back-Office Cash Shift ↔ Sale Invoice UI Traceability:
+          - [ ] **`SaleInvoicesTable` `Cash Shift` Column:** Add a clickable `Cash Shift` (`#ID`) badge column (`toggleable(isToggledHiddenByDefault: true)`, visible only to users with `view_cash_shift`) linking directly to `CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])`.
+          - [ ] **`ViewCashShift` Shift Invoices Section / RelationManager:** Add a read-only table/tab on `ViewCashShift` listing finalized `SaleInvoice` records linked via `sale_invoices.cash_shift_id` so managers investigating a variance can drill straight into individual invoices.
+

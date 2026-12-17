@@ -27,6 +27,7 @@ return [
         'show_address' => 'Show Address on Receipts',
         'timezone' => 'Timezone',
         'locale' => 'Locale',
+        'require_open_shift' => 'Require Open Shift for POS Checkout',
         'override' => 'Branch Specific Settings',
         'day' => 'Day',
         'from' => 'From',
@@ -42,6 +43,7 @@ return [
         'show_address' => 'Explicitly show or hide the address on receipts for this branch.',
         'timezone' => 'Set this if the branch is in a different region than the company headquarters.',
         'locale' => 'Primary language for this branch\'s localized operations.',
+        'require_open_shift' => 'When enabled, cashiers must open a POS cash shift before finalizing any checkout in this branch. Disable for solo owners who do not track shifts.',
     ],
     'inheritance' => [
         'callout_description' => 'Branch settings are independent by default and do not automatically inherit from the Company. To use a company-level value, use the "Pull from Company" action to copy the current global company-level setting into this form.',

@@ -47,6 +47,54 @@ class ShippingDestinationResource extends Resource
         return __('shipping.destinations');
     }
 
+    public static function canViewAny(): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('view_any_shipping_destination') ?? false;
+    }
+
+    public static function canView(Model $record): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('view_shipping_destination') ?? false;
+    }
+
+    public static function canCreate(): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('create_shipping_destination') ?? false;
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('update_shipping_destination') ?? false;
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('delete_shipping_destination') ?? false;
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        /** @var User|null $user */
+        $user = Auth::user();
+
+        return $user?->can('delete_any_shipping_destination') ?? false;
+    }
+
     public static function getFormSchema(): array
     {
         /** @var User $user */
@@ -113,6 +161,7 @@ class ShippingDestinationResource extends Resource
                     ->sortable(),
                 ToggleColumn::make('is_active')
                     ->label(__('shipping.is_active'))
+                    ->disabled(fn (): bool => ! ($user?->can('update_shipping_destination') ?? false))
                     ->sortable(),
             ])
             ->filters([

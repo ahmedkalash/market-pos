@@ -22,13 +22,6 @@ return [
     'delete_store' => 'Delete Store',
     'delete_any_store' => 'Delete Multiple Stores',
 
-    'view_any_company' => 'View All Companies',
-    'view_company' => 'View Company',
-    'update_company' => 'Update Company',
-
-    'view_any_plan' => 'View All Plans',
-    'view_plan' => 'View Plan',
-
     'view_any_setting' => 'View All Settings',
     'update_setting' => 'Update Settings',
 
@@ -107,6 +100,11 @@ return [
     'finalize_sale_invoice' => 'Finalize Sale Invoice',
     'access_pos' => 'Access POS Terminal',
 
+    'view_any_cash_shift' => 'View All Cash Shifts',
+    'view_cash_shift' => 'View Cash Shift',
+    'manage_own_cash_shift' => 'Manage Own Cash Shift',
+    'force_close_cash_shift' => 'Force Close Cash Shift',
+
     'view_any_customer' => 'View All Customers',
     'view_customer' => 'View Customer',
     'create_customer' => 'Create Customer',
@@ -130,12 +128,17 @@ return [
     'delete_invoice_extra_item_preset' => 'Delete Invoice Extra Item Preset',
     'delete_any_invoice_extra_item_preset' => 'Delete Multiple Invoice Extra Item Presets',
 
+    'view_any_shipping_destination' => 'View All Shipping Destinations',
+    'view_shipping_destination' => 'View Shipping Destination',
+    'create_shipping_destination' => 'Create Shipping Destination',
+    'update_shipping_destination' => 'Update Shipping Destination',
+    'delete_shipping_destination' => 'Delete Shipping Destination',
+    'delete_any_shipping_destination' => 'Delete Multiple Shipping Destinations',
+
     // Module Headers
     'users' => 'Users',
     'roles' => 'Roles',
     'stores' => 'Stores',
-    'companies' => 'Companies',
-    'plans' => 'Plans',
     'settings' => 'Settings',
     'dashboard' => 'Dashboard',
     'product category' => 'Product Categories',
@@ -149,7 +152,9 @@ return [
     'purchase returns' => 'Purchase Returns',
     'sale invoices' => 'Sale Invoices',
     'pos' => 'POS Terminal',
+    'cash shifts' => 'Cash Shifts',
     'sale returns' => 'Sale Returns',
     'customers' => 'Customers',
     'invoice extra item presets' => 'Invoice Extra Item Presets',
+    'shipping destinations' => 'Shipping Destinations',
 ];

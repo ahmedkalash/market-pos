@@ -109,6 +109,7 @@ class PosTerminalTest extends TestCase
             'delete_sale_invoice',
             'finalize_sale_invoice',
             'create_customer',
+            'create_shipping_destination',
         ]);
     }
 

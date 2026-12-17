@@ -23,6 +23,7 @@ class SaleInvoice extends Model
     protected $fillable = [
         'company_id',
         'store_id',
+        'cash_shift_id',
         'customer_id',
         'invoice_number',
         'hold_reference',
@@ -117,6 +118,14 @@ class SaleInvoice extends Model
     public function finalizedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'finalized_by')->withoutGlobalScopes();
+    }
+
+    /**
+     * @return BelongsTo<CashShift, $this>
+     */
+    public function cashShift(): BelongsTo
+    {
+        return $this->belongsTo(CashShift::class);
     }
 
     /**

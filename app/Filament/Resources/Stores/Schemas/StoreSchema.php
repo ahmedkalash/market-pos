@@ -60,6 +60,11 @@ class StoreSchema
                                         Toggle::make('is_active')
                                             ->label(__('app.active'))
                                             ->default(true),
+
+                                        Toggle::make('require_open_shift')
+                                            ->label(__('store_settings.fields.require_open_shift'))
+                                            ->helperText(__('store_settings.helpers.require_open_shift'))
+                                            ->default(false),
                                     ])
                                     ->columns(2),
 

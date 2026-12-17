@@ -53,7 +53,8 @@ class ProductCategoriesTable
                     ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
                 ToggleColumn::make('is_active')
-                    ->label(__('product_category.active')),
+                    ->label(__('product_category.active'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product_category') ?? false)),
                 TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()

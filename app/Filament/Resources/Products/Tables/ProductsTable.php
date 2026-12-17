@@ -76,7 +76,8 @@ class ProductsTable
                     ->color('info'),
 
                 ToggleColumn::make('is_active')
-                    ->label(__('app.active')),
+                    ->label(__('app.active'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false)),
             ])
             ->filters([
                 SelectFilter::make('store_id')

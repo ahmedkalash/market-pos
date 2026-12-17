@@ -40,9 +40,10 @@ class PosCheckoutService
      * - **Rollback:** Any validation failure (e.g. stock deficit, wholesale threshold, discount violation)
      *   triggers an immediate rollback, leaving zero uncommitted or orphan records in the database.
      * - **Orchestration:** Atomically wraps:
-     *   1. `saveDraftInvoice()` (draft invoice header, lines, and extra items)
-     *   2. `SaleInvoiceService::recalculateTotals()` (prices, discounts, line totals)
-     *   3. `SaleInvoiceService::finalize()` (inventory stock deduction & finalized status)
+     *   1. `CashShiftService::resolveActiveShiftForCheckout()` (locks & validates open shift requirement)
+     *   2. `saveDraftInvoice()` (draft invoice header, lines, and extra items)
+     *   3. `SaleInvoiceService::recalculateTotals()` (prices, discounts, line totals)
+     *   4. `SaleInvoiceService::finalize()` (inventory stock deduction & finalized status)
      *
      * @param  array<CartItemDTO>|array<array<string, mixed>>  $cartData
      * @param  CheckoutMetaDataDTO|array<string, mixed>  $metaData
@@ -61,7 +62,12 @@ class PosCheckoutService
         $meta = $metaData instanceof CheckoutMetaDataDTO ? $metaData : CheckoutMetaDataDTO::fromArray($metaData);
 
         return DB::transaction(function () use ($cartItems, $meta) {
-            $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId);
+            $activeShift = CashShiftService::make()->resolveActiveShiftForCheckout(
+                storeId: $meta->storeId,
+                userId: auth()->id(),
+            );
+
+            $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId, $activeShift?->id);
 
             SaleInvoiceService::make()->recalculateTotals($invoice);
             SaleInvoiceService::make()->finalize($invoice);
@@ -117,8 +123,12 @@ class PosCheckoutService
      *
      * @throws ValidationException
      */
-    private function saveDraftInvoice(array $cartItems, CheckoutMetaDataDTO $metaData, ?int $draftInvoiceId = null): SaleInvoice
-    {
+    private function saveDraftInvoice(
+        array $cartItems,
+        CheckoutMetaDataDTO $metaData,
+        ?int $draftInvoiceId = null,
+        ?int $cashShiftId = null,
+    ): SaleInvoice {
         /** @var User|null $user */
         $user = auth()->user();
 
@@ -142,6 +152,7 @@ class PosCheckoutService
             }
 
             $invoice->update([
+                'cash_shift_id' => $cashShiftId,
                 'customer_id' => $metaData->customerId,
                 'hold_reference' => $metaData->holdReference,
                 'payment_method' => $metaData->paymentMethod,
@@ -158,6 +169,7 @@ class PosCheckoutService
             $invoice = SaleInvoice::create([
                 'company_id' => $companyId,
                 'store_id' => $storeId, // Ensures POS sales are linked to the cashier's store
+                'cash_shift_id' => $cashShiftId,
                 'customer_id' => $metaData->customerId,
                 'invoice_number' => SequenceService::make()->next($companyId, SequenceType::SaleInvoice),
                 'hold_reference' => $metaData->holdReference,

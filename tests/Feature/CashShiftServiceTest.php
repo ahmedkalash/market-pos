@@ -1,0 +1,459 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Actions\CreateDefaultCompanyRolesAction;
+use App\DTOs\Checkout\CartItemDTO;
+use App\DTOs\Checkout\CheckoutMetaDataDTO;
+use App\Enums\CashMovementType;
+use App\Enums\CashShiftStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\PriceType;
+use App\Enums\Roles;
+use App\Exceptions\CashShiftException;
+use App\Models\Company;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductVariant;
+use App\Models\SaleInvoice;
+use App\Models\Store;
+use App\Models\TaxClass;
+use App\Models\UnitOfMeasure;
+use App\Models\User;
+use App\Services\CashShiftService;
+use App\Services\PosCheckoutService;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class CashShiftServiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected Company $company;
+
+    protected Store $store;
+
+    protected User $cashierA;
+
+    protected User $cashierB;
+
+    protected User $manager;
+
+    protected ProductVariant $variant;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $this->company = Company::factory()->create(['is_active' => true]);
+        app(CreateDefaultCompanyRolesAction::class)->execute($this->company);
+        setPermissionsTeamId($this->company->id);
+
+        $this->store = Store::factory()->create([
+            'company_id' => $this->company->id,
+            'require_open_shift' => false,
+        ]);
+
+        $this->cashierA = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'is_active' => true,
+        ]);
+        $this->cashierA->assignRole(Roles::CASHIER->value);
+
+        $this->cashierB = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'is_active' => true,
+        ]);
+        $this->cashierB->assignRole(Roles::CASHIER->value);
+
+        $this->manager = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'is_active' => true,
+        ]);
+        $this->manager->assignRole(Roles::STORE_MANAGER->value);
+
+        $taxClass = TaxClass::factory()->create([
+            'company_id' => $this->company->id,
+            'rate' => 0,
+        ]);
+        $category = ProductCategory::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+        $product = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'category_id' => $category->id,
+            'tax_class_id' => $taxClass->id,
+        ]);
+        $uom = UnitOfMeasure::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+        $this->variant = ProductVariant::factory()->withStock(100)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $product->id,
+            'uom_id' => $uom->id,
+            'retail_price' => 100.00,
+            'wholesale_enabled' => false,
+        ]);
+    }
+
+    private function checkoutCart(User $user, PaymentMethod $method, float $qty = 1.0, ?int $draftId = null): SaleInvoice
+    {
+        $this->actingAs($user);
+
+        return PosCheckoutService::make()->checkout(
+            [
+                CartItemDTO::fromArray([
+                    'variant_id' => $this->variant->id,
+                    'qty' => $qty,
+                    'price_type' => PriceType::Retail->value,
+                ]),
+            ],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'payment_method' => $method->value,
+                'draft_invoice_id' => $draftId,
+            ])
+        );
+    }
+
+    public function test_open_shift_supports_zero_and_positive_float_and_enforces_unique_open_lock(): void
+    {
+        $service = CashShiftService::make();
+
+        $this->actingAs($this->cashierA);
+        $zeroFloatShift = $service->openShift($this->store->id, $this->cashierA->id, 0.00, 'Morning start');
+
+        $this->assertSame(CashShiftStatus::Open, $zeroFloatShift->status);
+        $this->assertSame(1, $zeroFloatShift->open_lock);
+        $this->assertSame('0.00', $zeroFloatShift->opening_float);
+        $this->assertSame('Morning start', $zeroFloatShift->notes);
+
+        // Concurrent second cashier in same store succeeds cleanly
+        $this->actingAs($this->cashierB);
+        $secondCashierShift = $service->openShift($this->store->id, $this->cashierB->id, 250.55);
+        $this->assertSame(CashShiftStatus::Open, $secondCashierShift->status);
+        $this->assertSame(1, $secondCashierShift->open_lock);
+
+        // Same user opening a duplicate shift in same store throws CashShiftException
+        $this->actingAs($this->cashierA);
+        $this->expectException(CashShiftException::class);
+        $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+    }
+
+    public function test_negative_opening_float_is_rejected_and_closing_releases_open_lock_for_reopening(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+
+        try {
+            $service->openShift($this->store->id, $this->cashierA->id, -10.00);
+            $this->fail('Expected CashShiftException for negative opening float.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.invalid_amount'), $e->getMessage());
+        }
+
+        $shift1 = $service->openShift($this->store->id, $this->cashierA->id, 300.00);
+        $closed = $service->closeShift($shift1, $this->cashierA->id, 300.00, 'Clean close');
+
+        $this->assertSame(CashShiftStatus::Closed, $closed->status);
+        $this->assertNull($closed->open_lock);
+        $this->assertNotNull($closed->closed_at);
+
+        // Reopening a second shift after closing succeeds cleanly
+        $shift2 = $service->openShift($this->store->id, $this->cashierA->id, 500.00);
+        $this->assertSame(CashShiftStatus::Open, $shift2->status);
+        $this->assertSame(1, $shift2->open_lock);
+    }
+
+    public function test_movements_validation_and_shift_breakdown_across_all_channels_and_movement_types(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 1000.15, 'Opening note');
+
+        // Sales across all 4 channels
+        $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 2.0);          // 200.00 Cash
+        $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);          // 100.00 Cash -> Total Cash Sales: 300.00
+        $this->checkoutCart($this->cashierA, PaymentMethod::Card, 1.0);          // 100.00 Card
+        $this->checkoutCart($this->cashierA, PaymentMethod::MobileWallet, 2.0);  // 200.00 Mobile Wallet
+        $this->checkoutCart($this->cashierA, PaymentMethod::Instapay, 1.0);      // 100.00 InstaPay
+
+        // Movements across all 4 types
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashIn, 150.25, 'Coins top-up');
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashDrop, 200.00, 'Safe drop');
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::PettyCashOut, 45.10, 'Delivery fee');
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashRefund, 50.05, 'Manual refund #99');
+
+        // Zero and negative movement amounts must fail
+        foreach ([0.0, -25.0] as $badAmount) {
+            try {
+                $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashIn, $badAmount, 'Invalid');
+                $this->fail('Expected CashShiftException for non-positive movement amount.');
+            } catch (CashShiftException $e) {
+                $this->assertSame(__('cash_shift.invalid_amount'), $e->getMessage());
+            }
+        }
+
+        $breakdown = $service->getShiftBreakdown($shift);
+
+        $this->assertSame(1000.15, $breakdown['opening_float']);
+        $this->assertSame(300.00, $breakdown['cash_sales']);
+        $this->assertSame(100.00, $breakdown['card_sales']);
+        $this->assertSame(200.00, $breakdown['mobile_wallet_sales']);
+        $this->assertSame(100.00, $breakdown['instapay_sales']);
+        $this->assertSame(700.00, $breakdown['total_sales']);
+        $this->assertSame(5, $breakdown['invoices_count']);
+
+        $this->assertSame(150.25, $breakdown['cash_in']);
+        $this->assertSame(200.00, $breakdown['cash_drop']);
+        $this->assertSame(45.10, $breakdown['petty_cash_out']);
+        $this->assertSame(50.05, $breakdown['cash_refund']);
+        $this->assertSame(295.15, $breakdown['total_cash_out']);
+        $this->assertSame(-144.90, $breakdown['net_cash_movements']);
+        $this->assertSame(4, $breakdown['movements_count']);
+
+        // 1000.15 + 300.00 + 150.25 - (200.00 + 45.10 + 50.05) = 1155.25
+        $this->assertSame(1155.25, $breakdown['expected_cash']);
+
+        // Close with short variance (-15.25)
+        $closed = $service->closeShift($shift, $this->manager->id, 1140.00, 'Counted with manager');
+
+        $this->assertSame(CashShiftStatus::Closed, $closed->status);
+        $this->assertSame($this->manager->id, $closed->closed_by);
+        $this->assertSame('1155.25', $closed->expected_cash);
+        $this->assertSame('1140.00', $closed->actual_cash);
+        $this->assertSame('-15.25', $closed->variance);
+        $this->assertSame("Opening note\n---\nCounted with manager", $closed->notes);
+
+        // Double close rejected (idempotent)
+        try {
+            $service->closeShift($closed, $this->manager->id, 1140.00);
+            $this->fail('Expected CashShiftException on double close.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.shift_already_closed'), $e->getMessage());
+        }
+
+        // Movement on closed shift rejected
+        $this->expectException(CashShiftException::class);
+        $service->recordMovement($closed, $this->cashierA->id, CashMovementType::CashIn, 10.00, 'Late add');
+    }
+
+    public function test_close_shift_handles_balanced_zero_cash_and_overage_variances(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+
+        $shiftZero = $service->openShift($this->store->id, $this->cashierA->id, 0.00);
+        $closedZero = $service->closeShift($shiftZero, $this->cashierA->id, 0.00);
+        $this->assertSame('0.00', $closedZero->variance);
+        $this->assertSame('0.00', $closedZero->actual_cash);
+
+        $shiftOver = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+        $closedOver = $service->closeShift($shiftOver, $this->cashierA->id, 125.75);
+        $this->assertSame('100.00', $closedOver->expected_cash);
+        $this->assertSame('125.75', $closedOver->actual_cash);
+        $this->assertSame('25.75', $closedOver->variance);
+    }
+
+    public function test_held_drafts_remain_unlinked_and_resumed_draft_credits_finalizing_shift(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift1 = $service->openShift($this->store->id, $this->cashierA->id, 200.00);
+
+        $heldDraft = PosCheckoutService::make()->holdCart(
+            [
+                CartItemDTO::fromArray([
+                    'variant_id' => $this->variant->id,
+                    'qty' => 2.0,
+                    'price_type' => PriceType::Retail->value,
+                ]),
+            ],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'payment_method' => PaymentMethod::Cash->value,
+                'hold_reference' => 'Table 5',
+            ])
+        );
+
+        // Draft must NOT attach cash_shift_id or affect Shift 1 expected cash
+        $this->assertNull($heldDraft->cash_shift_id);
+        $this->assertSame(0.0, $service->getShiftBreakdown($shift1)['cash_sales']);
+        $closedShift1 = $service->closeShift($shift1, $this->cashierA->id, 200.00);
+        $this->assertSame('200.00', $closedShift1->expected_cash);
+        $this->assertSame('0.00', $closedShift1->variance);
+
+        // Cashier B opens Shift 2, resumes the draft held during Shift 1, and finalizes it
+        $this->actingAs($this->cashierB);
+        $shift2 = $service->openShift($this->store->id, $this->cashierB->id, 100.00);
+        $finalized = $this->checkoutCart($this->cashierB, PaymentMethod::Cash, 2.0, $heldDraft->id);
+
+        $this->assertSame($shift2->id, $finalized->cash_shift_id);
+        $this->assertSame(200.00, $service->getShiftBreakdown($shift2)['cash_sales']);
+        $this->assertSame(300.00, $service->getShiftBreakdown($shift2)['expected_cash']);
+        $this->assertSame(0.0, $service->getShiftBreakdown($closedShift1)['cash_sales']);
+    }
+
+    public function test_checkout_enforces_require_open_shift_store_setting(): void
+    {
+        // When require_open_shift is false and no shift is open, checkout succeeds with null cash_shift_id
+        $invoiceWithoutShift = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
+        $this->assertNull($invoiceWithoutShift->cash_shift_id);
+
+        // Enable require_open_shift on store
+        $this->store->update(['require_open_shift' => true]);
+
+        try {
+            $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
+            $this->fail('Expected CashShiftException when require_open_shift is true and no shift is open.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.open_shift_required'), $e->getMessage());
+        }
+
+        // Open shift -> checkout succeeds and links cash_shift_id
+        $this->actingAs($this->cashierA);
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->cashierA->id, 100.00);
+        $invoiceWithShift = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
+
+        $this->assertSame($shift->id, $invoiceWithShift->cash_shift_id);
+    }
+
+    public function test_company_admin_keeps_shifts_and_checkouts_isolated_per_selected_store(): void
+    {
+        $admin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $admin->assignRole(Roles::COMPANY_ADMIN->value);
+
+        $storeB = Store::factory()->create([
+            'company_id' => $this->company->id,
+            'require_open_shift' => true,
+        ]);
+
+        $categoryB = ProductCategory::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+        ]);
+        $productB = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+            'category_id' => $categoryB->id,
+            'tax_class_id' => TaxClass::where('company_id', $this->company->id)->value('id'),
+        ]);
+        $uomB = UnitOfMeasure::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+        ]);
+        $variantB = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+            'product_id' => $productB->id,
+            'uom_id' => $uomB->id,
+            'retail_price' => 75.00,
+            'wholesale_enabled' => false,
+        ]);
+
+        $this->actingAs($admin);
+        $service = CashShiftService::make();
+
+        // Admin opens shift in Store A
+        $shiftA = $service->openShift($this->store->id, $admin->id, 200.00);
+
+        // Switching to Store B (require_open_shift = true) must NOT reuse Store A's open shift
+        try {
+            PosCheckoutService::make()->checkout(
+                [
+                    CartItemDTO::fromArray([
+                        'variant_id' => $variantB->id,
+                        'qty' => 1,
+                        'price_type' => PriceType::Retail->value,
+                    ]),
+                ],
+                CheckoutMetaDataDTO::fromArray([
+                    'company_id' => $this->company->id,
+                    'store_id' => $storeB->id,
+                    'payment_method' => PaymentMethod::Cash->value,
+                ])
+            );
+            $this->fail('Expected CashShiftException because Store B has no open shift for admin.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.open_shift_required'), $e->getMessage());
+        }
+
+        // Admin opens separate shift in Store B -> checkout links cleanly to Store B's shift
+        $shiftB = $service->openShift($storeB->id, $admin->id, 300.00);
+        $this->assertNotSame($shiftA->id, $shiftB->id);
+        $this->assertSame($storeB->id, $shiftB->store_id);
+
+        $invoiceB = PosCheckoutService::make()->checkout(
+            [
+                CartItemDTO::fromArray([
+                    'variant_id' => $variantB->id,
+                    'qty' => 2,
+                    'price_type' => PriceType::Retail->value,
+                ]),
+            ],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->company->id,
+                'store_id' => $storeB->id,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+        );
+
+        $this->assertSame($shiftB->id, $invoiceB->cash_shift_id);
+        $this->assertSame(0.0, $service->getShiftBreakdown($shiftA)['cash_sales']);
+        $this->assertSame(150.0, $service->getShiftBreakdown($shiftB)['cash_sales']);
+
+        $closedShiftA = $service->closeShift($shiftA, $admin->id, 200.00);
+        $this->assertSame(CashShiftStatus::Closed, $closedShiftA->status);
+        $this->assertTrue($shiftB->fresh()->isOpen());
+    }
+
+    public function test_store_level_user_cannot_mutate_another_stores_shift(): void
+    {
+        $storeB = Store::factory()->create(['company_id' => $this->company->id]);
+        $cashierStoreB = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+            'is_active' => true,
+        ]);
+        $cashierStoreB->assignRole(Roles::CASHIER->value);
+
+        $this->actingAs($cashierStoreB);
+        $shiftB = CashShiftService::make()->openShift($storeB->id, $cashierStoreB->id, 100.00);
+
+        // Manager from Store A must be blocked by BelongsToStore global scope
+        $this->actingAs($this->manager);
+
+        try {
+            CashShiftService::make()->recordMovement($shiftB, $this->manager->id, CashMovementType::CashIn, 50.00, 'Cross-store attempt');
+            $this->fail('Expected ModelNotFoundException when Store A user modifies Store B shift.');
+        } catch (ModelNotFoundException) {
+            // Expected global-scope isolation
+        }
+
+        try {
+            CashShiftService::make()->closeShift($shiftB, $this->manager->id, 100.00);
+            $this->fail('Expected ModelNotFoundException when Store A user closes Store B shift.');
+        } catch (ModelNotFoundException) {
+            // Expected global-scope isolation
+        }
+
+        $this->assertTrue($shiftB->fresh()->isOpen());
+    }
+}

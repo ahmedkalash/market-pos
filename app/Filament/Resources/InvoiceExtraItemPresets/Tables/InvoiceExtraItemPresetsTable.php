@@ -45,7 +45,8 @@ class InvoiceExtraItemPresetsTable
                     ->label(__('extra_item.invoice_type'))
                     ->badge(),
                 ToggleColumn::make('is_active')
-                    ->label(__('app.is_active')),
+                    ->label(__('app.is_active'))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_invoice_extra_item_preset') ?? false)),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))
                     ->dateTime()

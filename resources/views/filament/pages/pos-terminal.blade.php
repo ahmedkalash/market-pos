@@ -88,12 +88,41 @@
                     <i class="ph ph-storefront text-xl"></i>
                 </div>
 
-                <!-- Register Status -->
+                <!-- Register & Shift Status -->
                 <div class="flex items-center gap-2 me-2">
                     <span class="font-bold text-gray-800 text-sm">{{ __('pos.terminal') }}</span>
-                    <div class="flex items-center gap-1.5 border border-primary-200 bg-primary-50 rounded px-2 py-0.5 text-[10px] font-bold text-primary-600 uppercase tracking-wider">
-                        <div class="w-1.5 h-1.5 rounded-full bg-primary-500"></div> {{ __('pos.open') }}
-                    </div>
+
+                    <template x-if="storeId && activeShift">
+                        <button type="button"
+                                @if ($this->canManageOwnShift)
+                                    @click="openShiftDrawerModal('movements')"
+                                @endif
+                                class="flex items-center gap-1.5 border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 transition-colors {{ $this->canManageOwnShift ? 'cursor-pointer' : 'cursor-default' }}"
+                                title="{{ __('cash_shift.shift_drawer') }}">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                            <span>{{ __('cash_shift.shift_open') }}</span>
+                            <span class="text-emerald-700 font-semibold" dir="ltr" x-show="activeShift.opened_at_time" x-text="'· ' + activeShift.opened_at_time"></span>
+                        </button>
+                    </template>
+
+                    <template x-if="storeId && !activeShift">
+                        <button type="button"
+                                @if ($this->canManageOwnShift)
+                                    @click="openOpenShiftModal()"
+                                @endif
+                                class="flex items-center gap-1.5 border border-amber-200 bg-amber-50 hover:bg-amber-100 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-amber-800 transition-colors {{ $this->canManageOwnShift ? 'cursor-pointer' : 'cursor-default' }}"
+                                title="{{ __('cash_shift.open_shift') }}">
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                            <span>{{ __('cash_shift.shift_closed') }}</span>
+                        </button>
+                    </template>
+
+                    <template x-if="!storeId">
+                        <div class="flex items-center gap-1.5 border border-gray-200 bg-gray-100 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-gray-600">
+                            <span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>
+                            <span>{{ __('pos.select_store') }}</span>
+                        </div>
+                    </template>
                 </div>
 
                 <!-- Header Dropdowns -->
@@ -591,6 +620,22 @@
                     </div>
                 </div>
 
+                <!-- Shift Required Banner (Blocks Pay Now when store requires an open shift) -->
+                <div x-show="isCheckoutBlockedByShift && storeId" class="px-6 py-2.5 bg-amber-50 border-t border-amber-200 text-amber-900 text-xs font-bold flex items-center justify-between gap-3 shadow-inner" x-cloak>
+                    <div class="flex items-center gap-2">
+                        <i class="ph ph-lock-key text-base shrink-0 text-amber-700"></i>
+                        <span>{{ __('cash_shift.register_closed_banner') }}</span>
+                    </div>
+                    @if ($this->canManageOwnShift)
+                        <button type="button"
+                                @click="openOpenShiftModal()"
+                                class="shrink-0 bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5">
+                            <i class="ph ph-play-circle text-sm"></i>
+                            <span>{{ __('cash_shift.open_shift') }}</span>
+                        </button>
+                    @endif
+                </div>
+
                 <!-- Bottom Pay Bar & Catalog Pagination -->
                 <div class="relative bg-white border-t border-gray-200 shrink-0 flex items-center justify-between px-6 py-3.5 shadow-[0_-4px_15px_-3px_rgba(0,0,0,0.02)]">
                     <!-- Start: Catalog Pagination & Results Counter -->
@@ -619,8 +664,8 @@
                             <button type="button"
                                     class="bg-primary-600 hover:bg-primary-700 text-white px-10 py-4 rounded-xl font-bold text-lg transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                                     @click="openCheckoutModal()"
-                                    :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems"
-                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : ''">
+                                    :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems || isCheckoutBlockedByShift"
+                                    :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : (isCheckoutBlockedByShift ? '{{ __('cash_shift.open_shift_to_checkout') }}' : '')">
                                 <i class="ph ph-check-bold text-xl" x-show="!isProcessing"></i>
                                 <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
                                 {{ __('pos.pay_now') }}
@@ -865,60 +910,64 @@
                                 <div>
                                     <div class="flex justify-between items-center mb-1">
                                         <label class="text-xs font-bold text-gray-500 uppercase">{{ __('pos.shipping_destination') }}</label>
-                                        <button type="button" @click="showNewDestinationForm = !showNewDestinationForm; modalData.clearErrors();" class="text-xs font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1 transition-colors">
-                                            <i class="ph ph-plus text-sm"></i>
-                                            <span x-text="showNewDestinationForm ? '{{ __('pos.cancel') }}' : '{{ __('pos.new_destination') }}'"></span>
-                                        </button>
+                                        @if ($this->canCreateShippingDestination)
+                                            <button type="button" @click="showNewDestinationForm = !showNewDestinationForm; modalData.clearErrors();" class="text-xs font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1 transition-colors">
+                                                <i class="ph ph-plus text-sm"></i>
+                                                <span x-text="showNewDestinationForm ? '{{ __('pos.cancel') }}' : '{{ __('pos.new_destination') }}'"></span>
+                                            </button>
+                                        @endif
                                     </div>
 
-                                    <!-- Inline New Destination Form -->
-                                    <div x-show="showNewDestinationForm" x-transition class="p-3 mb-3 bg-primary-50/60 border border-primary-200 rounded-xl space-y-2.5">
-                                        <div class="text-xs font-bold text-primary-800">{{ __('pos.create_shipping_destination') }}</div>
-                                        <div>
-                                            <label class="text-[10px] font-bold text-gray-500 uppercase">{{ __('pos.destination_name') }}</label>
-                                            <input type="text"
-                                                   x-model="newDestination.name"
-                                                   @input="modalData.clearFieldError('name')"
-                                                   placeholder="{{ __('pos.enter_destination_name') }}"
-                                                   class="mt-1 w-full border rounded-lg p-2 text-xs font-medium outline-none transition-colors bg-white"
-                                                   :class="modalData.hasError('name') ? 'border-danger-400 bg-danger-50/20 focus:border-danger-500' : 'border-gray-200 focus:border-primary-500'">
-                                            <template x-if="modalData.hasError('name')">
-                                                <div class="mt-1 space-y-0.5">
-                                                    <template x-for="(errMsg, i) in modalData.getAllErrors('name')" :key="i">
-                                                        <p class="text-[10px] text-danger-600 font-bold flex items-center gap-1">
-                                                            <i class="ph ph-warning-circle"></i>
-                                                            <span x-text="errMsg"></span>
-                                                        </p>
-                                                    </template>
-                                                </div>
-                                            </template>
-                                        </div>
-                                        <div>
-                                            <label class="text-[10px] font-bold text-gray-500 uppercase">{{ __('pos.default_cost') }}</label>
-                                            <div class="relative mt-1 flex items-center">
-                                                <span class="absolute start-2.5 text-gray-400 text-xs font-bold" x-text="currencySymbol"></span>
+                                    @if ($this->canCreateShippingDestination)
+                                        <!-- Inline New Destination Form -->
+                                        <div x-show="showNewDestinationForm" x-transition class="p-3 mb-3 bg-primary-50/60 border border-primary-200 rounded-xl space-y-2.5">
+                                            <div class="text-xs font-bold text-primary-800">{{ __('pos.create_shipping_destination') }}</div>
+                                            <div>
+                                                <label class="text-[10px] font-bold text-gray-500 uppercase">{{ __('pos.destination_name') }}</label>
                                                 <input type="text"
-                                                       inputmode="decimal"
-                                                       x-model="newDestination.cost"
-                                                       @input="modalData.clearFieldError('cost')"
-                                                       class="w-full border rounded-lg py-1.5 ps-7 pe-2 text-xs font-medium outline-none transition-colors bg-white"
-                                                       :class="modalData.hasError('cost') ? 'border-danger-400 bg-danger-50/20 focus:border-danger-500' : 'border-gray-200 focus:border-primary-500'">
+                                                       x-model="newDestination.name"
+                                                       @input="modalData.clearFieldError('name')"
+                                                       placeholder="{{ __('pos.enter_destination_name') }}"
+                                                       class="mt-1 w-full border rounded-lg p-2 text-xs font-medium outline-none transition-colors bg-white"
+                                                       :class="modalData.hasError('name') ? 'border-danger-400 bg-danger-50/20 focus:border-danger-500' : 'border-gray-200 focus:border-primary-500'">
+                                                <template x-if="modalData.hasError('name')">
+                                                    <div class="mt-1 space-y-0.5">
+                                                        <template x-for="(errMsg, i) in modalData.getAllErrors('name')" :key="i">
+                                                            <p class="text-[10px] text-danger-600 font-bold flex items-center gap-1">
+                                                                <i class="ph ph-warning-circle"></i>
+                                                                <span x-text="errMsg"></span>
+                                                            </p>
+                                                        </template>
+                                                    </div>
+                                                </template>
                                             </div>
-                                            <template x-if="modalData.hasError('cost')">
-                                                <div class="mt-1 space-y-0.5">
-                                                    <template x-for="(errMsg, i) in modalData.getAllErrors('cost')" :key="i">
-                                                        <p class="text-[10px] text-danger-600 font-bold flex items-center gap-1">
-                                                            <i class="ph ph-warning-circle"></i>
-                                                            <span x-text="errMsg"></span>
-                                                        </p>
-                                                    </template>
+                                            <div>
+                                                <label class="text-[10px] font-bold text-gray-500 uppercase">{{ __('pos.default_cost') }}</label>
+                                                <div class="relative mt-1 flex items-center">
+                                                    <span class="absolute start-2.5 text-gray-400 text-xs font-bold" x-text="currencySymbol"></span>
+                                                    <input type="text"
+                                                           inputmode="decimal"
+                                                           x-model="newDestination.cost"
+                                                           @input="modalData.clearFieldError('cost')"
+                                                           class="w-full border rounded-lg py-1.5 ps-7 pe-2 text-xs font-medium outline-none transition-colors bg-white"
+                                                           :class="modalData.hasError('cost') ? 'border-danger-400 bg-danger-50/20 focus:border-danger-500' : 'border-gray-200 focus:border-primary-500'">
                                                 </div>
-                                            </template>
+                                                <template x-if="modalData.hasError('cost')">
+                                                    <div class="mt-1 space-y-0.5">
+                                                        <template x-for="(errMsg, i) in modalData.getAllErrors('cost')" :key="i">
+                                                            <p class="text-[10px] text-danger-600 font-bold flex items-center gap-1">
+                                                                <i class="ph ph-warning-circle"></i>
+                                                                <span x-text="errMsg"></span>
+                                                            </p>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                            <button type="button" @click="saveNewDestination()" :disabled="!newDestination.name" class="w-full bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white py-1.5 rounded-lg text-xs font-bold shadow-sm transition-colors">
+                                                {{ __('pos.save_destination') }}
+                                            </button>
                                         </div>
-                                        <button type="button" @click="saveNewDestination()" :disabled="!newDestination.name" class="w-full bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white py-1.5 rounded-lg text-xs font-bold shadow-sm transition-colors">
-                                            {{ __('pos.save_destination') }}
-                                        </button>
-                                    </div>
+                                    @endif
 
                                     <select id="shippingDestinationSelect"
                                         x-model="modalData.destinationId"
@@ -1677,6 +1726,375 @@
                         </div>
                     </template>
                 </div>
+
+                <!-- Open Cash Shift Modal -->
+                <div x-show="activeModal === 'openShift'" class="fixed inset-0 bg-gray-900/50 z-[100] flex items-center justify-center p-4" x-cloak>
+                    <template x-if="activeModal === 'openShift'">
+                        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden" @click.outside="closeModal()">
+                            <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/70">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                                        <i class="ph ph-vault text-xl"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-gray-900 text-base">{{ __('cash_shift.open_shift') }}</h3>
+                                        <p class="text-[11px] font-semibold text-gray-500" x-text="storeName"></p>
+                                    </div>
+                                </div>
+                                <button type="button" @click="closeModal()" class="text-gray-400 hover:text-gray-600 p-1">
+                                    <i class="ph ph-x text-lg"></i>
+                                </button>
+                            </div>
+
+                            <form @submit.prevent="submitOpenShift()" class="p-5 space-y-4">
+                                <div x-show="modalData.error" class="p-3 bg-danger-50 text-danger-700 text-xs font-bold rounded-xl border border-danger-200 flex items-start gap-2">
+                                    <i class="ph ph-warning-circle text-base shrink-0"></i>
+                                    <span x-text="modalData.error"></span>
+                                </div>
+
+                                <div>
+                                    <label for="posOpeningFloatInput" class="block text-xs font-bold text-gray-700 mb-1.5">
+                                        {{ __('cash_shift.opening_float') }} <span class="text-danger-600">*</span>
+                                    </label>
+                                    <div class="relative flex items-center">
+                                        <span class="absolute start-3 text-gray-500 text-sm font-bold" x-text="currencySymbol"></span>
+                                        <input id="posOpeningFloatInput"
+                                               type="number"
+                                               step="0.01"
+                                               min="0"
+                                               x-model="modalData.openingFloat"
+                                               @input="modalData.clearFieldError('opening_float')"
+                                               placeholder="0.00"
+                                               class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl ps-12 pe-4 py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                                               :class="modalData.hasError('opening_float') ? 'border-danger-500' : ''">
+                                    </div>
+                                    <p x-show="modalData.hasError('opening_float')" x-text="modalData.getError('opening_float')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                </div>
+
+                                <div>
+                                    <label for="posOpeningNotesInput" class="block text-xs font-bold text-gray-700 mb-1.5">
+                                        {{ __('cash_shift.notes') }}
+                                    </label>
+                                    <textarea id="posOpeningNotesInput"
+                                              rows="2"
+                                              x-model="modalData.notes"
+                                              @input="modalData.clearFieldError('notes')"
+                                              placeholder="{{ __('cash_shift.notes_placeholder') }}"
+                                              class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                                              :class="modalData.hasError('notes') ? 'border-danger-500' : ''"></textarea>
+                                    <p x-show="modalData.hasError('notes')" x-text="modalData.getError('notes')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                </div>
+
+                                <div class="pt-2 flex items-center gap-2.5">
+                                    <button type="button" @click="closeModal()" class="flex-1 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-bold text-sm transition-colors">
+                                        {{ __('pos.cancel') }}
+                                    </button>
+                                    <button type="submit" :disabled="isSavingShift" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+                                        <i x-show="isSavingShift" class="ph ph-spinner animate-spin text-base"></i>
+                                        <i x-show="!isSavingShift" class="ph ph-play-circle text-base"></i>
+                                        <span>{{ __('cash_shift.open_shift') }}</span>
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Shift Drawer Modal (Tab 1: Cash Movements, Tab 2: Blind Close Shift + Post-Close Summary) -->
+                <div x-show="activeModal === 'shiftDrawer'" class="fixed inset-0 bg-gray-900/50 z-[100] flex items-center justify-center p-4" x-cloak>
+                    <template x-if="activeModal === 'shiftDrawer'">
+                        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" @click.outside="closeShiftDrawerModal()">
+                            <!-- Modal Header -->
+                            <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/80 shrink-0">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center">
+                                        <i class="ph ph-cash-register text-xl"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-gray-900 text-base" x-text="shiftCloseResult ? '{{ __('cash_shift.shift_summary_title') }}' : '{{ __('cash_shift.shift_drawer') }}'"></h3>
+                                        <div x-show="!shiftCloseResult && activeShift" class="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-gray-600 mt-0.5">
+                                            <span x-text="storeName"></span>
+                                            <span>•</span>
+                                            <span>{{ __('cash_shift.opened_at') }}: <span dir="ltr" class="inline-block" x-text="activeShift?.opened_at_formatted"></span></span>
+                                            <span>•</span>
+                                            <span class="text-primary-700 font-bold">{{ __('cash_shift.opening_float') }}: <span x-text="currencySymbol + ' ' + Number(activeShift?.opening_float || 0).toFixed(2)"></span></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button type="button" @click="closeShiftDrawerModal()" class="text-gray-400 hover:text-gray-600 p-1">
+                                    <i class="ph ph-x text-lg"></i>
+                                </button>
+                            </div>
+
+                            <!-- Post-Close Result View -->
+                            <template x-if="shiftCloseResult">
+                                <div class="p-6 overflow-y-auto space-y-5">
+                                    <template x-if="!shiftCloseResult.show_summary">
+                                        <div class="text-center py-6 space-y-3">
+                                            <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                                                <i class="ph ph-check-circle text-4xl"></i>
+                                            </div>
+                                            <h4 class="text-lg font-extrabold text-gray-900">{{ __('cash_shift.count_submitted_blind_title') }}</h4>
+                                            <p class="text-sm text-gray-600 max-w-md mx-auto">{{ __('cash_shift.count_submitted_blind_body') }}</p>
+                                        </div>
+                                    </template>
+
+                                    <template x-if="shiftCloseResult.show_summary && shiftCloseResult.summary">
+                                        <div class="space-y-4">
+                                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                                <div class="p-3 rounded-xl bg-gray-50 border border-gray-200">
+                                                    <p class="text-[11px] font-bold text-gray-500">{{ __('cash_shift.opening_float') }}</p>
+                                                    <p class="text-base font-extrabold text-gray-900 mt-1" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.opening_float || 0).toFixed(2)"></p>
+                                                </div>
+                                                <div class="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                                                    <p class="text-[11px] font-bold text-blue-800">{{ __('cash_shift.expected_cash') }}</p>
+                                                    <p class="text-base font-extrabold text-blue-900 mt-1" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.expected_cash || 0).toFixed(2)"></p>
+                                                </div>
+                                                <div class="p-3 rounded-xl bg-gray-50 border border-gray-200">
+                                                    <p class="text-[11px] font-bold text-gray-500">{{ __('cash_shift.actual_cash') }}</p>
+                                                    <p class="text-base font-extrabold text-gray-900 mt-1" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.actual_cash || 0).toFixed(2)"></p>
+                                                </div>
+                                                <div class="p-3 rounded-xl border"
+                                                     :class="(shiftCloseResult.summary.variance || 0) < 0 ? 'bg-rose-50 border-rose-200' : ((shiftCloseResult.summary.variance || 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200')">
+                                                    <p class="text-[11px] font-bold"
+                                                       :class="(shiftCloseResult.summary.variance || 0) < 0 ? 'text-rose-800' : ((shiftCloseResult.summary.variance || 0) > 0 ? 'text-amber-800' : 'text-emerald-800')">
+                                                        {{ __('cash_shift.variance') }}
+                                                    </p>
+                                                    <p class="text-base font-extrabold mt-1"
+                                                       :class="(shiftCloseResult.summary.variance || 0) < 0 ? 'text-rose-900' : ((shiftCloseResult.summary.variance || 0) > 0 ? 'text-amber-900' : 'text-emerald-900')"
+                                                       x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.variance || 0).toFixed(2)">
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div class="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-2 text-xs">
+                                                    <h5 class="font-extrabold text-gray-800 uppercase tracking-wide text-[11px] mb-2">{{ __('cash_shift.payment_breakdown') }}</h5>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.cash_sales') }}</span><span class="font-bold text-emerald-700" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_sales || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.card_sales') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.card_sales || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.mobile_wallet_sales') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.mobile_wallet_sales || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.instapay_sales') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.instapay_sales || 0).toFixed(2)"></span></div>
+                                                    <div class="pt-2 border-t border-gray-200 flex justify-between font-extrabold text-gray-900">
+                                                        <span>{{ __('cash_shift.total_sales') }} (<span x-text="shiftCloseResult.summary.invoices_count"></span>)</span>
+                                                        <span x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.total_sales || 0).toFixed(2)"></span>
+                                                    </div>
+                                                </div>
+
+                                                <div class="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-2 text-xs">
+                                                    <h5 class="font-extrabold text-gray-800 uppercase tracking-wide text-[11px] mb-2">{{ __('cash_shift.movements_breakdown') }}</h5>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.type_cash_in') }}</span><span class="font-bold text-emerald-700" x-text="'+ ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_in || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.type_cash_drop') }}</span><span class="font-bold text-rose-700" x-text="'- ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_drop || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.type_petty_cash_out') }}</span><span class="font-bold text-rose-700" x-text="'- ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.petty_cash_out || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.type_cash_refund') }}</span><span class="font-bold text-rose-700" x-text="'- ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_refund || 0).toFixed(2)"></span></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
+
+                                    <div class="pt-2">
+                                        <button type="button" @click="closeShiftDrawerModal()" class="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-sm shadow-sm transition-colors">
+                                            {{ __('cash_shift.done') }}
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Active Shift Tabs -->
+                            <template x-if="!shiftCloseResult">
+                                <div class="flex flex-col overflow-hidden">
+                                    <!-- Tab Bar -->
+                                    <div class="px-5 pt-3 border-b border-gray-200 flex gap-2 bg-white shrink-0">
+                                        <button type="button"
+                                                @click="shiftDrawerTab = 'movements'; modalData.clearErrors()"
+                                                class="px-4 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors flex items-center gap-1.5"
+                                                :class="shiftDrawerTab === 'movements' ? 'border-primary-600 text-primary-700 bg-primary-50/50' : 'border-transparent text-gray-500 hover:text-gray-700'">
+                                            <i class="ph ph-arrows-left-right text-sm"></i>
+                                            <span>{{ __('cash_shift.tab_cash_movements') }}</span>
+                                        </button>
+                                        <button type="button"
+                                                @click="shiftDrawerTab = 'close'; modalData.clearErrors()"
+                                                class="px-4 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors flex items-center gap-1.5"
+                                                :class="shiftDrawerTab === 'close' ? 'border-rose-600 text-rose-700 bg-rose-50/50' : 'border-transparent text-gray-500 hover:text-gray-700'">
+                                            <i class="ph ph-lock text-sm"></i>
+                                            <span>{{ __('cash_shift.tab_close_shift') }}</span>
+                                        </button>
+                                    </div>
+
+                                    <!-- Tab 1: Cash Movements -->
+                                    <div x-show="shiftDrawerTab === 'movements'" class="p-5 overflow-y-auto space-y-5">
+                                        <form @submit.prevent="submitCashMovement()" class="space-y-4">
+                                            <div x-show="modalData.error" class="p-3 bg-danger-50 text-danger-700 text-xs font-bold rounded-xl border border-danger-200 flex items-start gap-2">
+                                                <i class="ph ph-warning-circle text-base shrink-0"></i>
+                                                <span x-text="modalData.error"></span>
+                                            </div>
+
+                                            <!-- 4 Movement Type Selector Cards -->
+                                            <div>
+                                                <label class="block text-xs font-bold text-gray-700 mb-2">{{ __('cash_shift.movement_type') }}</label>
+                                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                    @foreach (\App\Enums\CashMovementType::cases() as $movementType)
+                                                        <button type="button"
+                                                                @click="modalData.movementType = '{{ $movementType->value }}'; modalData.clearFieldError('type')"
+                                                                class="p-2.5 rounded-xl border text-start transition-all flex flex-col gap-1"
+                                                                :class="modalData.movementType === '{{ $movementType->value }}'
+                                                                    ? '{{ $movementType->isInflow() ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/20 text-emerald-900' : 'border-rose-500 bg-rose-50 ring-2 ring-rose-500/20 text-rose-900' }}'
+                                                                    : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-700'">
+                                                            <div class="flex items-center justify-between w-full">
+                                                                <span class="text-xs font-extrabold">{{ $movementType->getLabel() }}</span>
+                                                            </div>
+                                                            <span class="text-[10px] leading-tight text-gray-500">{{ $movementType->getDescription() }}</span>
+                                                        </button>
+                                                    @endforeach
+                                                </div>
+                                                <p x-show="modalData.hasError('type')" x-text="modalData.getError('type')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                            </div>
+
+                                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                                <div>
+                                                    <label for="posMovementAmountInput" class="block text-xs font-bold text-gray-700 mb-1.5">
+                                                        {{ __('cash_shift.amount') }} <span class="text-danger-600">*</span>
+                                                    </label>
+                                                    <div class="relative flex items-center">
+                                                        <span class="absolute start-3 text-gray-500 text-xs font-bold" x-text="currencySymbol"></span>
+                                                        <input id="posMovementAmountInput"
+                                                               type="number"
+                                                               step="0.01"
+                                                               min="0.01"
+                                                               x-model="modalData.movementAmount"
+                                                               @input="modalData.clearFieldError('amount')"
+                                                               placeholder="0.00"
+                                                               class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl ps-11 pe-3 py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                                                               :class="modalData.hasError('amount') ? 'border-danger-500' : ''">
+                                                    </div>
+                                                    <p x-show="modalData.hasError('amount')" x-text="modalData.getError('amount')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                                </div>
+
+                                                <div class="sm:col-span-2">
+                                                    <label for="posMovementReasonInput" class="block text-xs font-bold text-gray-700 mb-1.5">
+                                                        {{ __('cash_shift.reason') }} <span class="text-danger-600">*</span>
+                                                    </label>
+                                                    <input id="posMovementReasonInput"
+                                                           type="text"
+                                                           x-model="modalData.movementReason"
+                                                           @input="modalData.clearFieldError('reason')"
+                                                           placeholder="{{ __('cash_shift.reason_placeholder') }}"
+                                                           class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                                                           :class="modalData.hasError('reason') ? 'border-danger-500' : ''">
+                                                    <p x-show="modalData.hasError('reason')" x-text="modalData.getError('reason')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                                </div>
+                                            </div>
+
+                                            <div class="flex justify-end">
+                                                <button type="submit" :disabled="isSavingShift" class="px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-sm shadow-sm transition-colors disabled:opacity-50 flex items-center gap-2">
+                                                    <i x-show="isSavingShift" class="ph ph-spinner animate-spin text-base"></i>
+                                                    <i x-show="!isSavingShift" class="ph ph-plus-circle text-base"></i>
+                                                    <span>{{ __('cash_shift.record_movement') }}</span>
+                                                </button>
+                                            </div>
+                                        </form>
+
+                                        <!-- Immutable Movement History List -->
+                                        <div class="border-t border-gray-200 pt-4">
+                                            <div class="flex items-center justify-between mb-2.5">
+                                                <h4 class="text-xs font-extrabold text-gray-700 uppercase tracking-wide">{{ __('cash_shift.recent_movements') }}</h4>
+                                                <span class="text-xs font-bold text-gray-500" x-text="activeShiftMovements.length"></span>
+                                            </div>
+
+                                            <div x-show="activeShiftMovements.length === 0" class="py-6 text-center text-xs font-medium text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                                                {{ __('cash_shift.no_movements_yet') }}
+                                            </div>
+
+                                            <div x-show="activeShiftMovements.length > 0" class="space-y-2 max-h-52 overflow-y-auto pe-1">
+                                                <template x-for="mv in activeShiftMovements" :key="mv.id">
+                                                    <div class="p-3 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-between gap-3">
+                                                        <div class="min-w-0">
+                                                            <div class="flex items-center gap-2">
+                                                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                                                      :class="mv.is_inflow ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'"
+                                                                      x-text="mv.type_label"></span>
+                                                                <span class="text-[11px] font-semibold text-gray-500" dir="ltr" x-text="mv.created_at_formatted"></span>
+                                                            </div>
+                                                            <p class="text-xs font-bold text-gray-800 mt-1 truncate" x-text="mv.reason"></p>
+                                                        </div>
+                                                        <div class="shrink-0 text-end">
+                                                            <span class="text-sm font-extrabold"
+                                                                  :class="mv.is_inflow ? 'text-emerald-700' : 'text-rose-700'"
+                                                                  x-text="(mv.is_inflow ? '+ ' : '- ') + currencySymbol + ' ' + Number(mv.amount).toFixed(2)"></span>
+                                                        </div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Tab 2: Blind Close Shift -->
+                                    <div x-show="shiftDrawerTab === 'close'" class="p-5 overflow-y-auto space-y-4">
+                                        <div x-show="cart.length > 0" class="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-semibold flex items-start gap-2.5">
+                                            <i class="ph ph-shopping-cart text-base shrink-0 text-amber-700 mt-0.5"></i>
+                                            <span>{{ __('cash_shift.active_cart_warning') }}</span>
+                                        </div>
+
+                                        <div class="p-3.5 bg-primary-50 border border-primary-200 text-primary-900 rounded-xl text-xs font-medium flex items-start gap-2.5 leading-relaxed">
+                                            <i class="ph ph-eye-slash text-base shrink-0 text-primary-700 mt-0.5"></i>
+                                            <span>{{ __('cash_shift.blind_count_notice') }}</span>
+                                        </div>
+
+                                        <form @submit.prevent="submitCloseShift()" class="space-y-4">
+                                            <div x-show="modalData.error" class="p-3 bg-danger-50 text-danger-700 text-xs font-bold rounded-xl border border-danger-200 flex items-start gap-2">
+                                                <i class="ph ph-warning-circle text-base shrink-0"></i>
+                                                <span x-text="modalData.error"></span>
+                                            </div>
+
+                                            <div>
+                                                <label for="posActualCashInput" class="block text-xs font-bold text-gray-700 mb-1.5">
+                                                    {{ __('cash_shift.actual_cash') }} <span class="text-danger-600">*</span>
+                                                </label>
+                                                <div class="relative flex items-center">
+                                                    <span class="absolute start-3 text-gray-500 text-sm font-bold" x-text="currencySymbol"></span>
+                                                    <input id="posActualCashInput"
+                                                           type="number"
+                                                           step="0.01"
+                                                           min="0"
+                                                           x-model="modalData.actualCash"
+                                                           @input="modalData.clearFieldError('actual_cash')"
+                                                           placeholder="0.00"
+                                                           class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl ps-12 pe-4 py-3 text-base font-extrabold outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
+                                                           :class="modalData.hasError('actual_cash') ? 'border-danger-500' : ''">
+                                                </div>
+                                                <p x-show="modalData.hasError('actual_cash')" x-text="modalData.getError('actual_cash')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                            </div>
+
+                                            <div>
+                                                <label for="posCloseNotesInput" class="block text-xs font-bold text-gray-700 mb-1.5">
+                                                    {{ __('cash_shift.notes') }}
+                                                </label>
+                                                <textarea id="posCloseNotesInput"
+                                                          rows="2"
+                                                          x-model="modalData.closeNotes"
+                                                          @input="modalData.clearFieldError('notes')"
+                                                          placeholder="{{ __('cash_shift.notes_placeholder') }}"
+                                                          class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                                                          :class="modalData.hasError('notes') ? 'border-danger-500' : ''"></textarea>
+                                                <p x-show="modalData.hasError('notes')" x-text="modalData.getError('notes')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                            </div>
+
+                                            <div class="pt-2 flex items-center gap-2.5">
+                                                <button type="button" @click="closeShiftDrawerModal()" class="flex-1 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-bold text-sm transition-colors">
+                                                    {{ __('pos.cancel') }}
+                                                </button>
+                                                <button type="submit" :disabled="isSavingShift" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-sm transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+                                                    <i x-show="isSavingShift" class="ph ph-spinner animate-spin text-base"></i>
+                                                    <i x-show="!isSavingShift" class="ph ph-lock-key text-base"></i>
+                                                    <span>{{ __('cash_shift.close_shift') }}</span>
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
             </div>
         </template>
         </div>
@@ -1769,6 +2187,13 @@
                 customer: { name: '', phone: '', email: '', address: '' },
                 newItem: { presetId: '', name: '', amount: 0, action_type: 'addition', notes: '' },
                 items: [],
+                openingFloat: '',
+                notes: '',
+                movementType: 'cash_in',
+                movementAmount: '',
+                movementReason: '',
+                actualCash: '',
+                closeNotes: '',
 
                 hasError(field) {
                     return Boolean(this.errors && this.errors[field] && this.errors[field].length > 0);
@@ -1781,9 +2206,8 @@
                 },
                 clearFieldError(field) {
                     if (this.errors && this.errors[field]) {
-                        const updated = { ...this.errors };
-                        delete updated[field];
-                        this.errors = updated;
+                        const { [field]: _, ...rest } = this.errors;
+                        this.errors = rest;
                         if (Object.keys(this.errors).length === 0) {
                             this.error = '';
                         }
@@ -1823,6 +2247,18 @@
                 get paymentMethods() {
                     return this.$wire.paymentMethodList || [];
                 },
+                get requireOpenShift() {
+                    return Boolean(this.$wire.requireOpenShift);
+                },
+                get activeShift() {
+                    return this.$wire.activeShift || null;
+                },
+                get activeShiftMovements() {
+                    return this.$wire.activeShiftMovements || [];
+                },
+                get isCheckoutBlockedByShift() {
+                    return Boolean(this.requireOpenShift && !this.activeShift);
+                },
 
                 extraItemPresets: [], // Loaded on demand
 
@@ -1852,6 +2288,9 @@
                 enabledPaymentMethods: @js(array_column(\App\Enums\PaymentMethod::cases(), 'value')),
                 isProcessing: false,
                 isSavingCustomer: false,
+                isSavingShift: false,
+                shiftDrawerTab: 'movements',
+                shiftCloseResult: null,
                 isSoundMuted: false,
                 showSuccessModal: false,
                 completedInvoiceNumber: '',
@@ -2181,7 +2620,7 @@
                 },
 
                 get isCheckoutBlocked() {
-                    return this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || !this.enabledPaymentMethods.includes(this.checkoutModalData.paymentMethod) || this.isCheckoutUnderpaid;
+                    return this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || this.isCheckoutBlockedByShift || !this.enabledPaymentMethods.includes(this.checkoutModalData.paymentMethod) || this.isCheckoutUnderpaid;
                 },
 
                 // Customer selection & inline creation
@@ -2355,7 +2794,124 @@
                 },
                 closeModal() {
                     this.activeModal = null;
+                    this.shiftCloseResult = null;
                     this.modalData = this.defaultModalData();
+                },
+
+                // Cash Shift & Drawer Modals
+                openOpenShiftModal() {
+                    if (!this.storeId || this.activeShift) return;
+                    this.shiftCloseResult = null;
+                    this.openModal('openShift', {
+                        openingFloat: '0',
+                        notes: '',
+                        error: '',
+                        errors: {}
+                    });
+                    this.$nextTick(() => document.getElementById('posOpeningFloatInput')?.focus());
+                },
+
+                async submitOpenShift() {
+                    if (this.isSavingShift) return;
+                    this.isSavingShift = true;
+                    this.modalData.clearErrors();
+
+                    try {
+                        const response = await this.$wire.openCashShift({
+                            opening_float: this.modalData.openingFloat === '' ? null : this.modalData.openingFloat,
+                            notes: this.modalData.notes,
+                        });
+
+                        if (!RpcHandler.handle(response, this.modalData, ['opening_float', 'notes'])) {
+                            this.playSound('error');
+                            return;
+                        }
+
+                        this.closeModal();
+                        this.playSound('action_success');
+                    } catch (e) {
+                        console.error('RPC Network Failure (openCashShift)', e);
+                        this.modalData.error = e?.message || '{{ __('pos.network_error') }}';
+                        this.playSound('error');
+                    } finally {
+                        this.isSavingShift = false;
+                    }
+                },
+
+                openShiftDrawerModal(tab = 'movements') {
+                    if (!this.storeId || !this.activeShift) return;
+                    this.shiftDrawerTab = tab;
+                    this.shiftCloseResult = null;
+                    this.openModal('shiftDrawer', {
+                        movementType: 'cash_in',
+                        movementAmount: '',
+                        movementReason: '',
+                        actualCash: '',
+                        closeNotes: '',
+                        error: '',
+                        errors: {}
+                    });
+                },
+
+                closeShiftDrawerModal() {
+                    this.shiftCloseResult = null;
+                    this.closeModal();
+                },
+
+                async submitCashMovement() {
+                    if (this.isSavingShift) return;
+                    this.isSavingShift = true;
+                    this.modalData.clearErrors();
+
+                    try {
+                        const response = await this.$wire.recordCashMovement({
+                            type: this.modalData.movementType,
+                            amount: this.modalData.movementAmount === '' ? null : this.modalData.movementAmount,
+                            reason: this.modalData.movementReason,
+                        });
+
+                        if (!RpcHandler.handle(response, this.modalData, ['type', 'amount', 'reason'])) {
+                            this.playSound('error');
+                            return;
+                        }
+
+                        this.modalData.movementAmount = '';
+                        this.modalData.movementReason = '';
+                        this.playSound('action_success');
+                    } catch (e) {
+                        console.error('RPC Network Failure (recordCashMovement)', e);
+                        this.modalData.error = e?.message || '{{ __('pos.network_error') }}';
+                        this.playSound('error');
+                    } finally {
+                        this.isSavingShift = false;
+                    }
+                },
+
+                async submitCloseShift() {
+                    if (this.isSavingShift) return;
+                    this.isSavingShift = true;
+                    this.modalData.clearErrors();
+
+                    try {
+                        const response = await this.$wire.closeCashShift({
+                            actual_cash: this.modalData.actualCash === '' ? null : this.modalData.actualCash,
+                            notes: this.modalData.closeNotes,
+                        });
+
+                        if (!RpcHandler.handle(response, this.modalData, ['actual_cash', 'notes'])) {
+                            this.playSound('error');
+                            return;
+                        }
+
+                        this.shiftCloseResult = response.data || { show_summary: false, summary: null };
+                        this.playSound('action_success');
+                    } catch (e) {
+                        console.error('RPC Network Failure (closeCashShift)', e);
+                        this.modalData.error = e?.message || '{{ __('pos.network_error') }}';
+                        this.playSound('error');
+                    } finally {
+                        this.isSavingShift = false;
+                    }
                 },
 
                 // 1. Item Discount
@@ -2584,6 +3140,13 @@
                 // Checkout Modal Methods
                 openCheckoutModal() {
                     if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems) return;
+                    if (this.isCheckoutBlockedByShift) {
+                        this.playSound('warning');
+                        @if ($this->canManageOwnShift)
+                            this.openOpenShiftModal();
+                        @endif
+                        return;
+                    }
                     const initialMethod = this.enabledPaymentMethods.includes(this.paymentMethod) ? this.paymentMethod : 'cash';
                     this.checkoutModalData = {
                         paymentMethod: initialMethod,
@@ -2621,7 +3184,7 @@
                 },
 
                 processPayment() {
-                    if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems) return;
+                    if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || this.isCheckoutBlockedByShift) return;
                     this.isProcessing = true;
                     // Format cart for backend matching the expected structure
                     const formattedCart = this.cart.map(item => ({
