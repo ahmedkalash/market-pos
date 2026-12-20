@@ -61,9 +61,14 @@ class StoreSchema
                                             ->label(__('app.active'))
                                             ->default(true),
 
-                                        Toggle::make('require_open_shift')
-                                            ->label(__('store_settings.fields.require_open_shift'))
-                                            ->helperText(__('store_settings.helpers.require_open_shift'))
+                                        Toggle::make('pos_require_open_shift')
+                                            ->label(__('store_settings.fields.pos_require_open_shift'))
+                                            ->helperText(__('store_settings.helpers.pos_require_open_shift'))
+                                            ->default(false),
+
+                                        Toggle::make('back_office_require_open_shift')
+                                            ->label(__('store_settings.fields.back_office_require_open_shift'))
+                                            ->helperText(__('store_settings.helpers.back_office_require_open_shift'))
                                             ->default(false),
                                     ])
                                     ->columns(2),

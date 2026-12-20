@@ -2,6 +2,10 @@
 
 namespace App\Filament\Resources\SaleInvoices\Pages;
 
+use App\Enums\SaleChannel;
+use App\Exceptions\BusinessLogicException;
+use App\Exceptions\InsufficientStockException;
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
@@ -9,12 +13,18 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
 
 class EditSaleInvoice extends EditRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = SaleInvoiceResource::class;
 
-    protected bool $shouldFinalize = false;
+    public bool $shouldFinalize = false;
 
     protected function getFormActions(): array
     {
@@ -27,10 +37,11 @@ class EditSaleInvoice extends EditRecord
                 ->color('success')
                 ->requiresConfirmation()
                 ->authorize('finalize_sale_invoice')
-                ->successNotificationTitle(__('sale_invoice.finalized_success'))
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->save();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->save());
                 }),
             $this->getSaveFormAction()
                 ->label(__('sale_invoice.save_as_draft'))
@@ -96,7 +107,7 @@ class EditSaleInvoice extends EditRecord
 
         try {
             SaleInvoiceService::make()->recalculateTotals($invoice);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Notification::make()
                 ->title(__('sale_invoice.recalculate_failed'))
                 ->body($e->getMessage())
@@ -114,11 +125,45 @@ class EditSaleInvoice extends EditRecord
 
             $this->authorize('finalize_sale_invoice');
             try {
-                SaleInvoiceService::make()->finalize($invoice);
-            } catch (\Throwable $e) {
+                SaleInvoiceService::make()->finalize($invoice, SaleChannel::BackOffice, (int) Auth::id());
+
+                Notification::make()
+                    ->success()
+                    ->title(__('sale_invoice.finalized_success'))
+                    ->send();
+            } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
+                Log::warning('Sale Invoice Edit & Finalize Rejected', [
+                    'company_id' => $invoice->company_id,
+                    'store_id' => $invoice->store_id,
+                    'invoice_id' => $invoice->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'message' => $e->getMessage(),
+                ]);
+
                 Notification::make()
                     ->title(__('sale_invoice.finalize_failed'))
                     ->body($e->getMessage())
+                    ->danger()
+                    ->send();
+
+                $this->halt(true);
+            } catch (Throwable $e) {
+                Log::error('Sale Invoice Edit & Finalize Failed', [
+                    'company_id' => $invoice->company_id,
+                    'store_id' => $invoice->store_id,
+                    'invoice_id' => $invoice->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'error' => $e->getMessage(),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+
+                report($e);
+
+                Notification::make()
+                    ->title(__('sale_invoice.finalize_failed'))
+                    ->body(__('pos.unexpected_error'))
                     ->danger()
                     ->send();
 

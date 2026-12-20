@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\CashSource;
+use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
@@ -20,10 +22,13 @@ class SaleReturnInvoice extends Model
     protected $fillable = [
         'company_id',
         'store_id',
+        'cash_shift_id',
         'customer_id',
         'original_invoice_id',
         'return_number',
         'status',
+        'refund_method',
+        'refund_cash_source',
         'return_reason',
         'items_refund_total',
         'extra_items_total',
@@ -42,6 +47,8 @@ class SaleReturnInvoice extends Model
     {
         return [
             'status' => SaleReturnStatus::class,
+            'refund_method' => PaymentMethod::class,
+            'refund_cash_source' => CashSource::class,
             'returned_at' => 'date',
             'finalized_at' => 'datetime',
             'items_refund_total' => 'decimal:2',
@@ -66,6 +73,14 @@ class SaleReturnInvoice extends Model
     public function originalInvoice(): BelongsTo
     {
         return $this->belongsTo(SaleInvoice::class, 'original_invoice_id');
+    }
+
+    /**
+     * @return BelongsTo<CashShift, $this>
+     */
+    public function cashShift(): BelongsTo
+    {
+        return $this->belongsTo(CashShift::class);
     }
 
     /**

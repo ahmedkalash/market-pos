@@ -12,6 +12,30 @@ class CashShiftException extends BusinessLogicException
         );
     }
 
+    public static function backOfficeOpenShiftRequired(): self
+    {
+        return new self(
+            __('sale_return.finalize_failed'),
+            __('cash_shift.back_office_open_shift_required')
+        );
+    }
+
+    public static function cashSourceRequiredForOpenShift(): self
+    {
+        return new self(
+            __('sale_return.finalize_failed'),
+            __('sale_return.cash_source_required_for_open_shift')
+        );
+    }
+
+    public static function drawerRefundRequiresOpenShift(): self
+    {
+        return new self(
+            __('sale_return.finalize_failed'),
+            __('sale_return.drawer_refund_requires_open_shift')
+        );
+    }
+
     public static function alreadyHasOpenShift(): self
     {
         return new self(

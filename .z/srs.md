@@ -420,11 +420,26 @@ settings
 ### Phase 3 — POS Terminal (Weeks 8–11)
 - [ ] Barcode scanning
   - note: barcode scanners for later: you also don't need to buy a physical scanner to build/test Barcode Scanning — USB scanners just act as a fast keyboard that types digits + presses Enter, so you can test 100% of it with your regular keyboard!
-- [ ] Cash management open/close shift/register
+
 - [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md` and `.z\POS Core Architecture & Code Review Audit`
 
 
 ## current
+- [ ] Cash management open/close shift/register
+  - [ ] refactor getShiftBreakdown()  to meet clean code standards
+
+summarizeSales(CashShift $shift): array (~30 lines)
+summarizeCashMovements(CashShift $shift): array (~35 lines)
+summarizeReturns(CashShift $shift): array (~45 lines, using a clean match instead of the if / elseif chain)
+
+Then getShiftBreakdown() itself becomes ~35 lines that read like a short summary:
+
+call the 3 helpers,
+compute net_cash_movements and expected_cash,
+return the array.
+
+Same exact SQL queries, same return shape, same behavior — just properly structured and much easier to read and review. 
+
 - [] review front end 
   - blade, js, alpine
   - POS Math

@@ -18,6 +18,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Support\Exceptions\Halt;
+use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
@@ -97,16 +98,23 @@ class CashShiftsTable
                     ->formatStateUsing(fn (mixed $state): ?string => self::formatVarianceBadge($state, $currencySymbol))
                     ->tooltip(__('cash_shift.helpers.variance'))
                     ->placeholder('—')
-                    ->sortable(),
+                    ->sortable()
+                    ->summarize(
+                        Sum::make('sum')
+                            ->label(__('cash_shift.net_variance_total'))
+                            ->formatStateUsing(fn (mixed $state): string => $state === null
+                                ? '—'
+                                : (self::formatVarianceBadge($state, $currencySymbol) ?? '—'))
+                    ),
 
                 TextColumn::make('opened_at')
                     ->label(__('cash_shift.opened_at'))
-                    ->dateTime()
+                    ->dateTime('d-m-Y h:i A')
                     ->sortable(),
 
                 TextColumn::make('closed_at')
                     ->label(__('cash_shift.closed_at'))
-                    ->dateTime()
+                    ->dateTime('d-m-Y h:i A')
                     ->placeholder('—')
                     ->sortable(),
 
@@ -310,6 +318,8 @@ class CashShiftsTable
                     ->prefix($currencySymbol.' ')
                     ->numeric()
                     ->minValue(0)
+                    ->maxValue(999999999.99)
+                    ->rules(['decimal:0,2'])
                     ->required()
                     ->helperText(__('cash_shift.helpers.actual_cash_force_close')),
 

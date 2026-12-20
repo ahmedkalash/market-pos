@@ -4,10 +4,16 @@ namespace Tests\Unit;
 
 use App\Enums\CashMovementType;
 use App\Enums\CashShiftStatus;
+use App\Enums\CashSource;
+use App\Enums\SaleChannel;
+use App\Models\Store;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class CashShiftEnumTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_enum_backing_value_contracts_match_database_storage_keys(): void
     {
         $this->assertSame('open', CashShiftStatus::Open->value);
@@ -17,6 +23,12 @@ class CashShiftEnumTest extends TestCase
         $this->assertSame('cash_drop', CashMovementType::CashDrop->value);
         $this->assertSame('petty_cash_out', CashMovementType::PettyCashOut->value);
         $this->assertSame('cash_refund', CashMovementType::CashRefund->value);
+
+        $this->assertSame('drawer', CashSource::Drawer->value);
+        $this->assertSame('store_safe', CashSource::StoreSafe->value);
+
+        $this->assertSame('pos', SaleChannel::Pos->value);
+        $this->assertSame('back_office', SaleChannel::BackOffice->value);
     }
 
     public function test_cash_shift_status_labels_and_colors_in_english_and_arabic(): void
@@ -58,5 +70,40 @@ class CashShiftEnumTest extends TestCase
             $this->assertNotEmpty($case->getLabel());
             $this->assertNotEmpty($case->getDescription());
         }
+    }
+
+    public function test_cash_source_labels_and_colors_in_english_and_arabic(): void
+    {
+        $this->assertSame('warning', CashSource::Drawer->getColor());
+        $this->assertSame('info', CashSource::StoreSafe->getColor());
+
+        app()->setLocale('en');
+        $this->assertSame('Shift Drawer', CashSource::Drawer->getLabel());
+        $this->assertSame('Store Safe', CashSource::StoreSafe->getLabel());
+
+        app()->setLocale('ar');
+        $this->assertSame('درج الوردية', CashSource::Drawer->getLabel());
+        $this->assertSame('خزينة الفرع', CashSource::StoreSafe->getLabel());
+    }
+
+    public function test_store_open_shift_setting_helpers_default_to_false_and_reflect_columns(): void
+    {
+        $store = Store::factory()->create();
+
+        $this->assertFalse($store->requiresPosOpenShift());
+        $this->assertFalse($store->requiresBackOfficeOpenShift());
+
+        $store->update(['pos_require_open_shift' => true]);
+        $store->refresh();
+        $this->assertTrue($store->requiresPosOpenShift());
+        $this->assertFalse($store->requiresBackOfficeOpenShift());
+
+        $store->update([
+            'pos_require_open_shift' => false,
+            'back_office_require_open_shift' => true,
+        ]);
+        $store->refresh();
+        $this->assertFalse($store->requiresPosOpenShift());
+        $this->assertTrue($store->requiresBackOfficeOpenShift());
     }
 }

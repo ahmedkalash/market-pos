@@ -6,18 +6,31 @@ use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\Roles;
+use App\Enums\SaleInvoiceStatus;
+use App\Exceptions\CashShiftException;
+use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleInvoices\Pages\CreateSaleInvoice;
+use App\Filament\Resources\SaleInvoices\Pages\EditSaleInvoice;
+use App\Filament\Resources\SaleInvoices\Pages\ListSaleInvoices;
+use App\Filament\Resources\SaleInvoices\Pages\ViewSaleInvoice;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductVariant;
+use App\Models\SaleInvoice;
 use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
+use App\Services\CashShiftService;
+use App\Services\SaleInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
+use Mockery;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -125,5 +138,235 @@ class SaleInvoiceResourceTest extends TestCase
             'store_id' => $this->store->id,
             'created_by' => $this->cashier->id,
         ]);
+    }
+
+    public function test_four_filament_back_office_finalize_paths_enforce_open_shift_attach_shift_and_log_errors(): void
+    {
+        $this->store->update(['back_office_require_open_shift' => true]);
+        $startingStock = (float) $this->variant->fresh()->quantity;
+
+        // 1. Saving a Draft on CreateSaleInvoice succeeds even when back_office_require_open_shift = true
+        Livewire::test(CreateSaleInvoice::class)
+            ->fillForm([
+                'store_id' => $this->store->id,
+                'payment_method' => PaymentMethod::Cash->value,
+                'items' => [
+                    'item1' => [
+                        'product_variant_id' => $this->variant->id,
+                        'price_type' => PriceType::Retail->value,
+                        'quantity' => 2,
+                        'unit_price' => 15.00,
+                    ],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $draft = SaleInvoice::query()->firstOrFail();
+        $this->assertSame(SaleInvoiceStatus::Draft, $draft->status);
+        $this->assertNull($draft->cash_shift_id);
+
+        // 2. All 4 finalize paths BLOCK with rollback + Log::warning when no shift is open
+        Log::spy();
+
+        Livewire::test(CreateSaleInvoice::class)
+            ->fillForm([
+                'store_id' => $this->store->id,
+                'payment_method' => PaymentMethod::Cash->value,
+                'items' => [
+                    'item1' => [
+                        'product_variant_id' => $this->variant->id,
+                        'price_type' => PriceType::Retail->value,
+                        'quantity' => 1,
+                        'unit_price' => 15.00,
+                    ],
+                ],
+            ])
+            ->set('shouldFinalize', true)
+            ->call('create')
+            ->assertNotified(__('sale_invoice.finalize_failed'));
+
+        $this->assertSame(1, SaleInvoice::query()->count());
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Create & Finalize Rejected'
+                && ($ctx['exception'] ?? null) === CashShiftException::class)
+            ->once();
+
+        Livewire::test(EditSaleInvoice::class, ['record' => $draft->getKey()])
+            ->set('shouldFinalize', true)
+            ->call('save')
+            ->assertNotified(__('sale_invoice.finalize_failed'));
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Edit & Finalize Rejected'
+                && ($ctx['exception'] ?? null) === CashShiftException::class)
+            ->once();
+
+        Livewire::test(ViewSaleInvoice::class, ['record' => $draft->getKey()])
+            ->callAction('finalize')
+            ->assertNotified(__('sale_invoice.finalize_failed'));
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice View Finalize Rejected'
+                && ($ctx['exception'] ?? null) === CashShiftException::class)
+            ->once();
+
+        Livewire::test(ListSaleInvoices::class)
+            ->callAction(TestAction::make('finalize')->table($draft))
+            ->assertNotified(__('sale_invoice.finalize_failed'));
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Table Finalize Rejected'
+                && ($ctx['exception'] ?? null) === CashShiftException::class)
+            ->once();
+
+        $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
+        $this->assertSame($startingStock, (float) $this->variant->fresh()->quantity);
+
+        // 3. Unexpected Exception logs structured error, reports, and hides raw detail
+        $mock = Mockery::mock(SaleInvoiceService::class)->makePartial();
+        $mock->shouldReceive('finalize')->andThrow(new \Exception('SQLSTATE[40001]: secret deadlock'));
+        $this->instance(SaleInvoiceService::class, $mock);
+
+        Exceptions::fake();
+        Livewire::test(ViewSaleInvoice::class, ['record' => $draft->getKey()])
+            ->callAction('finalize')
+            ->assertNotified(__('sale_invoice.finalize_failed'));
+
+        Exceptions::assertReported(\Exception::class);
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice View Finalize Failed'
+                && ($ctx['company_id'] ?? null) === $this->cashier->company_id
+                && ($ctx['store_id'] ?? null) === $this->store->id
+                && ($ctx['invoice_id'] ?? null) === $draft->id
+                && ($ctx['user_id'] ?? null) === $this->cashier->id)
+            ->once();
+
+        // Restore real service, open shift -> finalize succeeds & ViewSaleInvoice displays #shift_id
+        app()->forgetInstance(SaleInvoiceService::class);
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->cashier->id, 100.00);
+
+        Livewire::test(ViewSaleInvoice::class, ['record' => $draft->getKey()])
+            ->callAction('finalize')
+            ->assertNotified()
+            ->assertFormFieldVisible('cash_shift_id')
+            ->assertFormSet(['cash_shift_id' => $shift->displayLabel()]);
+
+        $this->assertSame(SaleInvoiceStatus::Finalized, $draft->fresh()->status);
+        $this->assertSame($shift->id, $draft->fresh()->cash_shift_id);
+        $this->assertSame($startingStock - 2.0, (float) $this->variant->fresh()->quantity);
+    }
+
+    public function test_view_sale_invoice_shows_two_way_cash_shift_link_only_with_permission(): void
+    {
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->cashier->id, 100.00);
+        $invoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->cashier->company_id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => $shift->id,
+        ]);
+
+        $expectedShiftUrl = CashShiftResource::getUrl('view', ['record' => $shift->id]);
+
+        // Cashier does not have view_cash_shift -> link hidden
+        Livewire::test(ViewSaleInvoice::class, ['record' => $invoice->getKey()])
+            ->assertFormFieldVisible('cash_shift_id')
+            ->assertDontSee($expectedShiftUrl, escape: false);
+
+        // Manager has view_cash_shift -> link rendered
+        $manager = User::factory()->create([
+            'company_id' => $this->cashier->company_id,
+            'store_id' => $this->store->id,
+            'is_active' => true,
+        ]);
+        $manager->assignRole(Roles::STORE_MANAGER->value);
+        $this->actingAs($manager);
+
+        Livewire::test(ViewSaleInvoice::class, ['record' => $invoice->getKey()])
+            ->assertFormFieldVisible('cash_shift_id')
+            ->assertFormSet(['cash_shift_id' => $shift->displayLabel()])
+            ->assertSee($expectedShiftUrl, escape: false);
+
+        // Finalized invoice with no linked shift displays cash_shift_id placeholder with no link
+        $noShiftInvoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->cashier->company_id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => null,
+        ]);
+
+        Livewire::test(ViewSaleInvoice::class, ['record' => $noShiftInvoice->getKey()])
+            ->assertFormFieldVisible('cash_shift_id')
+            ->assertSee(__('cash_shift.no_linked_shift'))
+            ->assertDontSee($expectedShiftUrl, escape: false);
+
+        // Draft invoice keeps cash_shift_id hidden
+        $draftInvoice = SaleInvoice::factory()->create([
+            'company_id' => $this->cashier->company_id,
+            'store_id' => $this->store->id,
+            'status' => SaleInvoiceStatus::Draft,
+            'cash_shift_id' => null,
+        ]);
+
+        Livewire::test(ViewSaleInvoice::class, ['record' => $draftInvoice->getKey()])
+            ->assertFormFieldHidden('cash_shift_id');
+
+        // SaleInvoicesTable has toggleable cash_shift_id column hidden by default
+        Livewire::test(ListSaleInvoices::class)
+            ->assertTableColumnExists('cash_shift_id', fn ($column): bool => $column->isToggledHiddenByDefault());
+    }
+
+    public function test_create_and_edit_finalize_validate_before_modal_and_reset_should_finalize(): void
+    {
+        $createFinalizeAction = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+        $editFinalizeAction = TestAction::make('finalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
+        // Create page: missing payment_method fails before confirmation modal opens
+        Livewire::test(CreateSaleInvoice::class)
+            ->fillForm([
+                'store_id' => $this->store->id,
+                'payment_method' => null,
+            ])
+            ->mountAction($createFinalizeAction)
+            ->assertHasFormErrors(['payment_method'])
+            ->assertNotified(__('app.validation_error'))
+            ->assertActionNotMounted($createFinalizeAction)
+            ->assertSet('shouldFinalize', false);
+
+        // Create page: action halts on empty items -> shouldFinalize resets so subsequent Save as Draft stays Draft
+        $component = Livewire::test(CreateSaleInvoice::class)
+            ->fillForm([
+                'store_id' => $this->store->id,
+                'payment_method' => PaymentMethod::Cash->value,
+                'items' => [],
+            ])
+            ->callAction($createFinalizeAction)
+            ->assertNotified(__('sale_invoice.no_items_or_extras'))
+            ->assertNotNotified(__('sale_invoice.finalize_success'))
+            ->assertSet('shouldFinalize', false);
+
+        $component
+            ->fillForm([
+                'items' => [
+                    'item1' => [
+                        'product_variant_id' => $this->variant->id,
+                        'price_type' => PriceType::Retail->value,
+                        'quantity' => 1,
+                        'unit_price' => 15.00,
+                    ],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $draft = SaleInvoice::query()->firstOrFail();
+        $this->assertSame(SaleInvoiceStatus::Draft, $draft->status);
+
+        // Edit page: missing payment_method fails before confirmation modal opens
+        Livewire::test(EditSaleInvoice::class, ['record' => $draft->getKey()])
+            ->fillForm(['payment_method' => null])
+            ->mountAction($editFinalizeAction)
+            ->assertHasFormErrors(['payment_method'])
+            ->assertNotified(__('app.validation_error'))
+            ->assertActionNotMounted($editFinalizeAction)
+            ->assertSet('shouldFinalize', false);
     }
 }

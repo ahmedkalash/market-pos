@@ -7,10 +7,12 @@ use App\Enums\ExtraItemActionType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\SoundType;
+use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\Customers\Schemas\CustomerForm;
 use App\Filament\Resources\ShippingDestinations\ShippingDestinationResource;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
+use App\Models\SaleInvoice;
 use App\Models\ShippingDestination;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -21,6 +23,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
@@ -82,6 +85,7 @@ class SaleInvoiceForm
 
                             Select::make('customer_id')
                                 ->label(__('customer.model_label'))
+                                ->placeholder(__('pos.walk_in'))
                                 ->relationship('customer', 'name', fn (Builder $query, ?Model $record) => $query->active($record?->customer_id))
                                 ->searchable()
                                 ->preload()
@@ -97,6 +101,28 @@ class SaleInvoiceForm
                             Textarea::make('notes')
                                 ->label(__('sale_invoice.notes'))
                                 ->rows(1),
+
+                            TextInput::make('cash_shift_id')
+                                ->label(__('sale_invoice.cash_shift'))
+                                ->helperText(__('sale_invoice.cash_shift_helper'))
+                                ->placeholder(__('cash_shift.no_linked_shift'))
+                                ->formatStateUsing(fn (?SaleInvoice $record): ?string => $record?->cashShift?->displayLabel())
+                                ->disabled()
+                                ->dehydrated(false)
+                                ->suffixAction(
+                                    Action::make('view_cash_shift')
+                                        ->label(__('cash_shift.view_shift_summary'))
+                                        ->tooltip(__('cash_shift.view_shift_summary'))
+                                        ->icon('heroicon-o-arrow-top-right-on-square')
+                                        ->color('primary')
+                                        ->disabled(false)
+                                        ->visible(fn (?SaleInvoice $record): bool => filled($record?->cash_shift_id) && (Auth::user()?->can('view_cash_shift') ?? false))
+                                        ->url(fn (?SaleInvoice $record): ?string => filled($record?->cash_shift_id)
+                                            ? CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])
+                                            : null)
+                                        ->openUrlInNewTab()
+                                )
+                                ->visible(fn (?SaleInvoice $record, $livewire): bool => $livewire instanceof ViewRecord && ($record?->isFinalized() ?? false)),
                         ]),
 
                     Section::make(__('app.main_invoice_items'))

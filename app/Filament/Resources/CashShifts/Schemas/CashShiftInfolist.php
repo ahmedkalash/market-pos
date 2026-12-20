@@ -2,13 +2,10 @@
 
 namespace App\Filament\Resources\CashShifts\Schemas;
 
-use App\Enums\CashMovementType;
 use App\Filament\Resources\CashShifts\Tables\CashShiftsTable;
-use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\User;
-use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
+use Carbon\CarbonInterface;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -27,6 +24,7 @@ class CashShiftInfolist
         return $schema
             ->components([
                 Section::make(__('cash_shift.shift_details'))
+                    ->icon('heroicon-o-identification')
                     ->schema([
                         TextEntry::make('id')
                             ->label(__('cash_shift.shift_id'))
@@ -44,6 +42,10 @@ class CashShiftInfolist
                             ->label(__('cash_shift.status'))
                             ->badge(),
 
+                        TextEntry::make('closedBy.name')
+                            ->label(__('cash_shift.closed_by'))
+                            ->placeholder('—'),
+
                         TextEntry::make('opened_at')
                             ->label(__('cash_shift.opened_at'))
                             ->dateTime('d-m-Y h:i A'),
@@ -53,19 +55,21 @@ class CashShiftInfolist
                             ->dateTime('d-m-Y h:i A')
                             ->placeholder('—'),
 
-                        TextEntry::make('closedBy.name')
-                            ->label(__('cash_shift.closed_by'))
-                            ->placeholder('—'),
+                        TextEntry::make('duration')
+                            ->label(__('cash_shift.duration'))
+                            ->state(fn (CashShift $record): string => self::formatShiftDuration($record))
+                            ->badge()
+                            ->color(fn (CashShift $record): string => $record->isOpen() ? 'success' : 'gray'),
 
                         TextEntry::make('notes')
                             ->label(__('cash_shift.notes'))
-                            ->placeholder('—')
-                            ->columnSpanFull(),
+                            ->placeholder('—'),
                     ])
-                    ->columns(3)
+                    ->columns(4)
                     ->columnSpanFull(),
 
                 Section::make(__('cash_shift.reconciliation_summary'))
+                    ->icon('heroicon-o-scale')
                     ->description(__('cash_shift.reconciliation_description'))
                     ->schema([
                         TextEntry::make('opening_float')
@@ -110,60 +114,8 @@ class CashShiftInfolist
                     ->columns(4)
                     ->columnSpanFull(),
 
-                Section::make(__('cash_shift.payment_breakdown'))
-                    ->description(__('cash_shift.payment_breakdown_description'))
-                    ->schema([
-                        TextEntry::make('cash_sales')
-                            ->label(__('cash_shift.cash_sales'))
-                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['cash_sales'])
-                            ->badge()
-                            ->color('success')
-                            ->numeric(decimalPlaces: 2, locale: 'en')
-                            ->prefix($currencySymbol.' '),
-
-                        TextEntry::make('card_sales')
-                            ->label(__('cash_shift.card_sales'))
-                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['card_sales'])
-                            ->badge()
-                            ->color('info')
-                            ->numeric(decimalPlaces: 2, locale: 'en')
-                            ->prefix($currencySymbol.' '),
-
-                        TextEntry::make('mobile_wallet_sales')
-                            ->label(__('cash_shift.mobile_wallet_sales'))
-                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['mobile_wallet_sales'])
-                            ->badge()
-                            ->color('info')
-                            ->numeric(decimalPlaces: 2, locale: 'en')
-                            ->prefix($currencySymbol.' '),
-
-                        TextEntry::make('instapay_sales')
-                            ->label(__('cash_shift.instapay_sales'))
-                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['instapay_sales'])
-                            ->badge()
-                            ->color('info')
-                            ->numeric(decimalPlaces: 2, locale: 'en')
-                            ->prefix($currencySymbol.' '),
-
-                        TextEntry::make('total_sales')
-                            ->label(__('cash_shift.total_sales'))
-                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['total_sales'])
-                            ->badge()
-                            ->color('success')
-                            ->numeric(decimalPlaces: 2, locale: 'en')
-                            ->prefix($currencySymbol.' '),
-
-                        TextEntry::make('invoices_count')
-                            ->label(__('cash_shift.invoices_count'))
-                            ->state(fn (CashShift $record): int => $record->resolvedBreakdown()['invoices_count'])
-                            ->badge()
-                            ->color('info')
-                            ->belowContent(Text::make(__('cash_shift.helpers.invoices_count'))->size(TextSize::ExtraSmall)),
-                    ])
-                    ->columns(3)
-                    ->columnSpanFull(),
-
                 Section::make(__('cash_shift.movements_breakdown'))
+                    ->icon('heroicon-o-arrows-right-left')
                     ->description(__('cash_shift.movements_breakdown_description'))
                     ->schema([
                         TextEntry::make('cash_in_total')
@@ -222,43 +174,126 @@ class CashShiftInfolist
                                 };
                             })
                             ->belowContent(Text::make(__('cash_shift.helpers.net_cash_movements'))->size(TextSize::ExtraSmall)),
-
-                        RepeatableEntry::make('movements')
-                            ->label(__('cash_shift.movements'))
-                            ->placeholder(__('cash_shift.no_movements_yet'))
-                            ->table([
-                                TableColumn::make(__('cash_shift.movement_type')),
-                                TableColumn::make(__('cash_shift.amount')),
-                                TableColumn::make(__('cash_shift.reason')),
-                                TableColumn::make(__('cash_shift.recorded_by')),
-                                TableColumn::make(__('cash_shift.recorded_at')),
-                            ])
-                            ->schema([
-                                TextEntry::make('type')
-                                    ->hiddenLabel()
-                                    ->badge(),
-
-                                TextEntry::make('amount')
-                                    ->hiddenLabel()
-                                    ->badge()
-                                    ->color(fn (CashMovement $record): string => $record->type === CashMovementType::CashIn ? 'success' : 'danger')
-                                    ->numeric(decimalPlaces: 2, locale: 'en')
-                                    ->prefix(fn (CashMovement $record): string => ($record->type->isInflow() ? '+ ' : '- ').$currencySymbol.' '),
-
-                                TextEntry::make('reason')
-                                    ->hiddenLabel(),
-
-                                TextEntry::make('user.name')
-                                    ->hiddenLabel()
-                                    ->placeholder('—'),
-
-                                TextEntry::make('created_at')
-                                    ->hiddenLabel()
-                                    ->dateTime('d-m-Y h:i A'),
-                            ])
-                            ->columnSpanFull(),
                     ])
                     ->columns(5)
+                    ->columnSpanFull(),
+
+                Section::make(__('cash_shift.payment_breakdown'))
+                    ->icon('heroicon-o-banknotes')
+                    ->description(__('cash_shift.payment_breakdown_description'))
+                    ->schema([
+                        TextEntry::make('cash_sales')
+                            ->label(__('cash_shift.cash_sales'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['cash_sales'])
+                            ->badge()
+                            ->color('success')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('card_sales')
+                            ->label(__('cash_shift.card_sales'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['card_sales'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('mobile_wallet_sales')
+                            ->label(__('cash_shift.mobile_wallet_sales'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['mobile_wallet_sales'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('instapay_sales')
+                            ->label(__('cash_shift.instapay_sales'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['instapay_sales'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('total_sales')
+                            ->label(__('cash_shift.total_sales'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['total_sales'])
+                            ->badge()
+                            ->color('success')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('invoices_count')
+                            ->label(__('cash_shift.invoices_count'))
+                            ->state(fn (CashShift $record): int => $record->resolvedBreakdown()['invoices_count'])
+                            ->badge()
+                            ->color('info')
+                            ->belowContent(Text::make(__('cash_shift.helpers.invoices_count'))->size(TextSize::ExtraSmall)),
+                    ])
+                    ->columns(3)
+                    ->columnSpanFull(),
+
+                Section::make(__('cash_shift.returns_breakdown'))
+                    ->icon('heroicon-o-arrow-uturn-left')
+                    ->description(__('cash_shift.returns_breakdown_description'))
+                    ->schema([
+                        TextEntry::make('cash_refund_drawer')
+                            ->label(__('cash_shift.cash_refund_drawer'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['cash_refund_drawer'])
+                            ->badge()
+                            ->color('danger')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix('- '.$currencySymbol.' ')
+                            ->belowContent(Text::make(__('cash_shift.cash_refund_drawer_helper'))->size(TextSize::ExtraSmall)),
+
+                        TextEntry::make('cash_refund_store_safe')
+                            ->label(__('cash_shift.cash_refund_store_safe'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['cash_refund_store_safe'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' ')
+                            ->belowContent(Text::make(__('cash_shift.cash_refund_store_safe_helper'))->size(TextSize::ExtraSmall)),
+
+                        TextEntry::make('card_refunds')
+                            ->label(__('cash_shift.card_refunds'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['card_refunds'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('mobile_wallet_refunds')
+                            ->label(__('cash_shift.mobile_wallet_refunds'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['mobile_wallet_refunds'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('instapay_refunds')
+                            ->label(__('cash_shift.instapay_refunds'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['instapay_refunds'])
+                            ->badge()
+                            ->color('info')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix($currencySymbol.' '),
+
+                        TextEntry::make('total_refunds')
+                            ->label(__('cash_shift.total_refunds'))
+                            ->state(fn (CashShift $record): float => $record->resolvedBreakdown()['total_refunds'])
+                            ->badge()
+                            ->color('danger')
+                            ->numeric(decimalPlaces: 2, locale: 'en')
+                            ->prefix('- '.$currencySymbol.' '),
+
+                        TextEntry::make('returns_count')
+                            ->label(__('cash_shift.returns_count'))
+                            ->state(fn (CashShift $record): int => $record->resolvedBreakdown()['returns_count'])
+                            ->badge()
+                            ->color('info')
+                            ->belowContent(Text::make(__('cash_shift.helpers.returns_count'))->size(TextSize::ExtraSmall)),
+                    ])
+                    ->columns(4)
                     ->columnSpanFull(),
             ]);
     }
@@ -277,5 +312,25 @@ class CashShiftInfolist
             $val > 0 => __('cash_shift.variance_verdict_over', ['amount' => $formattedAmount]),
             default => __('cash_shift.variance_verdict_balanced'),
         };
+    }
+
+    protected static function formatShiftDuration(CashShift $record): string
+    {
+        if (! $record->opened_at) {
+            return '—';
+        }
+
+        $end = $record->closed_at ?? now();
+        $duration = $record->opened_at
+            ->copy()
+            ->locale(app()->getLocale())
+            ->diffForHumans($end, [
+                'syntax' => CarbonInterface::DIFF_ABSOLUTE,
+                'parts' => 2,
+            ]);
+
+        return $record->isOpen()
+            ? __('cash_shift.duration_open', ['duration' => $duration])
+            : $duration;
     }
 }

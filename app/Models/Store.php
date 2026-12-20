@@ -39,7 +39,8 @@ class Store extends Model implements HasMedia
         'email',
         'working_hours',
         'is_active',
-        'require_open_shift',
+        'pos_require_open_shift',
+        'back_office_require_open_shift',
         'receipt_header',
         'receipt_footer',
         'receipt_show_logo',
@@ -57,7 +58,8 @@ class Store extends Model implements HasMedia
         return [
             'working_hours' => 'array',
             'is_active' => 'boolean',
-            'require_open_shift' => 'boolean',
+            'pos_require_open_shift' => 'boolean',
+            'back_office_require_open_shift' => 'boolean',
             'receipt_show_logo' => 'boolean',
             'receipt_show_vat_number' => 'boolean',
             'receipt_show_address' => 'boolean',
@@ -94,9 +96,14 @@ class Store extends Model implements HasMedia
         return $this->hasMany(CashShift::class);
     }
 
-    public function requiresOpenShift(): bool
+    public function requiresPosOpenShift(): bool
     {
-        return (bool) $this->require_open_shift;
+        return (bool) $this->pos_require_open_shift;
+    }
+
+    public function requiresBackOfficeOpenShift(): bool
+    {
+        return (bool) $this->back_office_require_open_shift;
     }
 
     public function getSetting(string $key)

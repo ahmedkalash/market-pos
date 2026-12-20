@@ -3,22 +3,44 @@
 namespace Tests\Feature\Filament;
 
 use App\Actions\CreateDefaultCompanyRolesAction;
+use App\Enums\CashSource;
+use App\Enums\InvoiceType;
+use App\Enums\PaymentMethod;
+use App\Enums\PurchaseInvoiceStatus;
+use App\Enums\PurchaseReturnStatus;
 use App\Enums\Roles;
 use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
+use App\Enums\SaleReturnStatus;
+use App\Exceptions\CashShiftException;
+use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\Pages\CreateSaleReturnInvoice;
+use App\Filament\Resources\SaleReturnInvoices\Pages\EditSaleReturnInvoice;
+use App\Filament\Resources\SaleReturnInvoices\Pages\ListSaleReturnInvoices;
+use App\Filament\Resources\SaleReturnInvoices\Pages\ViewSaleReturnInvoice;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\PurchaseInvoice;
+use App\Models\PurchaseReturn;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceItem;
 use App\Models\SaleReturnInvoice;
+use App\Models\SaleReturnInvoiceItem;
 use App\Models\Store;
 use App\Models\User;
+use App\Models\Vendor;
+use App\Services\CashShiftService;
+use App\Services\SaleInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
+use Mockery;
+use RuntimeException;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -155,5 +177,708 @@ class SaleReturnInvoiceResourceTest extends TestCase
                 'original_invoice_id' => null, // Should not be populated
             ])
             ->assertNotified();
+    }
+
+    public function test_form_auto_fills_refund_method_handles_cash_source_visibility_and_store_switching(): void
+    {
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $companyAdmin->assignRole(Roles::COMPANY_ADMIN->value);
+        $this->actingAs($companyAdmin);
+
+        $storeB = Store::factory()->create(['company_id' => $this->company->id]);
+        $customer = Customer::factory()->create(['company_id' => $this->company->id]);
+
+        $cardInvoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+            'return_status' => SaleInvoiceReturnStatus::None,
+            'payment_method' => PaymentMethod::Card,
+        ]);
+
+        $cashInvoiceA = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+            'return_status' => SaleInvoiceReturnStatus::None,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        $cashInvoiceB = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+            'return_status' => SaleInvoiceReturnStatus::None,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        // Open shift in Store A ONLY (no shift in Store B)
+        CashShiftService::make()->openShift($this->store->id, $companyAdmin->id, 200.00);
+
+        $component = Livewire::test(CreateSaleReturnInvoice::class)
+            ->fillForm(['invoice_number_input' => $cardInvoice->invoice_number])
+            ->assertFormSet([
+                'refund_method' => PaymentMethod::Card,
+                'refund_cash_source' => null,
+            ]);
+
+        // Switch to Store A Cash invoice -> auto-fills cash + defaults cash source to drawer
+        $component->fillForm(['invoice_number_input' => $cashInvoiceA->invoice_number])
+            ->assertFormSet([
+                'refund_method' => PaymentMethod::Cash,
+                'refund_cash_source' => CashSource::Drawer,
+            ]);
+
+        // Switch refund_method from cash -> instapay -> clears refund_cash_source (N4)
+        $component->fillForm(['refund_method' => PaymentMethod::Instapay->value])
+            ->assertFormSet(['refund_cash_source' => null]);
+
+        // Switch to Store B Cash invoice (no open shift in Store B) -> refund_cash_source resets to null
+        $component->fillForm(['invoice_number_input' => $cashInvoiceB->invoice_number])
+            ->assertFormSet([
+                'store_id' => $storeB->id,
+                'refund_method' => PaymentMethod::Cash,
+                'refund_cash_source' => null,
+            ]);
+    }
+
+    public function test_historical_view_preserves_cash_source_after_shift_close_and_renders_legacy_null(): void
+    {
+        $this->actingAs($this->user);
+
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->user->id, 200.00);
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'status' => SaleInvoiceStatus::Finalized,
+        ]);
+
+        $finalizedReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::StoreSafe,
+            'total_refund_amount' => 100.00,
+        ]);
+
+        // Close the shift -> View page must STILL display refund_cash_source and shift id
+        CashShiftService::make()->closeShift($shift, $this->user->id, 200.00);
+
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $finalizedReturn->getKey()])
+            ->assertFormFieldVisible('refund_cash_source')
+            ->assertFormFieldVisible('cash_shift_id')
+            ->assertFormSet([
+                'refund_method' => PaymentMethod::Cash,
+                'refund_cash_source' => CashSource::StoreSafe,
+                'cash_shift_id' => $shift->displayLabel(),
+            ]);
+
+        // Legacy finalized return with null refund_method and null cash_shift_id still shows cash_shift_id field with placeholder
+        $legacyReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'original_invoice_id' => $invoice->id,
+            'refund_method' => null,
+            'refund_cash_source' => null,
+            'cash_shift_id' => null,
+        ]);
+
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $legacyReturn->getKey()])
+            ->assertFormFieldHidden('refund_cash_source')
+            ->assertFormFieldVisible('cash_shift_id')
+            ->assertSee(__('cash_shift.no_linked_shift'));
+
+        // Draft return keeps cash_shift_id hidden
+        $draftReturn = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Draft,
+            'cash_shift_id' => null,
+        ]);
+
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $draftReturn->getKey()])
+            ->assertFormFieldHidden('cash_shift_id');
+    }
+
+    public function test_table_displays_refund_method_badge_filters_and_logs_n9_errors_across_all_finalize_entry_points(): void
+    {
+        $this->actingAs($this->user);
+
+        $customer = Customer::factory()->create(['company_id' => $this->company->id]);
+        $product = Product::factory()->create(['company_id' => $this->company->id, 'store_id' => $this->store->id]);
+        $variant = ProductVariant::factory()->withStock(20)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $product->id,
+        ]);
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+            'return_status' => SaleInvoiceReturnStatus::None,
+        ]);
+        $invoiceItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 5,
+            'unit_price' => 100,
+            'line_total' => 500,
+        ]);
+
+        $cashDraft = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::Drawer,
+            'total_refund_amount' => 100.00,
+        ]);
+        SaleReturnInvoiceItem::factory()->create([
+            'sale_return_invoice_id' => $cashDraft->id,
+            'original_item_id' => $invoiceItem->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 1,
+            'unit_price' => 100,
+            'effective_unit_refund' => 100,
+            'item_refund_total' => 100,
+        ]);
+
+        $cardReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'refund_method' => PaymentMethod::Card,
+            'total_refund_amount' => 100.00,
+        ]);
+
+        $legacyReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'refund_method' => null,
+            'total_refund_amount' => 50.00,
+        ]);
+
+        // Table filter by refund_method
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->assertCanSeeTableRecords([$cashDraft, $cardReturn, $legacyReturn])
+            ->filterTable('refund_method', [PaymentMethod::Card->value])
+            ->assertCanSeeTableRecords([$cardReturn])
+            ->assertCanNotSeeTableRecords([$cashDraft, $legacyReturn]);
+
+        // Real N5 BusinessLogicException inside Table finalize -> warning log + rollback
+        Log::spy();
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->callAction(TestAction::make('finalize')->table($cashDraft))
+            ->assertNotified(__('sale_return.finalize_failed'));
+        $this->assertSame(SaleReturnStatus::Draft, $cashDraft->fresh()->status);
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Table Finalize Rejected'
+                && ($ctx['exception'] ?? null) === CashShiftException::class)
+            ->once();
+
+        // Unexpected Throwable inside View finalize -> error log + reported + generic message
+        $rawException = new \Exception('SQLSTATE[40001]: secret return trace');
+        $mock = Mockery::mock(SaleInvoiceService::class)->makePartial();
+        $mock->shouldReceive('finalizeReturn')->andThrow($rawException);
+        $this->instance(SaleInvoiceService::class, $mock);
+
+        Exceptions::fake();
+
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $cashDraft->getKey()])
+            ->callAction('finalize')
+            ->assertNotified(__('sale_return.finalize_failed'));
+
+        Exceptions::assertReported(\Exception::class);
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return View Finalize Failed'
+                && ($ctx['company_id'] ?? null) === $this->company->id
+                && ($ctx['store_id'] ?? null) === $this->store->id
+                && ($ctx['return_id'] ?? null) === $cashDraft->id
+                && ($ctx['user_id'] ?? null) === $this->user->id)
+            ->once();
+
+        // RuntimeException (quantity exceeded style) inside Table finalize -> warning log + user message
+        $qtyMock = Mockery::mock(SaleInvoiceService::class)->makePartial();
+        $qtyMock->shouldReceive('finalizeReturn')->andThrow(new RuntimeException('Return qty exceeded'));
+        $this->instance(SaleInvoiceService::class, $qtyMock);
+
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->callAction(TestAction::make('finalize')->table($cashDraft))
+            ->assertNotified(__('sale_return.finalize_failed'));
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Table Finalize Rejected'
+                && ($ctx['exception'] ?? null) === RuntimeException::class
+                && ($ctx['message'] ?? null) === 'Return qty exceeded')
+            ->once();
+
+        // BusinessLogicException inside Edit & Finalize -> warning log + rollback
+        $editMock = Mockery::mock(SaleInvoiceService::class)->makePartial();
+        $editMock->shouldReceive('finalizeReturn')->andThrow(CashShiftException::backOfficeOpenShiftRequired());
+        $this->instance(SaleInvoiceService::class, $editMock);
+
+        Livewire::test(EditSaleReturnInvoice::class, ['record' => $cashDraft->getKey()])
+            ->callAction('finalize')
+            ->assertNotified(__('sale_return.finalize_failed'));
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Edit & Finalize Rejected'
+                && ($ctx['exception'] ?? null) === CashShiftException::class)
+            ->once();
+
+        // Unexpected Throwable inside Create & Finalize -> error log + reported + rollback (record null)
+        $createMock = Mockery::mock(SaleInvoiceService::class)->makePartial();
+        $createMock->shouldReceive('finalizeReturn')->andThrow(new \Exception('DB crash on create'));
+        $this->instance(SaleInvoiceService::class, $createMock);
+
+        Exceptions::fake();
+
+        Livewire::test(CreateSaleReturnInvoice::class)
+            ->fillForm([
+                'invoice_number_input' => $invoice->invoice_number,
+                'store_id' => $this->store->id,
+                'customer_id' => $customer->id,
+                'refund_method' => PaymentMethod::Cash->value,
+                'return_reason' => 'Defect',
+                'items' => [
+                    [
+                        'original_item_id' => $invoiceItem->id,
+                        'product_variant_id' => $variant->id,
+                        'max_returnable' => 5,
+                        'quantity' => 1,
+                        'unit_price' => 100,
+                        'unit_discount_amount' => 0,
+                        'unit_prorated_global_discount' => 0,
+                        'effective_unit_refund' => 100,
+                        'item_refund_total' => 100,
+                    ],
+                ],
+            ])
+            ->set('shouldFinalize', true)
+            ->call('create')
+            ->assertNotified(__('sale_return.finalize_failed'));
+
+        Exceptions::assertReported(\Exception::class);
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Create & Finalize Failed'
+                && ($ctx['company_id'] ?? null) === $this->company->id
+                && ($ctx['store_id'] ?? null) === $this->store->id
+                && ($ctx['user_id'] ?? null) === $this->user->id)
+            ->once();
+    }
+
+    public function test_thermal_return_receipt_prints_refund_method_for_sale_return_only(): void
+    {
+        $this->actingAs($this->user);
+
+        $customer = Customer::factory()->create(['company_id' => $this->company->id]);
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+        ]);
+
+        $saleReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'refund_method' => PaymentMethod::Instapay,
+            'total_refund_amount' => 120.00,
+        ]);
+
+        $this->withSession(['locale' => 'en'])
+            ->get(route('invoice.print', ['type' => InvoiceType::SaleReturn->value, 'id' => $saleReturn->id, 'size' => 'thermal']))
+            ->assertSuccessful()
+            ->assertSee(__('sale_return.refund_method', [], 'en'))
+            ->assertSee(PaymentMethod::Instapay->getLabel());
+
+        app()->setLocale('ar');
+        $this->withSession(['locale' => 'ar'])
+            ->get(route('invoice.print', ['type' => InvoiceType::SaleReturn->value, 'id' => $saleReturn->id, 'size' => 'thermal']))
+            ->assertSuccessful()
+            ->assertSee(__('sale_return.refund_method', [], 'ar'))
+            ->assertSee(PaymentMethod::Instapay->getLabel());
+
+        // Legacy null refund_method SaleReturn prints cleanly without broken label
+        $legacyReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'refund_method' => null,
+        ]);
+
+        $this->withSession(['locale' => 'en'])
+            ->get(route('invoice.print', ['type' => InvoiceType::SaleReturn->value, 'id' => $legacyReturn->id, 'size' => 'thermal']))
+            ->assertSuccessful()
+            ->assertDontSee(__('sale_return.refund_method', [], 'en'));
+
+        // PurchaseReturn (shared template) prints cleanly without touching refund_method
+        $vendor = Vendor::create([
+            'company_id' => $this->company->id,
+            'name' => 'Test Vendor',
+            'is_active' => true,
+        ]);
+        $purchaseInvoice = PurchaseInvoice::create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'vendor_id' => $vendor->id,
+            'invoice_number' => 'PI-TEST-001',
+            'subtotal' => 50,
+            'total_before_tax' => 50,
+            'total_tax_amount' => 0,
+            'extra_items_total' => 0,
+            'total_amount' => 50,
+            'status' => PurchaseInvoiceStatus::Finalized,
+            'received_at' => now()->toDateString(),
+            'created_by' => $this->user->id,
+        ]);
+        $purchaseReturn = PurchaseReturn::create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'vendor_id' => $vendor->id,
+            'original_invoice_id' => $purchaseInvoice->id,
+            'return_number' => 'PR-TEST-001',
+            'return_reason' => 'Damaged',
+            'status' => PurchaseReturnStatus::Finalized,
+            'subtotal' => 50,
+            'total_before_tax' => 50,
+            'total_tax_amount' => 0,
+            'extra_items_total' => 0,
+            'total_amount' => 50,
+            'returned_at' => now()->toDateString(),
+            'created_by' => $this->user->id,
+        ]);
+
+        $this->get(route('invoice.print', ['type' => InvoiceType::PurchaseReturn->value, 'id' => $purchaseReturn->id, 'size' => 'thermal']))
+            ->assertSuccessful()
+            ->assertDontSee(__('sale_return.refund_method', [], 'en'));
+    }
+
+    public function test_table_shows_cash_source_filter_shift_link_and_two_way_view_link(): void
+    {
+        $this->company->update(['currency_symbol' => 'EGP']);
+        $this->actingAs($this->user);
+
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->user->id, 500.00);
+        $customer = Customer::factory()->create(['company_id' => $this->company->id]);
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+        ]);
+
+        $drawerReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'cash_shift_id' => $shift->id,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::Drawer,
+            'total_refund_amount' => 125.50,
+        ]);
+        $safeReturn = SaleReturnInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'cash_shift_id' => $shift->id,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::StoreSafe,
+            'total_refund_amount' => 200.00,
+        ]);
+
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->assertCanSeeTableRecords([$drawerReturn, $safeReturn])
+            ->assertSee('EGP 125.50')
+            ->filterTable('refund_cash_source', [CashSource::StoreSafe->value])
+            ->assertCanSeeTableRecords([$safeReturn])
+            ->assertCanNotSeeTableRecords([$drawerReturn]);
+
+        // Authorized user sees two-way cash shift suffix link on ViewSaleReturnInvoice
+        $expectedShiftUrl = CashShiftResource::getUrl('view', ['record' => $shift->id]);
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerReturn->getKey()])
+            ->assertSee($expectedShiftUrl, escape: false);
+
+        // User without view_cash_shift does not see the link
+        $noShiftViewUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+        $noShiftViewUser->givePermissionTo(['view_any_sale_return', 'view_sale_return']);
+        $this->actingAs($noShiftViewUser);
+
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerReturn->getKey()])
+            ->assertDontSee($expectedShiftUrl, escape: false);
+    }
+
+    public function test_finalize_modal_resolves_missing_or_conflicting_cash_source_inline(): void
+    {
+        $this->actingAs($this->user);
+
+        $customer = Customer::factory()->create(['company_id' => $this->company->id]);
+        $product = Product::factory()->create(['company_id' => $this->company->id, 'store_id' => $this->store->id]);
+        $variant = ProductVariant::factory()->withStock(20)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $product->id,
+        ]);
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'status' => SaleInvoiceStatus::Finalized,
+            'return_status' => SaleInvoiceReturnStatus::None,
+        ]);
+        $invoiceItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 10,
+            'unit_price' => 50,
+            'line_total' => 500,
+        ]);
+
+        $makeCashDraft = function (?CashSource $source) use ($customer, $invoice, $invoiceItem, $variant): SaleReturnInvoice {
+            $draft = SaleReturnInvoice::factory()->create([
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'customer_id' => $customer->id,
+                'original_invoice_id' => $invoice->id,
+                'status' => SaleReturnStatus::Draft,
+                'refund_method' => PaymentMethod::Cash,
+                'refund_cash_source' => $source,
+                'total_refund_amount' => 50.00,
+            ]);
+            SaleReturnInvoiceItem::factory()->create([
+                'sale_return_invoice_id' => $draft->id,
+                'original_item_id' => $invoiceItem->id,
+                'product_variant_id' => $variant->id,
+                'quantity' => 1,
+                'unit_price' => 50,
+                'effective_unit_refund' => 50,
+                'item_refund_total' => 50,
+            ]);
+
+            return $draft;
+        };
+
+        // Case 1: Draft with refund_cash_source = null, shift is NOW open -> choose StoreSafe in Table finalize modal
+        $nullSourceDraft = $makeCashDraft(null);
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->user->id, 200.00);
+
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->callAction(TestAction::make('finalize')->table($nullSourceDraft), [
+                'refund_cash_source' => CashSource::StoreSafe->value,
+            ])
+            ->assertHasNoActionErrors()
+            ->assertNotified(__('sale_invoice.finalized_success'));
+
+        $nullSourceDraft->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $nullSourceDraft->status);
+        $this->assertSame(CashSource::StoreSafe, $nullSourceDraft->refund_cash_source);
+        $this->assertSame($shift->id, $nullSourceDraft->cash_shift_id);
+
+        // Close shift so remaining cases test "no open shift"
+        CashShiftService::make()->closeShift($shift, $this->user->id, 200.00);
+
+        // Case 2: Draft with Drawer, no open shift, back_office_require_open_shift = false, toggle OFF -> rejected (N5)
+        $drawerDraftRejected = $makeCashDraft(CashSource::Drawer);
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerDraftRejected->getKey()])
+            ->callAction('finalize', [
+                'switch_to_store_safe' => false,
+            ])
+            ->assertNotified(__('sale_return.finalize_failed'));
+        $this->assertSame(SaleReturnStatus::Draft, $drawerDraftRejected->fresh()->status);
+        $this->assertSame(CashSource::Drawer, $drawerDraftRejected->fresh()->refund_cash_source);
+
+        // Case 3: Same scenario, toggle ON -> switches to StoreSafe and finalizes cleanly from View page
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerDraftRejected->getKey()])
+            ->callAction('finalize', [
+                'switch_to_store_safe' => true,
+            ])
+            ->assertHasNoActionErrors()
+            ->assertNotified(__('sale_return.finalize_success'));
+        $drawerDraftRejected->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $drawerDraftRejected->status);
+        $this->assertSame(CashSource::StoreSafe, $drawerDraftRejected->refund_cash_source);
+        $this->assertNull($drawerDraftRejected->cash_shift_id);
+
+        // Case 4: back_office_require_open_shift = true -> switch_to_store_safe stays hidden and finalize rejects
+        $this->store->update(['back_office_require_open_shift' => true]);
+        $drawerDraftBlocked = $makeCashDraft(CashSource::Drawer);
+
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerDraftBlocked->getKey()])
+            ->mountAction('finalize')
+            ->assertFormFieldHidden('switch_to_store_safe')
+            ->callMountedAction()
+            ->assertNotified(__('sale_return.finalize_failed'));
+        $this->assertSame(SaleReturnStatus::Draft, $drawerDraftBlocked->fresh()->status);
+    }
+
+    public function test_can_create_and_finalize_sale_return_for_walk_in_customer_invoice(): void
+    {
+        $this->actingAs($this->user);
+
+        $product = Product::factory()->create(['company_id' => $this->company->id, 'store_id' => $this->store->id]);
+        $variant = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $product->id,
+        ]);
+
+        // Walk-in POS sale invoice has customer_id = null
+        $walkInInvoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => null,
+            'return_status' => SaleInvoiceReturnStatus::None,
+        ]);
+
+        $invoiceItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $walkInInvoice->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 2,
+            'unit_price' => 100,
+            'line_total' => 200,
+        ]);
+
+        Livewire::test(CreateSaleReturnInvoice::class)
+            ->fillForm([
+                'invoice_number_input' => $walkInInvoice->invoice_number,
+                'store_id' => $this->store->id,
+                'refund_method' => PaymentMethod::Cash->value,
+                'return_reason' => 'Walk-in return',
+                'items' => [
+                    [
+                        'original_item_id' => $invoiceItem->id,
+                        'product_variant_id' => $variant->id,
+                        'max_returnable' => 2,
+                        'quantity' => 1,
+                        'unit_price' => 100,
+                        'unit_discount_amount' => 0,
+                        'unit_prorated_global_discount' => 0,
+                        'effective_unit_refund' => 100,
+                        'item_refund_total' => 100,
+                    ],
+                ],
+            ])
+            ->set('shouldFinalize', true)
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $returnInvoice = SaleReturnInvoice::query()
+            ->where('original_invoice_id', $walkInInvoice->id)
+            ->firstOrFail();
+
+        $this->assertNull($returnInvoice->customer_id);
+        $this->assertSame(SaleReturnStatus::Finalized, $returnInvoice->status);
+
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->assertCanSeeTableRecords([$returnInvoice])
+            ->assertSee(__('pos.walk_in'));
+    }
+
+    public function test_create_and_edit_finalize_validate_before_modal_and_reset_should_finalize(): void
+    {
+        $this->actingAs($this->user);
+
+        $product = Product::factory()->create(['company_id' => $this->company->id, 'store_id' => $this->store->id]);
+        $variant = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $product->id,
+        ]);
+
+        $invoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => null,
+        ]);
+        $invoiceItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 2,
+            'unit_price' => 50,
+            'line_total' => 100,
+        ]);
+
+        $createFinalizeAction = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
+        // Create page: missing return_reason fails during mountAction (modal stays closed, notification shown)
+        Livewire::test(CreateSaleReturnInvoice::class)
+            ->fillForm([
+                'invoice_number_input' => $invoice->invoice_number,
+                'store_id' => $this->store->id,
+                'refund_method' => PaymentMethod::Cash->value,
+                'return_reason' => null,
+            ])
+            ->mountAction($createFinalizeAction)
+            ->assertHasFormErrors(['return_reason'])
+            ->assertNotified(__('app.validation_error'))
+            ->assertActionNotMounted($createFinalizeAction)
+            ->assertSet('shouldFinalize', false);
+
+        // Create page: action halts on missing items -> shouldFinalize resets so subsequent Save as Draft stays Draft
+        $component = Livewire::test(CreateSaleReturnInvoice::class)
+            ->fillForm([
+                'invoice_number_input' => $invoice->invoice_number,
+                'store_id' => $this->store->id,
+                'refund_method' => PaymentMethod::Cash->value,
+                'return_reason' => 'Defective',
+                'items' => [],
+            ])
+            ->callAction($createFinalizeAction)
+            ->assertNotified(__('sale_return.no_items_or_extras'))
+            ->assertNotNotified(__('sale_return.finalize_success'))
+            ->assertSet('shouldFinalize', false);
+
+        $component
+            ->fillForm([
+                'items' => [
+                    [
+                        'original_item_id' => $invoiceItem->id,
+                        'product_variant_id' => $variant->id,
+                        'max_returnable' => 2,
+                        'quantity' => 1,
+                        'unit_price' => 50,
+                        'unit_discount_amount' => 0,
+                        'unit_prorated_global_discount' => 0,
+                        'effective_unit_refund' => 50,
+                        'item_refund_total' => 50,
+                    ],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $saved = SaleReturnInvoice::query()->where('original_invoice_id', $invoice->id)->firstOrFail();
+        $this->assertSame(SaleReturnStatus::Draft, $saved->status);
+
+        // Edit page: missing return_reason fails during mountAction (modal stays closed, notification shown)
+        Livewire::test(EditSaleReturnInvoice::class, ['record' => $saved->getKey()])
+            ->fillForm(['return_reason' => ''])
+            ->mountAction('finalize')
+            ->assertHasFormErrors(['return_reason'])
+            ->assertNotified(__('app.validation_error'))
+            ->assertActionNotMounted('finalize')
+            ->assertSet('shouldFinalize', false);
     }
 }

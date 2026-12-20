@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\PurchaseReturns\Pages;
 
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
@@ -12,6 +13,8 @@ use Filament\Support\Exceptions\Halt;
 
 class EditPurchaseReturn extends EditRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = PurchaseReturnResource::class;
 
     public bool $shouldFinalize = false;
@@ -27,10 +30,11 @@ class EditPurchaseReturn extends EditRecord
                 ->color('success')
                 ->requiresConfirmation()
                 ->authorize(['update_purchase_return', 'finalize_purchase_return'])
-                ->successNotificationTitle(__('purchase_return.finalize_success'))
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->save();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->save());
                 }),
             $this->getSaveFormAction()
                 ->label(__('purchase_return.save_as_draft'))
@@ -112,6 +116,11 @@ class EditPurchaseReturn extends EditRecord
             $this->authorize('finalize_purchase_return');
             try {
                 PurchaseInvoiceService::make()->finalizeReturn($return);
+
+                Notification::make()
+                    ->success()
+                    ->title(__('purchase_return.finalize_success'))
+                    ->send();
             } catch (\Throwable $e) {
                 Notification::make()
                     ->title(__('purchase_return.finalize_failed'))

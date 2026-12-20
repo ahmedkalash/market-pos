@@ -5,6 +5,7 @@ namespace App\Services;
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
 use App\Enums\PriceType;
+use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SequenceType;
 use App\Exceptions\DraftInvoiceUnavailableException;
@@ -65,12 +66,13 @@ class PosCheckoutService
             $activeShift = CashShiftService::make()->resolveActiveShiftForCheckout(
                 storeId: $meta->storeId,
                 userId: $userId,
+                channel: SaleChannel::Pos,
             );
 
             $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId, $activeShift?->id);
 
             SaleInvoiceService::make()->recalculateTotals($invoice);
-            SaleInvoiceService::make()->finalize($invoice);
+            SaleInvoiceService::make()->finalize($invoice, SaleChannel::Pos, $userId);
 
             return $invoice->fresh();
         }, 3);

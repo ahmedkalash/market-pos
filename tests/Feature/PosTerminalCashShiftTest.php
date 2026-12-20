@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\CashMovementType;
 use App\Enums\CashShiftStatus;
+use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
 use App\Enums\Roles;
+use App\Enums\SaleReturnStatus;
 use App\Filament\Pages\PosTerminal;
 use App\Models\CashMovement;
 use App\Models\CashShift;
@@ -14,6 +16,8 @@ use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductVariant;
+use App\Models\SaleInvoice;
+use App\Models\SaleReturnInvoice;
 use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
@@ -62,14 +66,14 @@ class PosTerminalCashShiftTest extends TestCase
             'company_id' => $this->company->id,
             'name_en' => 'Main Branch',
             'name_ar' => 'الفرع الرئيسي',
-            'require_open_shift' => true,
+            'pos_require_open_shift' => true,
         ]);
 
         $this->storeB = Store::factory()->create([
             'company_id' => $this->company->id,
             'name_en' => 'Downtown Branch',
             'name_ar' => 'فرع وسط البلد',
-            'require_open_shift' => false,
+            'pos_require_open_shift' => false,
         ]);
 
         $this->cashier = User::factory()->create([
@@ -381,16 +385,16 @@ class PosTerminalCashShiftTest extends TestCase
 
     public function test_pos_checkout_blocked_when_require_open_shift_enabled_and_mid_session_toggle_syncs_state(): void
     {
-        // Start with require_open_shift = false
-        $this->storeA->update(['require_open_shift' => false]);
+        // Start with pos_require_open_shift = false
+        $this->storeA->update(['pos_require_open_shift' => false]);
         $this->actingAs($this->cashier);
 
         $component = Livewire::test(PosTerminal::class)
             ->assertSet('requireOpenShift', false)
             ->assertSet('activeShift', null);
 
-        // Manager enables require_open_shift mid-session
-        $this->storeA->update(['require_open_shift' => true]);
+        // Manager enables pos_require_open_shift mid-session
+        $this->storeA->update(['pos_require_open_shift' => true]);
 
         // Cashier tries to checkout without an open shift -> blocked, stock untouched, requireOpenShift synced to true
         $component->call('processCheckout', [
@@ -525,5 +529,65 @@ class PosTerminalCashShiftTest extends TestCase
                     && $context['exception'] === RuntimeException::class;
             })
             ->times(3);
+    }
+
+    public function test_pos_renders_manual_cash_refund_helper_text_and_manager_close_summary_includes_returns(): void
+    {
+        $this->actingAs($this->manager);
+
+        app()->setLocale('en');
+        Livewire::test(PosTerminal::class)
+            ->assertSee(__('cash_shift.cash_refund_manual_helper', [], 'en'));
+
+        app()->setLocale('ar');
+        Livewire::test(PosTerminal::class)
+            ->assertSee(__('cash_shift.cash_refund_manual_helper', [], 'ar'));
+
+        app()->setLocale('en');
+        $component = Livewire::test(PosTerminal::class)
+            ->call('openCashShift', ['opening_float' => '300'])
+            ->assertReturned(fn (array $res): bool => $res['success'] === true);
+
+        $shift = CashShift::query()->where('user_id', $this->manager->id)->firstOrFail();
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+        ]);
+
+        SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Finalized,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::Drawer,
+            'total_refund_amount' => 50.00,
+        ]);
+        SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Finalized,
+            'refund_method' => PaymentMethod::Card,
+            'refund_cash_source' => null,
+            'total_refund_amount' => 25.00,
+        ]);
+
+        $component->call('closeCashShift', ['actual_cash' => '250.00'])
+            ->assertReturned(function (array $res): bool {
+                $summary = $res['data']['summary'] ?? null;
+
+                return $res['success'] === true
+                    && ($res['data']['show_summary'] ?? false) === true
+                    && is_array($summary)
+                    && (float) $summary['cash_refund_drawer'] === 50.0
+                    && (float) $summary['card_refunds'] === 25.0
+                    && (float) $summary['total_refunds'] === 75.0
+                    && (int) $summary['returns_count'] === 2
+                    && (float) $summary['expected_cash'] === 250.0
+                    && (float) $summary['variance'] === 0.0;
+            });
     }
 }

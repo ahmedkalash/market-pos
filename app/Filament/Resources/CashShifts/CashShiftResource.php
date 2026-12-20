@@ -5,6 +5,9 @@ namespace App\Filament\Resources\CashShifts;
 use App\Enums\CashShiftStatus;
 use App\Filament\Resources\CashShifts\Pages\ListCashShifts;
 use App\Filament\Resources\CashShifts\Pages\ViewCashShift;
+use App\Filament\Resources\CashShifts\RelationManagers\CashMovementsRelationManager;
+use App\Filament\Resources\CashShifts\RelationManagers\SaleInvoicesRelationManager;
+use App\Filament\Resources\CashShifts\RelationManagers\SaleReturnInvoicesRelationManager;
 use App\Filament\Resources\CashShifts\Schemas\CashShiftInfolist;
 use App\Filament\Resources\CashShifts\Tables\CashShiftsTable;
 use App\Models\CashShift;
@@ -106,7 +109,11 @@ class CashShiftResource extends Resource
 
     public static function getRelations(): array
     {
-        return [];
+        return [
+            CashMovementsRelationManager::class,
+            SaleInvoicesRelationManager::class,
+            SaleReturnInvoicesRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

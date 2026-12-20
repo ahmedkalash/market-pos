@@ -159,6 +159,16 @@
             </div>
 
             <div class="flex items-center gap-3 shrink-0">
+                @if ($this->canCreateSaleReturn)
+                    <button type="button"
+                            @click.stop="openSaleReturnModal()"
+                            class="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-rose-700 transition-colors shadow-sm"
+                            title="{{ __('pos.sale_return_btn') }} ({{ $shortcuts['sale_return'] }})">
+                        <i class="ph ph-arrow-u-up-left text-base font-bold"></i>
+                        <span>{{ __('pos.sale_return_btn') }}</span>
+                    </button>
+                @endif
+
                 <!-- Customer Selector -->
                 <div class="relative" x-data="{ open: false, search: '' }">
                     <button @click="open = !open" class="flex items-center gap-3 bg-primary-50/40 border border-primary-100 rounded-full ps-1.5 pe-4 py-1 hover:bg-primary-50 transition-colors">
@@ -199,11 +209,6 @@
                     @if ($this->canCreateCustomer)
                         <button @click="openCustomerModal()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="{{ __('pos.create_customer') }}"><i class="ph ph-user-plus text-xl"></i></button>
                     @endif
-                    <button @click="openHeldInvoicesModal()" class="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-all text-xs font-bold" :class="heldCartsCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'" title="{{ __('pos.held_carts') }} ({{ $shortcuts['held_carts'] }} / {{ $shortcuts['held_carts_alt'] }})">
-                        <i class="ph ph-pause-circle text-base"></i>
-                        <span class="hidden md:inline">{{ __('pos.held_carts') }}</span>
-                        <span x-show="heldCartsCount > 0" x-text="heldCartsCount" class="flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold leading-none"></span>
-                    </button>
                     <button @click="toggleFullscreen()" class="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"><i class="ph ph-corners-out text-xl"></i></button>
                     <button type="button"
                             @click="toggleSoundMute()"
@@ -1888,6 +1893,21 @@
                                                     <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.type_cash_refund') }}</span><span class="font-bold text-rose-700" x-text="'- ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_refund || 0).toFixed(2)"></span></div>
                                                 </div>
                                             </div>
+
+                                            <div class="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-2 text-xs">
+                                                <h5 class="font-extrabold text-gray-800 uppercase tracking-wide text-[11px] mb-2">{{ __('cash_shift.returns_breakdown') }}</h5>
+                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.cash_refund_drawer') }}</span><span class="font-bold text-rose-700" x-text="'- ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_refund_drawer || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.cash_refund_store_safe') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.cash_refund_store_safe || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.card_refunds') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.card_refunds || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.mobile_wallet_refunds') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.mobile_wallet_refunds || 0).toFixed(2)"></span></div>
+                                                    <div class="flex justify-between"><span class="text-gray-600">{{ __('cash_shift.instapay_refunds') }}</span><span class="font-bold text-gray-900" x-text="currencySymbol + ' ' + Number(shiftCloseResult.summary.instapay_refunds || 0).toFixed(2)"></span></div>
+                                                </div>
+                                                <div class="pt-2 border-t border-gray-200 flex justify-between font-extrabold text-gray-900">
+                                                    <span>{{ __('cash_shift.total_refunds') }} (<span x-text="shiftCloseResult.summary.returns_count || 0"></span>)</span>
+                                                    <span class="text-rose-700" x-text="'- ' + currencySymbol + ' ' + Number(shiftCloseResult.summary.total_refunds || 0).toFixed(2)"></span>
+                                                </div>
+                                            </div>
                                         </div>
                                     </template>
 
@@ -1947,6 +1967,10 @@
                                                     @endforeach
                                                 </div>
                                                 <p x-show="modalData.hasError('type')" x-text="modalData.getError('type')" class="text-xs font-semibold text-danger-600 mt-1"></p>
+                                                <div x-show="modalData.movementType === 'cash_refund'" class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2" x-cloak>
+                                                    <i class="ph ph-info text-base shrink-0 text-amber-700 mt-0.5"></i>
+                                                    <span>{{ __('cash_shift.cash_refund_manual_helper') }}</span>
+                                                </div>
                                             </div>
 
                                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1974,6 +1998,7 @@
                                                         {{ __('cash_shift.reason') }} <span class="text-danger-600">*</span>
                                                     </label>
                                                     <input id="posMovementReasonInput"
+                                                           required
                                                            type="text"
                                                            x-model="modalData.movementReason"
                                                            @input="modalData.clearFieldError('reason')"
@@ -2095,6 +2120,189 @@
                         </div>
                     </template>
                 </div>
+
+                <!-- Sale Return Lookup Modal -->
+                <div x-show="activeModal === 'saleReturn'" class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4" x-cloak>
+                    <template x-if="activeModal === 'saleReturn'">
+                        <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]" @click.outside="closeModal()">
+                    <!-- Header -->
+                    <div class="px-5 py-4 bg-gradient-to-r from-rose-50 to-white border-b border-gray-200 flex items-center justify-between gap-3 shrink-0">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                                <i class="ph ph-arrow-u-up-left text-xl font-bold"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-base font-extrabold text-gray-900 truncate">{{ __('pos.return_modal_title') }}</h3>
+                                <p class="text-xs text-gray-500 font-medium leading-snug">{{ __('pos.return_modal_subtitle') }}</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="closeModal()" class="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors shrink-0">
+                            <i class="ph ph-x text-lg font-bold"></i>
+                        </button>
+                    </div>
+
+                    <!-- Body -->
+                    <div class="p-5 space-y-4 overflow-y-auto">
+                        <!-- Subtle Open-Shift Reminder -->
+                        <div x-show="backOfficeRequireOpenShift && !activeShift" x-cloak class="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start justify-between gap-3 text-xs text-amber-900">
+                            <div class="flex items-start gap-2">
+                                <i class="ph ph-warning text-base text-amber-600 shrink-0 mt-0.5"></i>
+                                <span class="font-semibold leading-relaxed">{{ __('pos.return_shift_required_notice') }}</span>
+                            </div>
+                            @if ($this->canManageOwnShift)
+                                <button type="button"
+                                        @click.stop="openOpenShiftModal()"
+                                        class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors">
+                                    {{ __('pos.return_open_shift_first') }}
+                                </button>
+                            @endif
+                        </div>
+
+                        <!-- Top Banner Error (unmapped/business errors) -->
+                        <div x-show="modalData.error" x-cloak class="p-3 bg-danger-50 text-danger-700 text-xs font-bold rounded-xl border border-danger-200 flex items-start gap-2">
+                            <i class="ph ph-warning-circle text-base shrink-0 mt-0.5"></i>
+                            <span x-text="modalData.error"></span>
+                        </div>
+
+                        <!-- Invoice Number Lookup Form -->
+                        <form @submit.prevent="lookupReturnInvoice()" class="space-y-1.5">
+                            <label for="posReturnInvoiceInput" class="block text-xs font-bold text-gray-700">
+                                {{ __('pos.return_invoice_number_label') }}
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <div class="relative flex-1">
+                                    <i class="ph ph-magnifying-glass absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 text-base"></i>
+                                    <input id="posReturnInvoiceInput"
+                                           type="text"
+                                           dir="ltr"
+                                           x-model="modalData.returnInvoiceNumber"
+                                           @input="modalData.clearFieldError('invoice_number'); returnLookupResult = null;"
+                                           placeholder="{{ __('pos.return_invoice_number_placeholder') }}"
+                                           class="w-full bg-white text-gray-900 border border-gray-300 rounded-xl ps-9 pe-3 py-2.5 text-sm font-mono font-bold outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
+                                           :class="modalData.hasError('invoice_number') ? 'border-danger-500' : ''">
+                                </div>
+                                <button type="submit"
+                                        :disabled="isSearchingReturn"
+                                        class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 shrink-0">
+                                    <i x-show="isSearchingReturn" class="ph ph-spinner animate-spin text-base"></i>
+                                    <i x-show="!isSearchingReturn" class="ph ph-magnifying-glass text-base"></i>
+                                    <span>{{ __('pos.return_find_btn') }}</span>
+                                </button>
+                            </div>
+                            <p x-show="modalData.hasError('invoice_number')" x-text="modalData.getError('invoice_number')" class="text-xs font-semibold text-danger-600"></p>
+                        </form>
+
+                        <!-- Invoice Preview Card (Option A1 — real target="_blank" link, never popup-blocked) -->
+                        <div x-show="returnLookupResult" x-cloak class="p-4 rounded-xl border-2 border-emerald-200 bg-emerald-50/50 space-y-3">
+                            <template x-if="returnLookupResult">
+                                <div class="space-y-3">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="font-mono font-extrabold text-sm text-gray-900" dir="ltr" x-text="returnLookupResult.invoice_number"></span>
+                                                <span x-show="returnLookupResult.is_partially_returned"
+                                                      class="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold"
+                                                      x-text="returnLookupResult.return_status_label"></span>
+                                                <span x-show="returnLookupResult.is_different_store"
+                                                      class="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold"
+                                                      x-text="@js(__('pos.return_other_store_badge', ['store' => '__STORE__'])).replace('__STORE__', returnLookupResult.store_name)"></span>
+                                            </div>
+                                            <p class="text-xs text-gray-600 font-medium mt-1">
+                                                <span x-text="returnLookupResult.customer_name"></span>
+                                                <span class="mx-1 text-gray-300">&middot;</span>
+                                                <span dir="ltr" x-text="returnLookupResult.finalized_at_formatted"></span>
+                                            </p>
+                                        </div>
+                                        <div class="text-end shrink-0">
+                                            <div class="text-sm font-extrabold text-emerald-700" dir="ltr" x-text="currencySymbol + ' ' + Number(returnLookupResult.total_amount).toFixed(2)"></div>
+                                            <div class="text-[11px] font-semibold text-gray-500" x-text="returnLookupResult.payment_method_label"></div>
+                                        </div>
+                                    </div>
+
+                                    <a :href="returnLookupResult.return_url"
+                                       target="_blank"
+                                       rel="noopener"
+                                       @click="closeModal()"
+                                       class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-colors">
+                                        <i class="ph ph-arrow-u-up-left text-base"></i>
+                                        <span>{{ __('pos.return_start_btn') }}</span>
+                                        <i class="ph ph-arrow-square-out text-base opacity-80"></i>
+                                    </a>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Recent Returnable Sales Quick-Pick -->
+                        <div class="border-t border-gray-200 pt-4 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <h4 class="text-xs font-extrabold text-gray-700 uppercase tracking-wide flex items-center gap-1.5">
+                                    <i class="ph ph-clock-counter-clockwise text-sm text-gray-500"></i>
+                                    <span>{{ __('pos.recent_returnable_sales') }}</span>
+                                </h4>
+                                <span x-show="!isLoadingRecentReturns" class="text-[11px] font-bold text-gray-400" x-text="recentReturnableInvoices.length"></span>
+                            </div>
+
+                            <div x-show="isLoadingRecentReturns" class="py-6 flex items-center justify-center text-gray-400 gap-2 text-xs font-semibold">
+                                <i class="ph ph-spinner animate-spin text-base"></i>
+                                <span>{{ __('pos.loading') }}</span>
+                            </div>
+
+                            <div x-show="!isLoadingRecentReturns && recentReturnableInvoices.length === 0" x-cloak class="py-5 text-center text-xs font-medium text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                                {{ __('pos.no_recent_returnable_sales') }}
+                            </div>
+
+                            <div x-show="!isLoadingRecentReturns && recentReturnableInvoices.length > 0" x-cloak class="space-y-2 max-h-56 overflow-y-auto pe-1">
+                                <template x-for="inv in recentReturnableInvoices" :key="inv.id">
+                                    <div class="p-3 rounded-xl bg-gray-50 hover:bg-gray-100/80 border border-gray-200 flex items-center justify-between gap-3 transition-colors">
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="font-mono text-xs font-extrabold text-gray-900" dir="ltr" x-text="inv.invoice_number"></span>
+                                                <span x-show="inv.is_partially_returned"
+                                                      class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"
+                                                      x-text="inv.return_status_label"></span>
+                                            </div>
+                                            <p class="text-[11px] font-medium text-gray-500 mt-0.5 truncate">
+                                                <span x-text="inv.customer_name"></span>
+                                                <span class="mx-1 text-gray-300">&middot;</span>
+                                                <span x-text="inv.payment_method_label"></span>
+                                                <span class="mx-1 text-gray-300">&middot;</span>
+                                                <span dir="ltr" x-text="inv.finalized_at_formatted"></span>
+                                            </p>
+                                        </div>
+                                        <div class="flex items-center gap-2.5 shrink-0">
+                                            <span class="text-xs font-extrabold text-gray-800" dir="ltr" x-text="currencySymbol + ' ' + Number(inv.total_amount).toFixed(2)"></span>
+                                            <a :href="inv.return_url"
+                                               target="_blank"
+                                               rel="noopener"
+                                               @click="closeModal()"
+                                               class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-gray-300 hover:border-rose-300 text-rose-700 text-xs font-bold flex items-center gap-1 transition-colors">
+                                                <span>{{ __('pos.return_quick_btn') }}</span>
+                                                <i class="ph ph-arrow-square-out text-xs"></i>
+                                            </a>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="px-5 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-3 shrink-0">
+                        <a href="{{ \App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource::getUrl('create') }}"
+                           target="_blank"
+                           rel="noopener"
+                           @click="closeModal()"
+                           class="text-xs font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1.5 transition-colors">
+                            <span>{{ __('pos.return_open_blank_link') }}</span>
+                            <i class="ph ph-arrow-square-out text-sm"></i>
+                        </a>
+                        <button type="button" @click="closeModal()" class="px-4 py-1.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold transition-colors">
+                            {{ __('pos.cancel') }}
+                        </button>
+                    </div>
+                        </div>
+                    </template>
+                </div>
             </div>
         </template>
         </div>
@@ -2194,6 +2402,7 @@
                 movementReason: '',
                 actualCash: '',
                 closeNotes: '',
+                returnInvoiceNumber: '',
 
                 hasError(field) {
                     return Boolean(this.errors && this.errors[field] && this.errors[field].length > 0);
@@ -2250,6 +2459,9 @@
                 get requireOpenShift() {
                     return Boolean(this.$wire.requireOpenShift);
                 },
+                get backOfficeRequireOpenShift() {
+                    return Boolean(this.$wire.backOfficeRequireOpenShift);
+                },
                 get activeShift() {
                     return this.$wire.activeShift || null;
                 },
@@ -2289,6 +2501,10 @@
                 isProcessing: false,
                 isSavingCustomer: false,
                 isSavingShift: false,
+                isSearchingReturn: false,
+                isLoadingRecentReturns: false,
+                returnLookupResult: null,
+                recentReturnableInvoices: [],
                 shiftDrawerTab: 'movements',
                 shiftCloseResult: null,
                 isSoundMuted: false,
@@ -2395,6 +2611,12 @@
                             e.preventDefault();
                             @if ($this->canHoldCart)
                                 this.openHoldModal();
+                            @endif
+                        }
+                        if (e.key === this.shortcuts.sale_return) {
+                            e.preventDefault();
+                            @if ($this->canCreateSaleReturn)
+                                this.openSaleReturnModal();
                             @endif
                         }
                     };
@@ -3651,6 +3873,62 @@
                 getPrintInvoiceUrl(invoiceId) {
                     const template = @js(route('invoice.print', ['type' => 'sale_invoice', 'id' => '__INVOICE_ID__']));
                     return template.replace('__INVOICE_ID__', invoiceId);
+                },
+
+                async openSaleReturnModal() {
+                    if (!this.storeId) {
+                        this.playSound('error');
+                        return;
+                    }
+
+                    this.returnLookupResult = null;
+                    this.recentReturnableInvoices = [];
+                    this.isSearchingReturn = false;
+                    this.isLoadingRecentReturns = true;
+                    this.openModal('saleReturn', {
+                        returnInvoiceNumber: '',
+                        error: '',
+                        errors: {}
+                    });
+
+                    this.$nextTick(() => {
+                        document.getElementById('posReturnInvoiceInput')?.focus();
+                    });
+
+                    try {
+                        const response = await this.$wire.getRecentReturnableInvoices();
+                        if (response && response.success && Array.isArray(response.data?.invoices)) {
+                            this.recentReturnableInvoices = response.data.invoices;
+                        }
+                    } catch (e) {
+                        console.error('Error loading recent returnable invoices', e);
+                    } finally {
+                        this.isLoadingRecentReturns = false;
+                    }
+                },
+
+                async lookupReturnInvoice() {
+                    if (this.isSearchingReturn) return;
+
+                    this.modalData.clearErrors();
+                    this.returnLookupResult = null;
+                    this.isSearchingReturn = true;
+
+                    try {
+                        const response = await this.$wire.lookupReturnableInvoice(this.modalData.returnInvoiceNumber || '');
+                        if (RpcHandler.handle(response, this.modalData, ['invoice_number'])) {
+                            this.returnLookupResult = response.data?.invoice || null;
+                            this.playSound('scan_add');
+                        } else {
+                            this.playSound('error');
+                        }
+                    } catch (e) {
+                        console.error('Error looking up returnable invoice', e);
+                        this.modalData.error = @js(__('pos.unexpected_error'));
+                        this.playSound('error');
+                    } finally {
+                        this.isSearchingReturn = false;
+                    }
                 },
 
                 printDraftSlip(invoiceId) {

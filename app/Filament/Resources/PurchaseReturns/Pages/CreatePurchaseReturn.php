@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\PurchaseReturns\Pages;
 
 use App\Enums\SequenceType;
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
@@ -15,6 +16,8 @@ use Filament\Support\Exceptions\Halt;
 /** @property PurchaseReturn|null $record */
 class CreatePurchaseReturn extends CreateRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = PurchaseReturnResource::class;
 
     public bool $shouldFinalize = false;
@@ -27,13 +30,14 @@ class CreatePurchaseReturn extends CreateRecord
                 ->requiresConfirmation()
                 ->modalHeading(__('purchase_return.finalize_confirm_title'))
                 ->modalDescription(__('purchase_return.finalize_confirm_body'))
-                ->successNotificationTitle(__('purchase_return.finalize_success'))
                 ->authorize(['create_purchase_return', 'finalize_purchase_return'])
                 ->icon('heroicon-o-check-badge')
                 ->color('success')
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->create();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->create());
                 }),
             $this->getCreateFormAction()
                 ->label(__('purchase_return.save_as_draft'))
@@ -114,6 +118,11 @@ class CreatePurchaseReturn extends CreateRecord
             $this->authorize('finalize_purchase_return');
             try {
                 PurchaseInvoiceService::make()->finalizeReturn($return);
+
+                Notification::make()
+                    ->success()
+                    ->title(__('purchase_return.finalize_success'))
+                    ->send();
             } catch (\Throwable $e) {
                 Notification::make()
                     ->title(__('purchase_return.finalize_failed'))

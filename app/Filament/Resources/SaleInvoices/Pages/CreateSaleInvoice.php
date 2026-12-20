@@ -2,7 +2,11 @@
 
 namespace App\Filament\Resources\SaleInvoices\Pages;
 
+use App\Enums\SaleChannel;
 use App\Enums\SequenceType;
+use App\Exceptions\BusinessLogicException;
+use App\Exceptions\InsufficientStockException;
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
@@ -11,12 +15,18 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
 
 class CreateSaleInvoice extends CreateRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = SaleInvoiceResource::class;
 
-    protected bool $shouldFinalize = false;
+    public bool $shouldFinalize = false;
 
     protected function getFormActions(): array
     {
@@ -26,13 +36,14 @@ class CreateSaleInvoice extends CreateRecord
                 ->requiresConfirmation()
                 ->modalHeading(__('sale_invoice.finalize_confirm_title'))
                 ->modalDescription(__('sale_invoice.finalize_confirm_body'))
-                ->successNotificationTitle(__('sale_invoice.finalize_success'))
                 ->authorize('finalize_sale_invoice')
                 ->icon('heroicon-o-check-badge')
                 ->color('success')
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->create();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->create());
                 }),
             $this->getCreateFormAction()
                 ->label(__('sale_invoice.save_as_draft'))
@@ -99,7 +110,7 @@ class CreateSaleInvoice extends CreateRecord
 
         try {
             SaleInvoiceService::make()->recalculateTotals($invoice);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Notification::make()
                 ->title(__('sale_invoice.recalculate_failed'))
                 ->body($e->getMessage())
@@ -115,11 +126,46 @@ class CreateSaleInvoice extends CreateRecord
 
             $this->authorize('finalize_sale_invoice');
             try {
-                SaleInvoiceService::make()->finalize($invoice);
-            } catch (\Throwable $e) {
+                SaleInvoiceService::make()->finalize($invoice, SaleChannel::BackOffice, (int) Auth::id());
+
+                Notification::make()
+                    ->success()
+                    ->title(__('sale_invoice.finalize_success'))
+                    ->send();
+            } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
+                Log::warning('Sale Invoice Create & Finalize Rejected', [
+                    'company_id' => $invoice->company_id,
+                    'store_id' => $invoice->store_id,
+                    'invoice_id' => $invoice->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'message' => $e->getMessage(),
+                ]);
+
                 Notification::make()
                     ->title(__('sale_invoice.finalize_failed'))
                     ->body($e->getMessage())
+                    ->danger()
+                    ->send();
+
+                $this->record = null;
+                $this->halt(true);
+            } catch (Throwable $e) {
+                Log::error('Sale Invoice Create & Finalize Failed', [
+                    'company_id' => $invoice->company_id,
+                    'store_id' => $invoice->store_id,
+                    'invoice_id' => $invoice->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'error' => $e->getMessage(),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+
+                report($e);
+
+                Notification::make()
+                    ->title(__('sale_invoice.finalize_failed'))
+                    ->body(__('pos.unexpected_error'))
                     ->danger()
                     ->send();
 

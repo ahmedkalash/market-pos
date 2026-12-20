@@ -50,6 +50,12 @@ enum CashMovementType: string implements HasColor, HasLabel
         };
     }
 
+    /**
+     * Determine whether this movement adds cash into the shift drawer.
+     *
+     * Returns `true` for inflows (`CashIn`, which increase expected drawer cash)
+     * and `false` for outflows (`CashDrop`, `PettyCashOut`, `CashRefund`, which reduce it).
+     */
     public function isInflow(): bool
     {
         return $this->direction() > 0;

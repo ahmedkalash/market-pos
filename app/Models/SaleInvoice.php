@@ -213,6 +213,12 @@ class SaleInvoice extends Model
         return $query->whereNull('notes')->orWhere('notes', '');
     }
 
+    #[Scope]
+    public function filterByCashShift(Builder $query, int $cashShiftId): Builder
+    {
+        return $query->where('cash_shift_id', $cashShiftId);
+    }
+
     /**
      * @return HasMany<SaleReturnInvoice, $this>
      */

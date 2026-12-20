@@ -243,4 +243,5 @@ return [
     'thank_you_visit' => 'شكراً لزيارتكم!',
     'draft_invoice_disclaimer' => 'مسودة / ليست فاتورة نهائية',
     'operation_failed' => 'فشلت العملية',
+    'validation_error' => 'يرجى تصحيح الحقول المطلوبة أولاً',
 ];

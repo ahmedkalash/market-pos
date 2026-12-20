@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
 use App\Enums\SequenceType;
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
@@ -14,6 +15,8 @@ use Filament\Support\Exceptions\Halt;
 
 class CreatePurchaseInvoice extends CreateRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = PurchaseInvoiceResource::class;
 
     public bool $shouldFinalize = false;
@@ -26,13 +29,14 @@ class CreatePurchaseInvoice extends CreateRecord
                 ->requiresConfirmation()
                 ->modalHeading(__('purchase_invoice.finalize_confirm_title') ?? __('purchase_invoice.finalize'))
                 ->modalDescription(__('purchase_invoice.finalize_confirmation'))
-                ->successNotificationTitle(__('purchase_invoice.finalized_success'))
                 ->authorize('finalize_purchase_invoice')
                 ->icon('heroicon-o-check-badge')
                 ->color('success')
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->create();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->create());
                 }),
             $this->getCreateFormAction()
                 ->label(__('purchase_invoice.save_as_draft'))
@@ -118,6 +122,11 @@ class CreatePurchaseInvoice extends CreateRecord
             $this->authorize('finalize_purchase_invoice');
             try {
                 PurchaseInvoiceService::make()->finalize($invoice);
+
+                Notification::make()
+                    ->success()
+                    ->title(__('purchase_invoice.finalized_success'))
+                    ->send();
             } catch (\Throwable $e) {
                 Notification::make()
                     ->title(__('purchase_invoice.finalize_failed'))

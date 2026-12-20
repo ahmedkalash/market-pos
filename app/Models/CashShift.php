@@ -108,6 +108,34 @@ class CashShift extends Model
         return $this->hasMany(SaleInvoice::class);
     }
 
+    /**
+     * @return HasMany<SaleInvoice, $this>
+     */
+    public function finalizedSaleInvoices(): HasMany
+    {
+        return $this->hasMany(SaleInvoice::class)
+            ->finalized()
+            ->latest('finalized_at');
+    }
+
+    /**
+     * @return HasMany<SaleReturnInvoice, $this>
+     */
+    public function saleReturns(): HasMany
+    {
+        return $this->hasMany(SaleReturnInvoice::class);
+    }
+
+    /**
+     * @return HasMany<SaleReturnInvoice, $this>
+     */
+    public function finalizedSaleReturns(): HasMany
+    {
+        return $this->hasMany(SaleReturnInvoice::class)
+            ->finalized()
+            ->latest('finalized_at');
+    }
+
     public function isOpen(): bool
     {
         return $this->status === CashShiftStatus::Open;
@@ -116,6 +144,18 @@ class CashShift extends Model
     public function isClosed(): bool
     {
         return $this->status === CashShiftStatus::Closed;
+    }
+
+    /**
+     * Format a concise display label combining shift ID and cashier name (e.g., "#42 · Ahmed").
+     */
+    public function displayLabel(): string
+    {
+        $ownerName = $this->user?->name;
+
+        return filled($ownerName)
+            ? "#{$this->id} · {$ownerName}"
+            : "#{$this->id}";
     }
 
     /**
@@ -135,6 +175,15 @@ class CashShift extends Model
         $this->cachedBreakdownKey = $key;
 
         return $this->cachedBreakdown = CashShiftService::make()->getShiftBreakdown($this);
+    }
+
+    /**
+     * Clear the per-instance breakdown cache so subsequent reads fetch fresh aggregates.
+     */
+    public function clearBreakdownCache(): void
+    {
+        $this->cachedBreakdown = null;
+        $this->cachedBreakdownKey = null;
     }
 
     #[Scope]

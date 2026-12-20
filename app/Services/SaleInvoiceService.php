@@ -2,13 +2,18 @@
 
 namespace App\Services;
 
+use App\Enums\CashSource;
 use App\Enums\DiscountType;
 use App\Enums\MovementType;
+use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
+use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
+use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
+use App\Models\CashShift;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceItem;
@@ -239,45 +244,61 @@ class SaleInvoiceService
     }
 
     /**
-     * Finalize a sale invoice — deduct stock and lock the record as Finalized.
+     * Finalize a sale invoice — enforce channel shift rule, deduct stock, and lock the record as Finalized.
      *
      * Lifecycle steps:
-     *  1. Validates each line variant belongs to the invoice's store.
-     *  2. Calls InventoryService::recordMovement() with MovementType::Sale to deduct stock.
-     *  3. Saves computed financial data on each item row.
-     *  4. Calculates and saves invoice totals.
-     *  5. Locks the invoice as Finalized with payment method.
+     *  1. For `SaleChannel::BackOffice`, locks the finalizer's open shift first (canonical lock order).
+     *  2. Locks the invoice row and exits early if already finalized (idempotent).
+     *  3. For `SaleChannel::BackOffice`, enforces `back_office_require_open_shift`.
+     *  4. Validates each line variant belongs to the invoice's store and deducts stock via `InventoryService`.
+     *  5. Locks the invoice as Finalized (attaching `cash_shift_id` on back-office path; preserving POS value on `SaleChannel::Pos`).
      *
      * ### Transaction Boundary: Self-Contained (Boundary: `self`)
-     * - **Manages Transaction:** Yes (`DB::transaction`).
+     * - **Manages Transaction:** Yes (`DB::transaction`, attempts: 3).
      * - **Nesting:** If invoked within an outer transaction (e.g., `PosCheckoutService::checkout` or Filament hook),
      *   it seamlessly participates in that outer transaction.
-     * - **Rollback:** Failure at any point (e.g. `InsufficientStockException`, store boundary violation)
+     * - **Rollback:** Failure at any point (e.g. `CashShiftException`, `InsufficientStockException`, store boundary violation)
      *   aborts the transaction and rolls back all stock deductions and status changes.
-     * - **Idempotency:** Re-checks status under row lock (`lockForUpdate()`); if already finalized, returns safely.
+     * - **Idempotency:** Re-checks status under row lock (`lockForUpdate()`) before shift checks; if already finalized, returns safely.
      *
-     *
+     * @throws CashShiftException If back-office open shift is required and the finalizer has none open.
      * @throws InsufficientStockException If available stock is insufficient.
      * @throws \RuntimeException If store boundary is violated or invoice has no items.
      * @throws Throwable
      */
-    public function finalize(SaleInvoice $invoice): void
-    {
-        // Run the finalization process inside a database transaction to ensure data integrity
-        DB::transaction(function () use ($invoice) {
+    public function finalize(
+        SaleInvoice $invoice,
+        SaleChannel $channel = SaleChannel::BackOffice,
+        ?int $userId = null,
+    ): void {
+        DB::transaction(function () use ($invoice, $channel, $userId): void {
+            $actorId = $userId ?? Auth::id();
+            $activeShift = null;
+            $cashShiftService = null;
+
+            // Lock order: finalizer's open shift first on back-office finalize, matching checkout() and closeShift().
+            if ($channel === SaleChannel::BackOffice) {
+                $cashShiftService = CashShiftService::make();
+                $activeShift = $actorId !== null
+                    ? $cashShiftService->getActiveShift((int) $invoice->store_id, (int) $actorId, lockForUpdate: true)
+                    : null;
+            }
+
             /** @var SaleInvoice $invoice */
-            // Re-fetch the invoice and lock the row for update to prevent concurrent modifications
             $invoice = SaleInvoice::query()->where('id', $invoice->id)->lockForUpdate()->firstOrFail();
+
+            // Guard: re-check status inside the lock before shift rules so idempotent retries never fail.
+            if ($invoice->isFinalized()) {
+                return;
+            }
 
             // Guard: ensure the invoice actually has items or extra items before finalizing
             if ($invoice->items()->count() === 0 && $invoice->extraItems()->count() === 0) {
                 throw new \RuntimeException(__('sale_invoice.no_items_or_extras'));
             }
 
-            // Guard: re-check status inside the lock to prevent double-finalization
-            // If it's already finalized, just return without doing anything
-            if ($invoice->isFinalized()) {
-                return;
+            if ($channel === SaleChannel::BackOffice) {
+                $cashShiftService->assertShiftRequirementMet((int) $invoice->store_id, $activeShift, SaleChannel::BackOffice);
             }
 
             // Eager load the required relationships for inventory deduction
@@ -310,13 +331,19 @@ class SaleInvoiceService
                 );
             }
 
-            // Lock the invoice record by updating its status and timestamp
-            $invoice->update([
+            $updatePayload = [
                 'status' => SaleInvoiceStatus::Finalized,
                 'finalized_at' => now(), // Record the exact moment it was finalized
-                'finalized_by' => Auth::id(), // Record the user who finalized it
-            ]);
-        });
+                'finalized_by' => $actorId, // Record the user who finalized it
+            ];
+
+            if ($channel === SaleChannel::BackOffice) {
+                $updatePayload['cash_shift_id'] = $activeShift?->id;
+            }
+
+            // Lock the invoice record by updating its status and timestamp
+            $invoice->update($updatePayload);
+        }, 3);
     }
 
     // -------------------------------------------------------------------------
@@ -435,30 +462,43 @@ class SaleInvoiceService
     }
 
     /**
-     * Finalize a sale return: return inventory to stock, sync invoice status, and lock return document.
+     * Finalize a sale return: lock shift & return, enforce shift/cash-source rules, restock inventory, and sync invoice status.
      *
      * ### Transaction Boundary: Self-Contained (Boundary: `self`)
-     * - **Manages Transaction:** Yes (`DB::transaction`).
-     * - **Idempotency:** Safely exits without side-effects if the return is already finalized.
-     * - **Concurrency:** Locks both the return invoice and the original sale invoice (`lockForUpdate()`).
+     * - **Manages Transaction:** Yes (`DB::transaction`, attempts: 3).
+     * - **Idempotency:** Safely exits without side-effects if the return is already finalized (checked before shift rules).
+     * - **Concurrency:** Acquires locks in canonical order: finalizer's open `cash_shift` → `sale_return_invoice` → `sale_invoice` → `product_variants`.
      * - **Stock Impact:** Atomically records `MovementType::SaleReturn` stock-in ledger entries via `InventoryService`.
      *
-     *
+     * @throws CashShiftException If back-office open shift or cash source rules are violated.
      * @throws \RuntimeException If return quantities exceed original purchase or store boundary is violated.
      * @throws Throwable
      */
     public function finalizeReturn(SaleReturnInvoice $return, ?int $userId = null): void
     {
-        DB::transaction(function () use ($return, $userId) {
+        DB::transaction(function () use ($return, $userId): void {
+            $actorId = $userId ?? Auth::id();
+            $cashShiftService = CashShiftService::make();
+
+            // Lock order: finalizer's open shift first, matching checkout() and closeShift() to prevent deadlock cycles.
+            $activeShift = $actorId !== null
+                ? $cashShiftService->getActiveShift((int) $return->store_id, (int) $actorId, lockForUpdate: true)
+                : null;
+
             /** @var SaleReturnInvoice $return */
             $return = SaleReturnInvoice::lockForUpdate()->findOrFail($return->id);
 
             if ($return->isFinalized()) {
                 return; // Idempotent — no-op if already finalized
             }
+
             if ($return->items()->count() === 0 && $return->extraItems()->count() === 0) {
                 throw new \RuntimeException(__('sale_return.no_items_or_extras'));
             }
+
+            $cashShiftService->assertShiftRequirementMet((int) $return->store_id, $activeShift, SaleChannel::BackOffice);
+
+            $resolvedCashSource = $this->resolveReturnCashSource($return, $activeShift);
 
             if ($return->original_invoice_id) {
                 // Lock the original invoice to serialize any concurrent returns for this invoice
@@ -493,16 +533,46 @@ class SaleInvoiceService
             $return->update([
                 'status' => SaleReturnStatus::Finalized,
                 'finalized_at' => now(),
-                'finalized_by' => $userId ?? Auth::id(),
+                'finalized_by' => $actorId,
+                'cash_shift_id' => $activeShift?->id,
+                'refund_cash_source' => $resolvedCashSource,
             ]);
 
             if ($return->original_invoice_id) {
                 $this->syncInvoiceReturnStatus($return->originalInvoice);
             }
-        });
+        }, 3);
 
         // We will dispatch an event if needed in the future, e.g. SaleReturnFinalized
         // event(new SaleReturnFinalized($return));
+    }
+
+    /**
+     * Enforce cash source invariants (N4, N5, N10) when finalizing a sale return.
+     *
+     * @throws CashShiftException
+     */
+    private function resolveReturnCashSource(SaleReturnInvoice $return, ?CashShift $activeShift): ?CashSource
+    {
+        if ($return->refund_method !== PaymentMethod::Cash) {
+            return null;
+        }
+
+        $cashSource = $return->refund_cash_source;
+
+        if ($activeShift !== null) {
+            if ($cashSource === null) {
+                throw CashShiftException::cashSourceRequiredForOpenShift();
+            }
+
+            return $cashSource;
+        }
+
+        if ($cashSource === CashSource::Drawer) {
+            throw CashShiftException::drawerRefundRequiresOpenShift();
+        }
+
+        return $cashSource;
     }
 
     private function syncInvoiceReturnStatus(SaleInvoice $invoice): void

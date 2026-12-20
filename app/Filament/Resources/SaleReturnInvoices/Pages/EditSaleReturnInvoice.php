@@ -2,7 +2,12 @@
 
 namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 
+use App\Enums\CashSource;
+use App\Enums\PaymentMethod;
+use App\Exceptions\BusinessLogicException;
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
+use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Services\SaleInvoiceService;
 use Filament\Actions\Action;
@@ -10,12 +15,33 @@ use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\On;
+use Throwable;
 
 class EditSaleReturnInvoice extends EditRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = SaleReturnInvoiceResource::class;
 
     public bool $shouldFinalize = false;
+
+    #[On('cash-shift-updated')]
+    public function refreshCashShiftState(): void
+    {
+        $storeId = $this->data['store_id'] ?? $this->record?->store_id ?? Auth::user()?->store_id;
+        $methodValue = SaleReturnInvoiceForm::normalizePaymentMethodValue($this->data['refund_method'] ?? null);
+
+        if ($methodValue === PaymentMethod::Cash->value && SaleReturnInvoiceForm::hasActiveShiftForStore($storeId)) {
+            if (blank($this->data['refund_cash_source'] ?? null)) {
+                $this->data['refund_cash_source'] = CashSource::Drawer->value;
+            }
+        } else {
+            $this->data['refund_cash_source'] = null;
+        }
+    }
 
     public function mount(int|string $record): void
     {
@@ -34,11 +60,12 @@ class EditSaleReturnInvoice extends EditRecord
                 ->requiresConfirmation()
                 ->modalHeading(__('sale_return.finalize_confirm_title'))
                 ->modalDescription(__('sale_return.finalize_confirm_body'))
-                ->successNotificationTitle(__('sale_return.finalize_success'))
                 ->authorize('finalize_sale_return')
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->save();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->save());
                 }),
             DeleteAction::make()
                 ->authorize('delete_sale_return'),
@@ -48,6 +75,18 @@ class EditSaleReturnInvoice extends EditRecord
     protected function getRedirectUrl(): string
     {
         return $this->getResource()::getUrl('view', ['record' => $this->record]);
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $storeId = $data['store_id'] ?? $this->record?->store_id ?? Auth::user()?->store_id;
+        $methodValue = SaleReturnInvoiceForm::normalizePaymentMethodValue($data['refund_method'] ?? null);
+
+        if ($methodValue !== PaymentMethod::Cash->value || ! SaleReturnInvoiceForm::hasActiveShiftForStore($storeId)) {
+            $data['refund_cash_source'] = null;
+        }
+
+        return $data;
     }
 
     /**
@@ -87,7 +126,7 @@ class EditSaleReturnInvoice extends EditRecord
 
         try {
             SaleInvoiceService::make()->recalculateReturnTotals($record);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Notification::make()
                 ->title(__('sale_return.recalculate_failed'))
                 ->body($e->getMessage())
@@ -102,11 +141,45 @@ class EditSaleReturnInvoice extends EditRecord
 
             $this->authorize('finalize_sale_return');
             try {
-                SaleInvoiceService::make()->finalizeReturn($record);
-            } catch (\Throwable $e) {
+                SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id());
+
+                Notification::make()
+                    ->success()
+                    ->title(__('sale_return.finalize_success'))
+                    ->send();
+            } catch (BusinessLogicException|\RuntimeException $e) {
+                Log::warning('Sale Return Edit & Finalize Rejected', [
+                    'company_id' => $record->company_id,
+                    'store_id' => $record->store_id,
+                    'return_id' => $record->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'message' => $e->getMessage(),
+                ]);
+
                 Notification::make()
                     ->title(__('sale_return.finalize_failed'))
                     ->body($e->getMessage())
+                    ->danger()
+                    ->send();
+
+                $this->halt(true);
+            } catch (Throwable $e) {
+                Log::error('Sale Return Edit & Finalize Failed', [
+                    'company_id' => $record->company_id,
+                    'store_id' => $record->store_id,
+                    'return_id' => $record->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'error' => $e->getMessage(),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+
+                report($e);
+
+                Notification::make()
+                    ->title(__('sale_return.finalize_failed'))
+                    ->body(__('pos.unexpected_error'))
                     ->danger()
                     ->send();
 

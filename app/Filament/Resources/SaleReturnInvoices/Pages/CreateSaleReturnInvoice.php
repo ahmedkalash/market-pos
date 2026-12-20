@@ -2,8 +2,13 @@
 
 namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 
+use App\Enums\CashSource;
+use App\Enums\PaymentMethod;
 use App\Enums\SequenceType;
+use App\Exceptions\BusinessLogicException;
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
+use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
@@ -13,13 +18,33 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\On;
+use Throwable;
 
 /** @property SaleReturnInvoice|null $record */
 class CreateSaleReturnInvoice extends CreateRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = SaleReturnInvoiceResource::class;
 
     public bool $shouldFinalize = false;
+
+    #[On('cash-shift-updated')]
+    public function refreshCashShiftState(): void
+    {
+        $storeId = $this->data['store_id'] ?? Auth::user()?->store_id;
+        $methodValue = SaleReturnInvoiceForm::normalizePaymentMethodValue($this->data['refund_method'] ?? null);
+
+        if ($methodValue === PaymentMethod::Cash->value && SaleReturnInvoiceForm::hasActiveShiftForStore($storeId)) {
+            if (blank($this->data['refund_cash_source'] ?? null)) {
+                $this->data['refund_cash_source'] = CashSource::Drawer->value;
+            }
+        } else {
+            $this->data['refund_cash_source'] = null;
+        }
+    }
 
     protected function getFormActions(): array
     {
@@ -29,13 +54,14 @@ class CreateSaleReturnInvoice extends CreateRecord
                 ->requiresConfirmation()
                 ->modalHeading(__('sale_return.finalize_confirm_title'))
                 ->modalDescription(__('sale_return.finalize_confirm_body'))
-                ->successNotificationTitle(__('sale_return.finalize_success'))
                 ->authorize(['create_sale_return', 'finalize_sale_return']) // Assuming similar permissions pattern, Filament uses standard policy methods implicitly but here we can rely on standard policies or just authorize
                 ->icon('heroicon-o-check-badge')
                 ->color('success')
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->create();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->create());
                 }),
             $this->getCreateFormAction()
                 ->label(__('sale_return.save_as_draft')),
@@ -60,6 +86,12 @@ class CreateSaleReturnInvoice extends CreateRecord
             companyId: $user->company_id,
             type: SequenceType::SaleReturn,
         );
+
+        $storeId = $data['store_id'] ?? $user->store_id;
+        $methodValue = SaleReturnInvoiceForm::normalizePaymentMethodValue($data['refund_method'] ?? null);
+        if ($methodValue !== PaymentMethod::Cash->value || ! SaleReturnInvoiceForm::hasActiveShiftForStore($storeId)) {
+            $data['refund_cash_source'] = null;
+        }
 
         return $data;
     }
@@ -101,7 +133,7 @@ class CreateSaleReturnInvoice extends CreateRecord
 
         try {
             SaleInvoiceService::make()->recalculateReturnTotals($return);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             Notification::make()
                 ->title(__('sale_return.recalculate_failed'))
                 ->body($e->getMessage())
@@ -116,11 +148,46 @@ class CreateSaleReturnInvoice extends CreateRecord
             $this->shouldFinalize = false;
 
             try {
-                SaleInvoiceService::make()->finalizeReturn($return);
-            } catch (\Throwable $e) {
+                SaleInvoiceService::make()->finalizeReturn($return, userId: (int) Auth::id());
+
+                Notification::make()
+                    ->success()
+                    ->title(__('sale_return.finalize_success'))
+                    ->send();
+            } catch (BusinessLogicException|\RuntimeException $e) {
+                Log::warning('Sale Return Create & Finalize Rejected', [
+                    'company_id' => $return->company_id,
+                    'store_id' => $return->store_id,
+                    'return_id' => $return->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'message' => $e->getMessage(),
+                ]);
+
                 Notification::make()
                     ->title(__('sale_return.finalize_failed'))
                     ->body($e->getMessage())
+                    ->danger()
+                    ->send();
+
+                $this->record = null;
+                $this->halt(true);
+            } catch (Throwable $e) {
+                Log::error('Sale Return Create & Finalize Failed', [
+                    'company_id' => $return->company_id,
+                    'store_id' => $return->store_id,
+                    'return_id' => $return->id,
+                    'user_id' => Auth::id(),
+                    'exception' => $e::class,
+                    'error' => $e->getMessage(),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+
+                report($e);
+
+                Notification::make()
+                    ->title(__('sale_return.finalize_failed'))
+                    ->body(__('pos.unexpected_error'))
                     ->danger()
                     ->send();
 

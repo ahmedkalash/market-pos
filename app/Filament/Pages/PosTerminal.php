@@ -11,6 +11,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\SoundType;
 use App\Exceptions\BusinessLogicException;
+use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\InvoiceExtraItemPreset;
@@ -61,6 +62,7 @@ class PosTerminal extends Page
         'held_carts' => 'F6',
         'held_carts_alt' => 'Alt+H',
         'hold_cart' => 'F8',
+        'sale_return' => 'F9',
     ];
 
     public bool $isProcessing = false;
@@ -90,6 +92,9 @@ class PosTerminal extends Page
 
     #[Locked]
     public bool $requireOpenShift = false;
+
+    #[Locked]
+    public bool $backOfficeRequireOpenShift = false;
 
     /** @var array<string, mixed>|null */
     #[Locked]
@@ -215,6 +220,13 @@ class PosTerminal extends Page
     public function canViewShiftSummary(): bool
     {
         return $this->user->can('view_cash_shift');
+    }
+
+    #[Computed]
+    public function canCreateSaleReturn(): bool
+    {
+        return $this->user->can('access_pos')
+            && $this->user->can('create_sale_return');
     }
 
     public function mount(): void
@@ -1376,6 +1388,137 @@ class PosTerminal extends Page
     }
 
     /**
+     * Look up a sale invoice by exact invoice number for starting a sale return from POS.
+     *
+     * @return array<string, mixed>
+     */
+    public function lookupReturnableInvoice(string $invoiceNumber): array
+    {
+        if (! $this->authorizeAction(['create_sale_return'], __('pos.return_lookup_failed'), sendNotification: false)) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
+        if (! $this->storeId) {
+            return RpcResponse::error(message: __('pos.select_store_first'));
+        }
+
+        $trimmed = trim($invoiceNumber);
+
+        $validator = validator(
+            ['invoice_number' => $trimmed],
+            ['invoice_number' => ['required', 'string', 'max:100']]
+        );
+
+        if ($validator->fails()) {
+            return RpcResponse::fromValidator($validator);
+        }
+
+        try {
+            $invoice = SaleInvoice::query()
+                ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                ->filterByStore((int) $this->storeId)
+                ->where('invoice_number', $trimmed)
+                ->first();
+
+            if (! $invoice && $this->user->isCompanyLevel()) {
+                $invoice = SaleInvoice::query()
+                    ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                    ->where('invoice_number', $trimmed)
+                    ->first();
+            }
+
+            if (! $invoice) {
+                return RpcResponse::error(
+                    message: __('pos.return_invoice_not_found', ['number' => $trimmed])
+                );
+            }
+
+            if ($invoice->isDraft()) {
+                return RpcResponse::error(
+                    message: __('pos.return_invoice_is_draft', ['number' => $invoice->invoice_number])
+                );
+            }
+
+            if ($invoice->isFullyReturned()) {
+                return RpcResponse::error(
+                    message: __('pos.return_invoice_fully_returned', ['number' => $invoice->invoice_number])
+                );
+            }
+
+            return RpcResponse::success(data: [
+                'invoice' => $this->formatReturnableInvoicePayload($invoice),
+            ]);
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Lookup Returnable Invoice Failed', $e, [
+                'invoice_number' => $trimmed,
+            ]);
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
+        }
+    }
+
+    /**
+     * Retrieve the most recent finalized returnable sale invoices for the active store.
+     *
+     * @return array<string, mixed>
+     */
+    public function getRecentReturnableInvoices(): array
+    {
+        if (! $this->authorizeAction(['create_sale_return'], __('pos.return_lookup_failed'), sendNotification: false)) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
+        if (! $this->storeId) {
+            return RpcResponse::error(message: __('pos.select_store_first'));
+        }
+
+        try {
+            $invoices = SaleInvoice::query()
+                ->filterByStore((int) $this->storeId)
+                ->returnable()
+                ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                ->latest('finalized_at')
+                ->limit(6)
+                ->get()
+                ->map(fn (SaleInvoice $invoice): array => $this->formatReturnableInvoicePayload($invoice))
+                ->values()
+                ->all();
+
+            return RpcResponse::success(data: [
+                'invoices' => $invoices,
+            ]);
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Load Recent Returnable Invoices Failed', $e);
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
+        }
+    }
+
+    /**
+     * Build the lightweight client preview payload for a returnable sale invoice.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatReturnableInvoicePayload(SaleInvoice $invoice): array
+    {
+        return [
+            'id' => $invoice->id,
+            'invoice_number' => $invoice->invoice_number,
+            'customer_name' => $invoice->customer?->name ?? __('pos.walk_in'),
+            'store_id' => $invoice->store_id,
+            'store_name' => $invoice->store?->name ?? '',
+            'is_different_store' => (int) $invoice->store_id !== (int) $this->storeId,
+            'total_amount' => (float) $invoice->total_amount,
+            'payment_method_label' => $invoice->payment_method?->getLabel() ?? '—',
+            'return_status' => $invoice->return_status?->value,
+            'return_status_label' => $invoice->return_status?->getLabel() ?? '',
+            'is_partially_returned' => $invoice->isPartiallyReturned(),
+            'finalized_at_formatted' => $invoice->finalized_at?->format('d-m-Y h:i A') ?? '',
+            'return_url' => SaleReturnInvoiceResource::getUrl('create', ['original_invoice_id' => $invoice->id]),
+        ];
+    }
+
+    /**
      * Dispatch a sound cue event to the browser sound engine.
      */
     private function dispatchSound(SoundType $sound): void
@@ -1510,7 +1653,8 @@ class PosTerminal extends Page
 
         $activeStore = $this->storeId ? $storesCollection->firstWhere('id', $this->storeId) : null;
         $this->storeName = $activeStore ? $activeStore['name'] : __('pos.select_store');
-        $this->requireOpenShift = (bool) ($activeStore['require_open_shift'] ?? false);
+        $this->requireOpenShift = (bool) ($activeStore['pos_require_open_shift'] ?? false);
+        $this->backOfficeRequireOpenShift = (bool) ($activeStore['back_office_require_open_shift'] ?? false);
 
         $this->heldCartsCount = $this->storeId
             ? SaleInvoice::query()->filterByStore($this->storeId)->draft()->count()
@@ -1531,15 +1675,19 @@ class PosTerminal extends Page
     {
         if (! $this->storeId || ! Auth::check()) {
             $this->requireOpenShift = false;
+            $this->backOfficeRequireOpenShift = false;
             $this->activeShift = null;
             $this->activeShiftMovements = [];
 
             return;
         }
 
-        $this->requireOpenShift = (bool) Store::query()
+        $storeSettings = Store::query()
             ->whereKey($this->storeId)
-            ->value('require_open_shift');
+            ->first(['pos_require_open_shift', 'back_office_require_open_shift']);
+
+        $this->requireOpenShift = (bool) ($storeSettings?->pos_require_open_shift ?? false);
+        $this->backOfficeRequireOpenShift = (bool) ($storeSettings?->back_office_require_open_shift ?? false);
 
         /** @var CashShift|null $shift */
         $shift = CashShiftService::make()->getActiveShift(
@@ -1630,11 +1778,12 @@ class PosTerminal extends Page
             $storesQuery->where('id', $this->user->store_id);
         }
 
-        return $storesQuery->get(['id', 'name_en', 'name_ar', 'require_open_shift'])
+        return $storesQuery->get(['id', 'name_en', 'name_ar', 'pos_require_open_shift', 'back_office_require_open_shift'])
             ->map(fn ($s) => [
                 'id' => $s->id,
                 'name' => $s->name,
-                'require_open_shift' => (bool) $s->require_open_shift,
+                'pos_require_open_shift' => (bool) $s->pos_require_open_shift,
+                'back_office_require_open_shift' => (bool) $s->back_office_require_open_shift,
             ]);
     }
 

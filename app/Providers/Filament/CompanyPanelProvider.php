@@ -23,6 +23,8 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
@@ -72,6 +74,12 @@ class CompanyPanelProvider extends PanelProvider
                 ApplyTenantScopes::class,
                 Authenticate::class,
             ])
+            ->renderHook(
+                PanelsRenderHook::TOPBAR_LOGO_AFTER,
+                fn (): string => Auth::check() && Auth::user()->can('manage_own_cash_shift')
+                    ? Blade::render('@livewire(\'header-cash-shift-switcher\')')
+                    : ''
+            )
             ->renderHook(
                 PanelsRenderHook::SCRIPTS_BEFORE,
                 fn (): string => view('components.sound-engine', [

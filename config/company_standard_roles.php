@@ -90,6 +90,14 @@ return [
                 'update_customer',
                 'delete_customer',
                 'delete_any_customer',
+                // sale returns
+                'view_any_sale_return',
+                'view_sale_return',
+                'create_sale_return',
+                'update_sale_return',
+                'delete_sale_return',
+                'delete_any_sale_return',
+                'finalize_sale_return',
                 // shipping destinations
                 'view_any_shipping_destination',
                 'view_shipping_destination',
@@ -123,6 +131,12 @@ return [
                 'create_sale_invoice',
                 'update_sale_invoice',
                 'finalize_sale_invoice',
+                // sale returns
+                'view_any_sale_return',
+                'view_sale_return',
+                'create_sale_return',
+                'update_sale_return',
+                'finalize_sale_return',
                 // POS
                 'access_pos',
                 // cash shifts
@@ -186,6 +200,9 @@ return [
                 // cash shifts (read-only)
                 'view_any_cash_shift',
                 'view_cash_shift',
+                // sale returns (read-only)
+                'view_any_sale_return',
+                'view_sale_return',
             ],
         ],
     ],

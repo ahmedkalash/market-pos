@@ -4,11 +4,14 @@ namespace App\Services;
 
 use App\Enums\CashMovementType;
 use App\Enums\CashShiftStatus;
+use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
+use App\Enums\SaleChannel;
 use App\Exceptions\CashShiftException;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\SaleInvoice;
+use App\Models\SaleReturnInvoice;
 use App\Models\Store;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -38,27 +41,45 @@ class CashShiftService
     }
 
     /**
-     * Lock and resolve the active shift for POS checkout finalization, enforcing the store's open-shift rule.
+     * Lock and resolve the active shift for sale or return finalization, enforcing the store's channel open-shift rule.
      *
      * ### Transaction Boundary: Required Outer Transaction (Boundary: `required`)
-     * - **Manages Transaction:** No. Must run inside an active checkout transaction so `lockForUpdate()` holds until finalization commits.
+     * - **Manages Transaction:** No. Must run inside an active checkout/finalization transaction so `lockForUpdate()` holds until commit.
      *
-     * @throws CashShiftException If the store requires an open shift and the cashier does not have one open.
+     * @throws CashShiftException If the store requires an open shift for the given channel and the user does not have one open.
      */
-    public function resolveActiveShiftForCheckout(int $storeId, int $userId): ?CashShift
+    public function resolveActiveShiftForCheckout(int $storeId, int $userId, SaleChannel $channel = SaleChannel::Pos): ?CashShift
+    {
+        $activeShift = $this->getActiveShift($storeId, $userId, lockForUpdate: true);
+
+        $this->assertShiftRequirementMet($storeId, $activeShift, $channel);
+
+        return $activeShift;
+    }
+
+    /**
+     * Enforce the target store's open-shift setting for the specified sale channel.
+     *
+     * @throws CashShiftException If the store requires an open shift for the given channel and no active shift is provided.
+     */
+    public function assertShiftRequirementMet(int $storeId, ?CashShift $activeShift, SaleChannel $channel): void
     {
         /** @var Store $store */
         $store = Store::query()
             ->whereKey($storeId)
             ->firstOrFail();
 
-        $activeShift = $this->getActiveShift($storeId, $userId, lockForUpdate: true);
+        if ($activeShift !== null) {
+            return;
+        }
 
-        if ($store->require_open_shift && ! $activeShift) {
+        if ($channel === SaleChannel::Pos && $store->requiresPosOpenShift()) {
             throw CashShiftException::openShiftRequired();
         }
 
-        return $activeShift;
+        if ($channel === SaleChannel::BackOffice && $store->requiresBackOfficeOpenShift()) {
+            throw CashShiftException::backOfficeOpenShiftRequired();
+        }
     }
 
     /**
@@ -138,9 +159,9 @@ class CashShiftService
             throw CashShiftException::invalidAmount();
         }
 
-        $cleanReason = trim($reason);
+        $reason = trim($reason);
 
-        return DB::transaction(function () use ($shift, $userId, $type, $roundedAmount, $cleanReason): CashMovement {
+        return DB::transaction(function () use ($shift, $userId, $type, $roundedAmount, $reason): CashMovement {
             /** @var CashShift $lockedShift */
             $lockedShift = CashShift::query()
                 ->whereKey($shift->id)
@@ -158,13 +179,13 @@ class CashShiftService
                 'user_id' => $userId,
                 'type' => $type,
                 'amount' => $roundedAmount,
-                'reason' => $cleanReason,
+                'reason' => $reason,
             ]);
         });
     }
 
     /**
-     * Compute real-time payment channel totals, movement totals, and expected drawer cash for a shift.
+     * Compute real-time payment channel totals, movement totals, return refunds, and expected drawer cash for a shift.
      *
      * @return array{
      *     opening_float: float,
@@ -181,15 +202,23 @@ class CashShiftService
      *     total_cash_out: float,
      *     net_cash_movements: float,
      *     movements_count: int,
+     *     cash_refund_drawer: float,
+     *     cash_refund_store_safe: float,
+     *     card_refunds: float,
+     *     mobile_wallet_refunds: float,
+     *     instapay_refunds: float,
+     *     total_refunds: float,
+     *     returns_count: int,
      *     expected_cash: float,
      *     actual_cash: float|null,
      *     variance: float|null
      * }
+     *  todo refactor
      */
     public function getShiftBreakdown(CashShift $shift): array
     {
         $salesRows = SaleInvoice::query()
-            ->where('cash_shift_id', $shift->id)
+            ->filterByCashShift($shift->id)
             ->finalized()
             ->selectRaw('payment_method, COUNT(*) as invoice_count, COALESCE(SUM(total_amount), 0) as total_sum')
             ->groupBy('payment_method')
@@ -267,6 +296,68 @@ class CashShiftService
             $movementsCount += (int) $row->movement_count;
         }
 
+        $returnRows = SaleReturnInvoice::query()
+            ->where('cash_shift_id', $shift->id)
+            ->finalized()
+            ->selectRaw('refund_method, refund_cash_source, COUNT(*) as return_count, COALESCE(SUM(total_refund_amount), 0) as total_sum')
+            ->groupBy('refund_method', 'refund_cash_source')
+            ->get();
+
+        $cashRefundDrawer = 0.0;
+        $cashRefundStoreSafe = 0.0;
+        $cardRefunds = 0.0;
+        $mobileWalletRefunds = 0.0;
+        $instapayRefunds = 0.0;
+        $totalRefunds = 0.0;
+        $returnsCount = 0;
+
+        foreach ($returnRows as $row) {
+            $rawMethod = $row->getRawOriginal('refund_method');
+            $rawSource = $row->getRawOriginal('refund_cash_source');
+            $method = $rawMethod instanceof PaymentMethod
+                ? $rawMethod
+                : (filled($rawMethod) ? PaymentMethod::tryFrom((string) $rawMethod) : null);
+            $source = $rawSource instanceof CashSource
+                ? $rawSource
+                : (filled($rawSource) ? CashSource::tryFrom((string) $rawSource) : null);
+            $rowTotal = round((float) $row->total_sum, 2);
+
+            if ($method === PaymentMethod::Cash) {
+                if ($source === CashSource::Drawer) {
+                    $cashRefundDrawer = round($cashRefundDrawer + $rowTotal, 2);
+                } elseif ($source === CashSource::StoreSafe) {
+                    $cashRefundStoreSafe = round($cashRefundStoreSafe + $rowTotal, 2);
+                } else {
+                    Log::warning('Unrecognized or missing refund_cash_source encountered in CashShiftService::getShiftBreakdown', [
+                        'company_id' => $shift->company_id,
+                        'store_id' => $shift->store_id,
+                        'cash_shift_id' => $shift->id,
+                        'refund_method' => (string) $rawMethod,
+                        'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
+                        'row_total' => $rowTotal,
+                    ]);
+                }
+            } elseif ($method === PaymentMethod::Card) {
+                $cardRefunds = round($cardRefunds + $rowTotal, 2);
+            } elseif ($method === PaymentMethod::MobileWallet) {
+                $mobileWalletRefunds = round($mobileWalletRefunds + $rowTotal, 2);
+            } elseif ($method === PaymentMethod::Instapay) {
+                $instapayRefunds = round($instapayRefunds + $rowTotal, 2);
+            } elseif (filled($rawMethod)) {
+                Log::warning('Unrecognized refund_method encountered in CashShiftService::getShiftBreakdown', [
+                    'company_id' => $shift->company_id,
+                    'store_id' => $shift->store_id,
+                    'cash_shift_id' => $shift->id,
+                    'refund_method' => (string) $rawMethod,
+                    'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
+                    'row_total' => $rowTotal,
+                ]);
+            }
+
+            $totalRefunds = round($totalRefunds + $rowTotal, 2);
+            $returnsCount += (int) $row->return_count;
+        }
+
         $openingFloat = round((float) $shift->opening_float, 2);
         $cashSales = $salesByMethod[PaymentMethod::Cash->value];
         $cardSales = $salesByMethod[PaymentMethod::Card->value];
@@ -279,7 +370,7 @@ class CashShiftService
         $cashRefund = $movementsByType[CashMovementType::CashRefund->value];
         $netCashMovements = round($totalCashIn - $totalCashOut, 2);
 
-        $expectedCash = round($openingFloat + $cashSales + $totalCashIn - $totalCashOut, 2);
+        $expectedCash = round($openingFloat + $cashSales + $totalCashIn - $totalCashOut - $cashRefundDrawer, 2);
 
         return [
             'opening_float' => $openingFloat,
@@ -296,6 +387,13 @@ class CashShiftService
             'total_cash_out' => $totalCashOut,
             'net_cash_movements' => $netCashMovements,
             'movements_count' => $movementsCount,
+            'cash_refund_drawer' => $cashRefundDrawer,
+            'cash_refund_store_safe' => $cashRefundStoreSafe,
+            'card_refunds' => $cardRefunds,
+            'mobile_wallet_refunds' => $mobileWalletRefunds,
+            'instapay_refunds' => $instapayRefunds,
+            'total_refunds' => $totalRefunds,
+            'returns_count' => $returnsCount,
             'expected_cash' => $expectedCash,
             'actual_cash' => $shift->actual_cash !== null ? round((float) $shift->actual_cash, 2) : null,
             'variance' => $shift->variance !== null ? round((float) $shift->variance, 2) : null,

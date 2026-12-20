@@ -2,10 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Actions\CreateDefaultCompanyRolesAction;
+use App\DTOs\Checkout\CartItemDTO;
+use App\DTOs\Checkout\CheckoutMetaDataDTO;
 use App\Enums\MovementType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
+use App\Enums\Roles;
+use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
+use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
 use App\Models\Company;
 use App\Models\InventoryMovement;
@@ -18,7 +24,10 @@ use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
+use App\Services\CashShiftService;
+use App\Services\PosCheckoutService;
 use App\Services\SaleInvoiceService;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -398,5 +407,214 @@ class SaleInvoiceServiceTest extends TestCase
 
         $this->assertEquals(12.00, (float) $item->subtotal);
         $this->assertEquals(12.00, (float) $invoice->total_amount);
+    }
+
+    private function createDraftSaleInvoice(
+        Store $store,
+        ProductVariant $variant,
+        float $qty = 2.0,
+        float $unitPrice = 15.0,
+        PaymentMethod $method = PaymentMethod::Cash,
+        ?User $creator = null,
+    ): SaleInvoice {
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $store->company_id,
+            'store_id' => $store->id,
+            'status' => SaleInvoiceStatus::Draft,
+            'payment_method' => $method,
+            'subtotal' => $qty * $unitPrice,
+            'total_before_tax' => $qty * $unitPrice,
+            'total_tax_amount' => 0,
+            'total_amount' => $qty * $unitPrice,
+            'created_by' => ($creator ?? $this->user)->id,
+        ]);
+
+        SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => $qty,
+            'unit_price' => $unitPrice,
+            'subtotal' => $qty * $unitPrice,
+            'line_total' => $qty * $unitPrice,
+        ]);
+
+        return $invoice;
+    }
+
+    public function test_back_office_finalize_attaches_open_shift_and_updates_shift_breakdown(): void
+    {
+        $cashShiftService = CashShiftService::make();
+        $shift = $cashShiftService->openShift($this->store->id, $this->user->id, 200.00);
+
+        $cashInvoice = $this->createDraftSaleInvoice($this->store, $this->variant, 4.0, 25.0, PaymentMethod::Cash);
+        $cardInvoice = $this->createDraftSaleInvoice($this->store, $this->variant, 2.0, 40.0, PaymentMethod::Card);
+
+        // Default channel is SaleChannel::BackOffice
+        $this->service->finalize($cashInvoice);
+        $this->service->finalize($cardInvoice);
+
+        $this->assertSame($shift->id, $cashInvoice->fresh()->cash_shift_id);
+        $this->assertSame($shift->id, $cardInvoice->fresh()->cash_shift_id);
+
+        $breakdown = $cashShiftService->getShiftBreakdown($shift);
+        $this->assertSame(100.00, $breakdown['cash_sales']);
+        $this->assertSame(80.00, $breakdown['card_sales']);
+        $this->assertSame(180.00, $breakdown['total_sales']);
+        $this->assertSame(2, $breakdown['invoices_count']);
+        $this->assertSame(300.00, $breakdown['expected_cash']);
+    }
+
+    public function test_back_office_finalize_blocks_without_shift_when_required_and_rolls_back_stock(): void
+    {
+        $this->store->update([
+            'pos_require_open_shift' => false,
+            'back_office_require_open_shift' => true,
+        ]);
+
+        $startingStock = (float) $this->variant->fresh()->quantity;
+        $invoice = $this->createDraftSaleInvoice($this->store, $this->variant, 3.0, 15.0, PaymentMethod::Cash);
+
+        try {
+            $this->service->finalize($invoice, SaleChannel::BackOffice, $this->user->id);
+            $this->fail('Expected CashShiftException when back_office_require_open_shift is true and no shift is open.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.back_office_open_shift_required'), $e->getMessage());
+        }
+
+        // Full rollback verification
+        $invoice->refresh();
+        $this->assertSame(SaleInvoiceStatus::Draft, $invoice->status);
+        $this->assertNull($invoice->cash_shift_id);
+        $this->assertSame($startingStock, (float) $this->variant->fresh()->quantity);
+        $this->assertSame(0, InventoryMovement::query()->where('reference_id', $invoice->id)->count());
+    }
+
+    public function test_back_office_and_pos_channels_are_strictly_isolated_for_open_shift_rules(): void
+    {
+        // Case 1: pos=true, back_office=false -> back-office finalize succeeds unlinked without shift
+        $this->store->update([
+            'pos_require_open_shift' => true,
+            'back_office_require_open_shift' => false,
+        ]);
+        $backOfficeInvoice = $this->createDraftSaleInvoice($this->store, $this->variant, 1.0, 15.0, PaymentMethod::Cash);
+        $this->service->finalize($backOfficeInvoice, SaleChannel::BackOffice, $this->user->id);
+        $this->assertSame(SaleInvoiceStatus::Finalized, $backOfficeInvoice->fresh()->status);
+        $this->assertNull($backOfficeInvoice->fresh()->cash_shift_id);
+
+        // Case 2: pos=false, back_office=true -> POS checkout succeeds (ignores back_office rule)
+        $this->store->update([
+            'pos_require_open_shift' => false,
+            'back_office_require_open_shift' => true,
+        ]);
+        $posInvoice = PosCheckoutService::make()->checkout(
+            [
+                CartItemDTO::fromArray([
+                    'variant_id' => $this->variant->id,
+                    'qty' => 1.0,
+                    'price_type' => PriceType::Retail->value,
+                ]),
+            ],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->user->company_id,
+                'store_id' => $this->store->id,
+                'payment_method' => PaymentMethod::Cash->value,
+            ]),
+            $this->user->id
+        );
+        $this->assertSame(SaleInvoiceStatus::Finalized, $posInvoice->status);
+        $this->assertNull($posInvoice->cash_shift_id);
+
+        // Case 3: SaleChannel::Pos preserves pre-assigned cash_shift_id
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->user->id, 100.00);
+        $prelinkedPosDraft = $this->createDraftSaleInvoice($this->store, $this->variant, 1.0, 15.0, PaymentMethod::Cash);
+        $prelinkedPosDraft->update(['cash_shift_id' => $shift->id]);
+        $this->service->finalize($prelinkedPosDraft, SaleChannel::Pos, $this->user->id);
+        $this->assertSame($shift->id, $prelinkedPosDraft->fresh()->cash_shift_id);
+    }
+
+    public function test_back_office_finalize_is_idempotent_after_shift_close_and_does_not_double_deduct(): void
+    {
+        $this->store->update(['back_office_require_open_shift' => true]);
+        $cashShiftService = CashShiftService::make();
+        $shift = $cashShiftService->openShift($this->store->id, $this->user->id, 100.00);
+
+        $invoice = $this->createDraftSaleInvoice($this->store, $this->variant, 2.0, 15.0, PaymentMethod::Cash);
+        $this->service->finalize($invoice, SaleChannel::BackOffice, $this->user->id);
+
+        $stockAfterFirstFinalize = (float) $this->variant->fresh()->quantity;
+        $cashShiftService->closeShift($shift, $this->user->id, 130.00);
+
+        // Re-calling finalize after shift close while back_office_require_open_shift=true must be a no-op
+        $this->service->finalize($invoice, SaleChannel::BackOffice, $this->user->id);
+
+        $invoice->refresh();
+        $this->assertSame($shift->id, $invoice->cash_shift_id);
+        $this->assertSame($stockAfterFirstFinalize, (float) $this->variant->fresh()->quantity);
+    }
+
+    public function test_company_admin_multi_store_and_cross_user_back_office_sale_finalization(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $company = Company::findOrFail($this->user->company_id);
+        app(CreateDefaultCompanyRolesAction::class)->execute($company);
+        setPermissionsTeamId($company->id);
+
+        $storeB = Store::factory()->create([
+            'company_id' => $company->id,
+            'back_office_require_open_shift' => true,
+        ]);
+        $this->store->update(['back_office_require_open_shift' => true]);
+
+        $productB = Product::factory()->create([
+            'company_id' => $company->id,
+            'store_id' => $storeB->id,
+            'category_id' => ProductCategory::factory()->create(['company_id' => $company->id, 'store_id' => $storeB->id])->id,
+            'tax_class_id' => TaxClass::where('company_id', $company->id)->value('id'),
+        ]);
+        $variantB = ProductVariant::factory()->withStock(30)->create([
+            'company_id' => $company->id,
+            'store_id' => $storeB->id,
+            'product_id' => $productB->id,
+            'uom_id' => UnitOfMeasure::factory()->create(['company_id' => $company->id, 'store_id' => $storeB->id])->id,
+            'retail_price' => 50.00,
+        ]);
+
+        auth()->forgetGuards();
+        $admin = User::factory()->create(['company_id' => $company->id, 'store_id' => null, 'is_active' => true]);
+        $admin->assignRole(Roles::COMPANY_ADMIN->value);
+
+        $cashier = User::factory()->create(['company_id' => $company->id, 'store_id' => $this->store->id, 'is_active' => true]);
+        $cashier->assignRole(Roles::CASHIER->value);
+
+        $cashShiftService = CashShiftService::make();
+
+        // Cashier opens shift and creates draft in Store A; Admin opens their own shift in Store A
+        $this->actingAs($cashier);
+        $cashierShift = $cashShiftService->openShift($this->store->id, $cashier->id, 200.00);
+        $cashierDraft = $this->createDraftSaleInvoice($this->store, $this->variant, 2.0, 25.0, PaymentMethod::Cash, $cashier);
+
+        $this->actingAs($admin);
+        $adminShiftA = $cashShiftService->openShift($this->store->id, $admin->id, 300.00);
+
+        // Admin finalizes Cashier's draft -> attaches ADMIN's shift (never Cashier's shift)
+        $this->service->finalize($cashierDraft, SaleChannel::BackOffice, $admin->id);
+        $this->assertSame($adminShiftA->id, $cashierDraft->fresh()->cash_shift_id);
+        $this->assertSame(0.0, $cashShiftService->getShiftBreakdown($cashierShift)['cash_sales']);
+        $this->assertSame(50.0, $cashShiftService->getShiftBreakdown($adminShiftA)['cash_sales']);
+
+        // Store B (back_office_require_open_shift = true) blocks Admin because Store A shift is never reused
+        $storeBDraft = $this->createDraftSaleInvoice($storeB, $variantB, 1.0, 50.0, PaymentMethod::Cash, $admin);
+        try {
+            $this->service->finalize($storeBDraft, SaleChannel::BackOffice, $admin->id);
+            $this->fail('Expected Store B back-office finalize to be blocked without Store B shift.');
+        } catch (CashShiftException $e) {
+            $this->assertSame(__('cash_shift.back_office_open_shift_required'), $e->getMessage());
+        }
+
+        // Disable Store B requirement -> succeeds unlinked
+        $storeB->update(['back_office_require_open_shift' => false]);
+        $this->service->finalize($storeBDraft, SaleChannel::BackOffice, $admin->id);
+        $this->assertSame(SaleInvoiceStatus::Finalized, $storeBDraft->fresh()->status);
+        $this->assertNull($storeBDraft->fresh()->cash_shift_id);
     }
 }

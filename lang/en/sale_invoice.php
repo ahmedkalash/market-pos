@@ -136,4 +136,6 @@ return [
     'extra_notes_tooltip' => 'Any additional details.',
     'negative_total_warning' => 'Negative Total Warning',
     'deductions_exceed_total_message' => 'Some deductions make the invoice total negative.',
+    'cash_shift' => 'Cash Shift',
+    'cash_shift_helper' => 'Automatically linked to the finalizing user\'s open shift in this store when finalized.',
 ];

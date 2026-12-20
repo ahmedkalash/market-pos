@@ -242,4 +242,5 @@ return [
     'thank_you_visit' => 'Thank you for your visit!',
     'draft_invoice_disclaimer' => 'DRAFT / NOT A FINAL RECEIPT',
     'operation_failed' => 'Operation Failed',
+    'validation_error' => 'Please fix the highlighted errors',
 ];

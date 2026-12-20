@@ -4,8 +4,12 @@ namespace App\Filament\Resources\SaleInvoices\Tables;
 
 use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
+use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
+use App\Exceptions\BusinessLogicException;
+use App\Exceptions\InsufficientStockException;
+use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Models\User;
@@ -30,6 +34,9 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
 
 class SaleInvoicesTable
 {
@@ -40,6 +47,7 @@ class SaleInvoicesTable
         $currencySymbol = $user->company->currency_symbol ?? 'ج.م';
 
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['store', 'customer', 'createdBy', 'finalizedBy', 'cashShift.user']))
             ->columns([
                 TextColumn::make('invoice_number')
                     ->label(__('sale_invoice.invoice_number'))
@@ -59,6 +67,7 @@ class SaleInvoicesTable
 
                 TextColumn::make('customer.name')
                     ->label(__('customer.model_label'))
+                    ->placeholder(__('pos.walk_in'))
                     ->copyable()
                     ->tooltip(__('app.click_to_copy_item'))
                     ->searchable()
@@ -85,6 +94,21 @@ class SaleInvoicesTable
                     ->color(fn (?PaymentMethod $state): string => $state?->getColor() ?? 'gray')
                     ->placeholder('—')
                     ->toggleable(),
+
+                TextColumn::make('cash_shift_id')
+                    ->label(__('sale_invoice.cash_shift'))
+                    ->formatStateUsing(fn (SaleInvoice $record): ?string => $record->cashShift?->displayLabel())
+                    ->badge()
+                    ->color('info')
+                    ->placeholder('—')
+                    ->url(
+                        fn (SaleInvoice $record): ?string => filled($record->cash_shift_id) && $user->can('view_cash_shift')
+                            ? CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])
+                            : null,
+                        shouldOpenInNewTab: true,
+                    )
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('grand_total_discount')
                     ->label(__('sale_invoice.grand_total_discount'))
@@ -470,13 +494,42 @@ class SaleInvoicesTable
                         ->requiresConfirmation()
                         ->authorize('finalize_sale_invoice')
                         ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized())
-                        ->action(function (SaleInvoice $record) {
+                        ->action(function (SaleInvoice $record): void {
                             try {
-                                SaleInvoiceService::make()->finalize($record);
-                            } catch (\Throwable $e) {
+                                SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id());
+                            } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
+                                Log::warning('Sale Invoice Table Finalize Rejected', [
+                                    'company_id' => $record->company_id,
+                                    'store_id' => $record->store_id,
+                                    'invoice_id' => $record->id,
+                                    'user_id' => Auth::id(),
+                                    'exception' => $e::class,
+                                    'message' => $e->getMessage(),
+                                ]);
+
                                 Notification::make()
                                     ->title(__('sale_invoice.finalize_failed'))
                                     ->body($e->getMessage())
+                                    ->danger()
+                                    ->send();
+
+                                throw (new Halt)->rollBackDatabaseTransaction(true);
+                            } catch (Throwable $e) {
+                                Log::error('Sale Invoice Table Finalize Failed', [
+                                    'company_id' => $record->company_id,
+                                    'store_id' => $record->store_id,
+                                    'invoice_id' => $record->id,
+                                    'user_id' => Auth::id(),
+                                    'exception' => $e::class,
+                                    'error' => $e->getMessage(),
+                                    'trace' => $e->getTraceAsString(),
+                                ]);
+
+                                report($e);
+
+                                Notification::make()
+                                    ->title(__('sale_invoice.finalize_failed'))
+                                    ->body(__('pos.unexpected_error'))
                                     ->danger()
                                     ->send();
 

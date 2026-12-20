@@ -7,10 +7,12 @@ use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
 use App\Enums\CashMovementType;
 use App\Enums\CashShiftStatus;
+use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\Roles;
 use App\Enums\SaleInvoiceStatus;
+use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
 use App\Models\CashShift;
 use App\Models\Company;
@@ -18,6 +20,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
+use App\Models\SaleReturnInvoice;
 use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
@@ -59,7 +62,7 @@ class CashShiftServiceTest extends TestCase
 
         $this->store = Store::factory()->create([
             'company_id' => $this->company->id,
-            'require_open_shift' => false,
+            'pos_require_open_shift' => false,
         ]);
 
         $this->cashierA = User::factory()->create([
@@ -229,6 +232,15 @@ class CashShiftServiceTest extends TestCase
         $this->assertSame(-144.90, $breakdown['net_cash_movements']);
         $this->assertSame(4, $breakdown['movements_count']);
 
+        // N8 regression guard: zero returns leave expected_cash unchanged and all return keys at zero
+        $this->assertSame(0.0, $breakdown['cash_refund_drawer']);
+        $this->assertSame(0.0, $breakdown['cash_refund_store_safe']);
+        $this->assertSame(0.0, $breakdown['card_refunds']);
+        $this->assertSame(0.0, $breakdown['mobile_wallet_refunds']);
+        $this->assertSame(0.0, $breakdown['instapay_refunds']);
+        $this->assertSame(0.0, $breakdown['total_refunds']);
+        $this->assertSame(0, $breakdown['returns_count']);
+
         // 1000.15 + 300.00 + 150.25 - (200.00 + 45.10 + 50.05) = 1155.25
         $this->assertSame(1155.25, $breakdown['expected_cash']);
 
@@ -318,8 +330,8 @@ class CashShiftServiceTest extends TestCase
         $invoiceWithoutShift = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
         $this->assertNull($invoiceWithoutShift->cash_shift_id);
 
-        // Enable require_open_shift on store
-        $this->store->update(['require_open_shift' => true]);
+        // Enable pos_require_open_shift on store
+        $this->store->update(['pos_require_open_shift' => true]);
 
         try {
             $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
@@ -347,7 +359,7 @@ class CashShiftServiceTest extends TestCase
 
         $storeB = Store::factory()->create([
             'company_id' => $this->company->id,
-            'require_open_shift' => true,
+            'pos_require_open_shift' => true,
         ]);
 
         $categoryB = ProductCategory::factory()->create([
@@ -598,6 +610,134 @@ class CashShiftServiceTest extends TestCase
         $this->assertSame(350.00, $breakdown['total_sales']);
         $this->assertSame(2, $breakdown['invoices_count']);
         $this->assertSame(1, $breakdown['movements_count']);
+
+        Log::shouldHaveReceived('warning')->twice();
+    }
+
+    public function test_get_shift_breakdown_reconciles_all_sales_movements_and_return_refund_channels_and_ignores_noise(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 1000.00, 'Full reconciliation');
+
+        $otherShift = $service->openShift($this->store->id, $this->cashierB->id, 500.00);
+
+        // Sales across all 4 channels
+        $cashInvoice = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 3.0);           // 300.00
+        $this->checkoutCart($this->cashierA, PaymentMethod::Card, 2.0);                           // 200.00
+        $this->checkoutCart($this->cashierA, PaymentMethod::MobileWallet, 1.0);                   // 100.00
+        $this->checkoutCart($this->cashierA, PaymentMethod::Instapay, 1.0);                       // 100.00
+
+        // Movements across all 4 types
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashIn, 120.00, 'Coins');
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashDrop, 200.00, 'Drop');
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::PettyCashOut, 30.25, 'Tea');
+        $service->recordMovement($shift, $this->cashierA->id, CashMovementType::CashRefund, 20.00, 'Manual refund');
+
+        // Finalized returns across every refund method & cash source
+        $createReturn = function (CashShift $targetShift, SaleReturnStatus $status, ?PaymentMethod $method, ?CashSource $source, float $amount) use ($cashInvoice): void {
+            SaleReturnInvoice::factory()->create([
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'cash_shift_id' => $targetShift->id,
+                'original_invoice_id' => $cashInvoice->id,
+                'status' => $status,
+                'refund_method' => $method,
+                'refund_cash_source' => $source,
+                'total_refund_amount' => $amount,
+                'finalized_at' => $status === SaleReturnStatus::Finalized ? now() : null,
+                'finalized_by' => $status === SaleReturnStatus::Finalized ? $this->cashierA->id : null,
+                'created_by' => $this->cashierA->id,
+            ]);
+        };
+
+        $createReturn($shift, SaleReturnStatus::Finalized, PaymentMethod::Cash, CashSource::Drawer, 80.50);
+        $createReturn($shift, SaleReturnStatus::Finalized, PaymentMethod::Cash, CashSource::StoreSafe, 150.00);
+        $createReturn($shift, SaleReturnStatus::Finalized, PaymentMethod::Card, null, 60.00);
+        $createReturn($shift, SaleReturnStatus::Finalized, PaymentMethod::MobileWallet, null, 40.00);
+        $createReturn($shift, SaleReturnStatus::Finalized, PaymentMethod::Instapay, null, 25.00);
+
+        // Noise rows: draft return on same shift + finalized return on another shift
+        $createReturn($shift, SaleReturnStatus::Draft, PaymentMethod::Cash, CashSource::Drawer, 999.00);
+        $createReturn($otherShift, SaleReturnStatus::Finalized, PaymentMethod::Cash, CashSource::Drawer, 888.00);
+
+        $breakdown = $service->getShiftBreakdown($shift);
+
+        $this->assertSame(80.50, $breakdown['cash_refund_drawer']);
+        $this->assertSame(150.00, $breakdown['cash_refund_store_safe']);
+        $this->assertSame(60.00, $breakdown['card_refunds']);
+        $this->assertSame(40.00, $breakdown['mobile_wallet_refunds']);
+        $this->assertSame(25.00, $breakdown['instapay_refunds']);
+        $this->assertSame(355.50, $breakdown['total_refunds']);
+        $this->assertSame(5, $breakdown['returns_count']);
+
+        // Expected: 1000.00 + 300.00 + 120.00 - (200.00 + 30.25 + 20.00) - 80.50 = 1089.25
+        $this->assertSame(1089.25, $breakdown['expected_cash']);
+
+        $closed = $service->closeShift($shift, $this->manager->id, 1080.00);
+        $this->assertSame('1089.25', $closed->expected_cash);
+        $this->assertSame('-9.25', $closed->variance);
+    }
+
+    public function test_get_shift_breakdown_logs_warning_for_unrecognized_return_enum_values_without_throwing(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 200.00);
+        $invoice = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0); // 100.00 Cash
+
+        DB::table('sale_return_invoices')->insert([
+            [
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'cash_shift_id' => $shift->id,
+                'original_invoice_id' => $invoice->id,
+                'return_number' => 'SR-UNKNOWN-METHOD',
+                'status' => SaleReturnStatus::Finalized->value,
+                'refund_method' => 'crypto_future',
+                'refund_cash_source' => null,
+                'return_reason' => 'Test',
+                'items_refund_total' => 50.00,
+                'extra_items_total' => 0.00,
+                'total_refund_amount' => 50.00,
+                'returned_at' => now()->toDateString(),
+                'finalized_at' => now(),
+                'finalized_by' => $this->cashierA->id,
+                'created_by' => $this->cashierA->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'cash_shift_id' => $shift->id,
+                'original_invoice_id' => $invoice->id,
+                'return_number' => 'SR-UNKNOWN-SOURCE',
+                'status' => SaleReturnStatus::Finalized->value,
+                'refund_method' => PaymentMethod::Cash->value,
+                'refund_cash_source' => 'future_vault',
+                'return_reason' => 'Test',
+                'items_refund_total' => 25.00,
+                'extra_items_total' => 0.00,
+                'total_refund_amount' => 25.00,
+                'returned_at' => now()->toDateString(),
+                'finalized_at' => now(),
+                'finalized_by' => $this->cashierA->id,
+                'created_by' => $this->cashierA->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        Log::spy();
+
+        $breakdown = $service->getShiftBreakdown($shift);
+
+        $this->assertSame(75.00, $breakdown['total_refunds']);
+        $this->assertSame(2, $breakdown['returns_count']);
+        $this->assertSame(0.0, $breakdown['cash_refund_drawer']);
+        $this->assertSame(0.0, $breakdown['cash_refund_store_safe']);
+        $this->assertSame(300.00, $breakdown['expected_cash']);
 
         Log::shouldHaveReceived('warning')->twice();
     }

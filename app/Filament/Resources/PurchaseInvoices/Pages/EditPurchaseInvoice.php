@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
+use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
@@ -12,6 +13,8 @@ use Filament\Support\Exceptions\Halt;
 
 class EditPurchaseInvoice extends EditRecord
 {
+    use ValidatesBeforeFinalizeConfirmation;
+
     protected static string $resource = PurchaseInvoiceResource::class;
 
     public bool $shouldFinalize = false;
@@ -27,10 +30,11 @@ class EditPurchaseInvoice extends EditRecord
                 ->color('success')
                 ->requiresConfirmation()
                 ->authorize('finalize_purchase_invoice')
-                ->successNotificationTitle(__('purchase_invoice.finalized_success'))
-                ->action(function () {
-                    $this->shouldFinalize = true;
-                    $this->save();
+                ->mountUsing(function (): void {
+                    $this->validateFormBeforeFinalizeConfirmation();
+                })
+                ->action(function (): void {
+                    $this->runWithFinalize(fn () => $this->save());
                 }),
             $this->getSaveFormAction()
                 ->label(__('purchase_invoice.save_as_draft'))
@@ -112,6 +116,11 @@ class EditPurchaseInvoice extends EditRecord
             $this->authorize('finalize_purchase_invoice');
             try {
                 PurchaseInvoiceService::make()->finalize($invoice);
+
+                Notification::make()
+                    ->success()
+                    ->title(__('purchase_invoice.finalized_success'))
+                    ->send();
             } catch (\Throwable $e) {
                 Notification::make()
                     ->title(__('purchase_invoice.finalize_failed'))

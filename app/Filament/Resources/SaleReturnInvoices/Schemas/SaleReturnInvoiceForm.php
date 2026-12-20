@@ -2,13 +2,18 @@
 
 namespace App\Filament\Resources\SaleReturnInvoices\Schemas;
 
+use App\Enums\CashSource;
 use App\Enums\ExtraItemActionType;
+use App\Enums\PaymentMethod;
 use App\Enums\SoundType;
+use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceItem;
+use App\Models\SaleReturnInvoice;
 use App\Models\User;
+use App\Services\CashShiftService;
 use App\Services\SaleInvoiceService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -121,13 +126,13 @@ class SaleReturnInvoiceForm
                                     ->native(false)
                                     ->columnSpan(1)
                                     ->label(__('app.customer'))
+                                    ->placeholder(__('pos.walk_in'))
                                     ->relationship('customer', 'name', fn (Builder $query, ?Model $record) => $query->active($record?->customer_id))
                                     ->default(function () {
                                         $invoiceId = self::getOriginalInvoiceIdFromRequest();
 
                                         return self::getCachedOriginalInvoice($invoiceId)?->customer_id;
                                     })
-                                    ->required()
                                     ->disabled()
                                     ->dehydrated(true)
                                     ->helperText(__('sale_return.customer_helper')),
@@ -166,15 +171,98 @@ class SaleReturnInvoiceForm
                                     ->maxDate(now())
                                     ->native(false),
 
+                                Select::make('refund_method')
+                                    ->label(__('sale_return.refund_method'))
+                                    ->helperText(__('sale_return.refund_method_helper'))
+                                    ->options(PaymentMethod::class)
+                                    ->native(false)
+                                    ->required()
+                                    ->live()
+                                    ->default(function (): string {
+                                        $invoiceId = self::getOriginalInvoiceIdFromRequest();
+
+                                        return self::getCachedOriginalInvoice($invoiceId)?->payment_method?->value
+                                            ?? PaymentMethod::Cash->value;
+                                    })
+                                    ->afterStateUpdated(function ($state, Get $get, Set $set): void {
+                                        $methodValue = self::normalizePaymentMethodValue($state);
+
+                                        if ($methodValue === PaymentMethod::Cash->value && self::hasActiveShiftForStore($get('store_id'))) {
+                                            if (blank($get('refund_cash_source'))) {
+                                                $set('refund_cash_source', CashSource::Drawer->value);
+                                            }
+                                        } else {
+                                            $set('refund_cash_source', null);
+                                        }
+                                    })
+                                    ->columnSpan(1),
+
+                                Select::make('refund_cash_source')
+                                    ->label(__('sale_return.refund_cash_source'))
+                                    ->helperText(__('sale_return.refund_cash_source_helper'))
+                                    ->options(CashSource::class)
+                                    ->native(false)
+                                    ->dehydrated(true)
+                                    ->default(function () use ($user): ?string {
+                                        $invoiceId = self::getOriginalInvoiceIdFromRequest();
+                                        $originalInvoice = self::getCachedOriginalInvoice($invoiceId);
+                                        $methodValue = $originalInvoice?->payment_method?->value ?? PaymentMethod::Cash->value;
+                                        $storeId = $originalInvoice?->store_id ?? ($user->isStoreLevel() ? $user->store_id : null);
+
+                                        if ($methodValue === PaymentMethod::Cash->value && self::hasActiveShiftForStore($storeId)) {
+                                            return CashSource::Drawer->value;
+                                        }
+
+                                        return null;
+                                    })
+                                    ->visible(function (Get $get, ?SaleReturnInvoice $record, $livewire): bool {
+                                        if (self::normalizePaymentMethodValue($get('refund_method')) !== PaymentMethod::Cash->value) {
+                                            return false;
+                                        }
+
+                                        if ($livewire instanceof ViewRecord) {
+                                            return filled($record?->refund_cash_source);
+                                        }
+
+                                        return self::hasActiveShiftForStore($get('store_id'));
+                                    })
+                                    ->required(fn (Get $get, $livewire): bool => ! ($livewire instanceof ViewRecord)
+                                        && self::normalizePaymentMethodValue($get('refund_method')) === PaymentMethod::Cash->value
+                                        && self::hasActiveShiftForStore($get('store_id')))
+                                    ->columnSpan(1),
+
+                                TextInput::make('cash_shift_id')
+                                    ->label(__('sale_return.cash_shift'))
+                                    ->helperText(__('sale_return.cash_shift_helper'))
+                                    ->placeholder(__('cash_shift.no_linked_shift'))
+                                    ->formatStateUsing(fn (?SaleReturnInvoice $record): ?string => $record?->cashShift?->displayLabel())
+                                    ->disabled()
+                                    ->dehydrated(false)
+                                    ->suffixAction(
+                                        Action::make('view_cash_shift')
+                                            ->label(__('cash_shift.view_shift_summary'))
+                                            ->tooltip(__('cash_shift.view_shift_summary'))
+                                            ->icon('heroicon-o-arrow-top-right-on-square')
+                                            ->color('primary')
+                                            ->disabled(false)
+                                            ->visible(fn (?SaleReturnInvoice $record): bool => filled($record?->cash_shift_id) && (Auth::user()?->can('view_cash_shift') ?? false))
+                                            ->url(fn (?SaleReturnInvoice $record): ?string => filled($record?->cash_shift_id)
+                                                ? CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])
+                                                : null)
+                                            ->openUrlInNewTab()
+                                    )
+                                    ->visible(fn (?SaleReturnInvoice $record, $livewire): bool => $livewire instanceof ViewRecord && ($record?->isFinalized() ?? false))
+                                    ->columnSpan(1),
+
                                 Textarea::make('return_reason')
                                     ->label(__('app.return_reason'))
                                     ->helperText(__('sale_return.return_reason_helper'))
                                     ->required()
                                     ->rows(1)
-                                    ->columnSpan(2),
+                                    ->columnSpan(1),
 
                                 Textarea::make('notes')
-                                    ->columnSpan(2)
+                                    ->columnSpan(1)
                                     ->label(__('app.notes'))
                                     ->rows(1)
                                     ->helperText(__('sale_return.notes_helper')),
@@ -556,8 +644,8 @@ class SaleReturnInvoiceForm
     /**
      * Hydrate the form state with metadata from the selected original sale invoice.
      *
-     * Extracts relevant fields (e.g., invoice ID, customer ID, store ID) from the original
-     * SaleInvoice model and populates the corresponding form fields.
+     * Extracts relevant fields (e.g., invoice ID, customer ID, store ID, default refund method/source)
+     * from the original SaleInvoice model and populates the corresponding form fields.
      *
      * @param  Set  $set  The Filament form state setter.
      * @param  SaleInvoice|null  $invoice  The original sale invoice model, or null to clear metadata.
@@ -567,6 +655,50 @@ class SaleReturnInvoiceForm
         $set('original_invoice_id', $invoice?->id);
         $set('customer_id', $invoice?->customer_id);
         $set('store_id', $invoice?->store_id);
+
+        if (! $invoice) {
+            $set('refund_cash_source', null);
+
+            return;
+        }
+
+        $refundMethod = $invoice->payment_method?->value ?? PaymentMethod::Cash->value;
+        $set('refund_method', $refundMethod);
+
+        if ($refundMethod === PaymentMethod::Cash->value && self::hasActiveShiftForStore($invoice->store_id)) {
+            $set('refund_cash_source', CashSource::Drawer->value);
+        } else {
+            $set('refund_cash_source', null);
+        }
+    }
+
+    /**
+     * Check whether the currently authenticated user has an open cash shift in the given store.
+     */
+    public static function hasActiveShiftForStore(mixed $storeId): bool
+    {
+        $userId = Auth::id();
+
+        if (! $userId || ! filled($storeId)) {
+            return false;
+        }
+
+        return CashShiftService::make()->getActiveShift(
+            storeId: (int) $storeId,
+            userId: (int) $userId,
+        ) !== null;
+    }
+
+    /**
+     * Normalize a form state value (enum instance or string) into its PaymentMethod string value.
+     */
+    public static function normalizePaymentMethodValue(mixed $value): ?string
+    {
+        if ($value instanceof PaymentMethod) {
+            return $value->value;
+        }
+
+        return filled($value) ? (string) $value : null;
     }
 
     /**

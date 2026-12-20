@@ -17,6 +17,10 @@
             <div><span class="font-bold">{{ __('vendor.vendor') }}:</span> {{ $invoice->vendor->name }}</div>
         @endif
 
+        @if($type === InvoiceType::SaleReturn->value && $invoice->refund_method)
+            <div><span class="font-bold">{{ __('sale_return.refund_method') }}:</span> {{ $invoice->refund_method->getLabel() }}</div>
+        @endif
+
         @if($invoice->return_reason)
             <div class="mt-1">
                 <span class="font-bold">{{ __('app.return_reason') }}:</span>

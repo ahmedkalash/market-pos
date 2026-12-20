@@ -5,14 +5,25 @@ namespace Tests\Feature\Filament;
 use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\CashMovementType;
 use App\Enums\CashShiftStatus;
+use App\Enums\CashSource;
+use App\Enums\PaymentMethod;
 use App\Enums\Roles;
+use App\Enums\SaleInvoiceReturnStatus;
+use App\Enums\SaleInvoiceStatus;
+use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
 use App\Filament\Pages\StoreSettingsPage;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\CashShifts\Pages\ListCashShifts;
 use App\Filament\Resources\CashShifts\Pages\ViewCashShift;
+use App\Filament\Resources\CashShifts\RelationManagers\CashMovementsRelationManager;
+use App\Filament\Resources\CashShifts\RelationManagers\SaleInvoicesRelationManager;
+use App\Filament\Resources\CashShifts\RelationManagers\SaleReturnInvoicesRelationManager;
 use App\Models\CashShift;
 use App\Models\Company;
+use App\Models\Customer;
+use App\Models\SaleInvoice;
+use App\Models\SaleReturnInvoice;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\CashShiftService;
@@ -24,6 +35,7 @@ use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 use Mockery;
 use RuntimeException;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class CashShiftResourceTest extends TestCase
@@ -56,8 +68,8 @@ class CashShiftResourceTest extends TestCase
         app(CreateDefaultCompanyRolesAction::class)->execute($this->company);
         setPermissionsTeamId($this->company->id);
 
-        $this->storeA = Store::factory()->create(['company_id' => $this->company->id, 'phone' => '+201000000001', 'require_open_shift' => false]);
-        $this->storeB = Store::factory()->create(['company_id' => $this->company->id, 'phone' => '+201000000002', 'require_open_shift' => false]);
+        $this->storeA = Store::factory()->create(['company_id' => $this->company->id, 'phone' => '+201000000001', 'pos_require_open_shift' => false, 'back_office_require_open_shift' => false]);
+        $this->storeB = Store::factory()->create(['company_id' => $this->company->id, 'phone' => '+201000000002', 'pos_require_open_shift' => false, 'back_office_require_open_shift' => false]);
 
         $this->admin = User::factory()->create([
             'company_id' => $this->company->id,
@@ -174,13 +186,16 @@ class CashShiftResourceTest extends TestCase
         $this->actingAs($this->managerA);
 
         Livewire::test(ViewCashShift::class, ['record' => $shift->getKey()])
-            ->assertSee('Cleaning supplies')
             ->assertSee(__('cash_shift.reconciliation_description'))
             ->assertSee(__('cash_shift.payment_breakdown_description'))
             ->assertSee(__('cash_shift.helpers.expected_cash'))
             ->assertSee(__('cash_shift.helpers.invoices_count'))
             ->assertSee(__('cash_shift.variance_verdict_pending'))
             ->assertSee('- EGP 40.00')
+            ->assertSeeLivewire(CashMovementsRelationManager::class)
+            ->assertSee(__('cash_shift.linked_sale_invoices'))
+            ->assertSee(__('cash_shift.linked_sale_returns'))
+            ->assertSee(__('cash_shift.movements'))
             ->assertActionVisible('force_close')
             ->callAction('force_close', [
                 'actual_cash' => '260.00',
@@ -190,6 +205,17 @@ class CashShiftResourceTest extends TestCase
             ->assertNotified()
             ->assertSee(__('cash_shift.variance_verdict_balanced'))
             ->assertActionHidden('force_close');
+
+        $this->assertSame([
+            CashMovementsRelationManager::class,
+            SaleInvoicesRelationManager::class,
+            SaleReturnInvoicesRelationManager::class,
+        ], CashShiftResource::getRelations());
+
+        Livewire::test(CashMovementsRelationManager::class, [
+            'ownerRecord' => $shift,
+            'pageClass' => ViewCashShift::class,
+        ])->assertSee('Cleaning supplies');
 
         $shift->refresh();
         $this->assertSame(CashShiftStatus::Closed, $shift->status);
@@ -223,27 +249,39 @@ class CashShiftResourceTest extends TestCase
             ->assertSee(__('cash_shift.variance_verdict_over', ['amount' => 'EGP 25.00']));
     }
 
-    public function test_store_settings_page_saves_require_open_shift_toggle(): void
+    public function test_store_settings_page_saves_pos_and_back_office_open_shift_toggles_independently(): void
     {
         $this->actingAs($this->managerA);
 
-        $this->assertFalse($this->storeA->fresh()->requiresOpenShift());
+        $this->assertFalse($this->storeA->fresh()->requiresPosOpenShift());
+        $this->assertFalse($this->storeA->fresh()->requiresBackOfficeOpenShift());
 
         Livewire::test(StoreSettingsPage::class)
-            ->assertFormSet(['require_open_shift' => false])
-            ->fillForm(['require_open_shift' => true])
+            ->assertFormSet([
+                'pos_require_open_shift' => false,
+                'back_office_require_open_shift' => false,
+            ])
+            ->fillForm([
+                'pos_require_open_shift' => true,
+                'back_office_require_open_shift' => false,
+            ])
             ->call('save')
             ->assertHasNoFormErrors()
             ->assertNotified();
 
-        $this->assertTrue($this->storeA->fresh()->requiresOpenShift());
+        $this->assertTrue($this->storeA->fresh()->requiresPosOpenShift());
+        $this->assertFalse($this->storeA->fresh()->requiresBackOfficeOpenShift());
 
         Livewire::test(StoreSettingsPage::class)
-            ->fillForm(['require_open_shift' => false])
+            ->fillForm([
+                'pos_require_open_shift' => false,
+                'back_office_require_open_shift' => true,
+            ])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertFalse($this->storeA->fresh()->requiresOpenShift());
+        $this->assertFalse($this->storeA->fresh()->requiresPosOpenShift());
+        $this->assertTrue($this->storeA->fresh()->requiresBackOfficeOpenShift());
     }
 
     public function test_cross_company_isolation_read_only_guards_stock_clerk_forbidden_and_navigation_badge(): void
@@ -471,5 +509,363 @@ class CashShiftResourceTest extends TestCase
                     && ($context['shift_id'] ?? null) === $shift->id;
             })
             ->once();
+    }
+
+    public function test_view_cash_shift_displays_return_refund_breakdown_in_english_and_arabic(): void
+    {
+        $this->actingAs($this->admin);
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->admin->id, 500.00);
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+        ]);
+
+        // Empty shift shows KPI totals and displays the Sale Return Invoices tab for users with view_sale_return
+        app()->setLocale('en');
+        Livewire::test(ViewCashShift::class, ['record' => $shift->getKey()])
+            ->assertSee(__('cash_shift.linked_sale_returns', [], 'en'));
+
+        $drawerReturn = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Finalized,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::Drawer,
+            'total_refund_amount' => 75.00,
+        ]);
+        $safeReturn = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Finalized,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::StoreSafe,
+            'total_refund_amount' => 120.00,
+        ]);
+        $cardReturn = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Finalized,
+            'refund_method' => PaymentMethod::Card,
+            'refund_cash_source' => null,
+            'total_refund_amount' => 45.00,
+        ]);
+        $draftReturn = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::Drawer,
+            'total_refund_amount' => 999.00,
+        ]);
+
+        app()->setLocale('en');
+        Livewire::test(ViewCashShift::class, ['record' => $shift->getKey()])
+            ->assertSee(__('cash_shift.returns_breakdown', [], 'en'))
+            ->assertSee(__('cash_shift.type_cash_refund', [], 'en'))
+            ->assertSee('- EGP 75.00')
+            ->assertSee('EGP 120.00')
+            ->assertSee('EGP 45.00')
+            ->assertSee('- EGP 240.00')
+            ->assertSee(__('cash_shift.linked_sale_returns', [], 'en'));
+
+        app()->setLocale('ar');
+        Livewire::test(ViewCashShift::class, ['record' => $shift->getKey()])
+            ->assertSee(__('cash_shift.returns_breakdown', [], 'ar'))
+            ->assertSee(__('cash_shift.type_cash_refund', [], 'ar'))
+            ->assertSee(__('cash_shift.cash_refund_drawer', [], 'ar'))
+            ->assertSee(__('cash_shift.cash_refund_store_safe', [], 'ar'));
+
+        app()->setLocale('en');
+        $this->assertSame('3', SaleReturnInvoicesRelationManager::getBadge($shift, ViewCashShift::class));
+        $this->assertTrue(SaleReturnInvoicesRelationManager::canViewForRecord($shift, ViewCashShift::class));
+
+        // Store Manager and Accountant both have view_sale_return in company_standard_roles
+        $this->actingAs($this->managerA);
+        $this->assertTrue(SaleReturnInvoicesRelationManager::canViewForRecord($shift, ViewCashShift::class));
+        $this->actingAs($this->accountant);
+        $this->assertTrue(SaleReturnInvoicesRelationManager::canViewForRecord($shift, ViewCashShift::class));
+
+        $this->actingAs($this->admin);
+        Livewire::test(SaleReturnInvoicesRelationManager::class, [
+            'ownerRecord' => $shift,
+            'pageClass' => ViewCashShift::class,
+        ])
+            ->assertCanSeeTableRecords([$drawerReturn, $safeReturn, $cardReturn])
+            ->assertCanNotSeeTableRecords([$draftReturn])
+            ->searchTable($drawerReturn->return_number)
+            ->assertCanSeeTableRecords([$drawerReturn])
+            ->assertCanNotSeeTableRecords([$safeReturn, $cardReturn])
+            ->searchTable('')
+            ->filterTable('refund_method', [PaymentMethod::Card->value])
+            ->assertCanSeeTableRecords([$cardReturn])
+            ->assertCanNotSeeTableRecords([$drawerReturn, $safeReturn])
+            ->resetTableFilters()
+            ->filterTable('refund_cash_source', [CashSource::StoreSafe->value])
+            ->assertCanSeeTableRecords([$safeReturn])
+            ->assertCanNotSeeTableRecords([$drawerReturn, $cardReturn]);
+    }
+
+    public function test_sale_invoices_relation_manager_displays_paginated_finalized_invoices_filters_and_enforces_permission(): void
+    {
+        $this->actingAs($this->managerA);
+
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 500.00);
+        $otherShift = CashShiftService::make()->openShift($this->storeA->id, $this->cashierA->id, 200.00);
+        $customer = Customer::factory()->create(['company_id' => $this->company->id, 'name' => 'Audit Customer']);
+
+        $cashInvoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'customer_id' => $customer->id,
+            'payment_method' => PaymentMethod::Cash,
+            'return_status' => SaleInvoiceReturnStatus::None,
+            'total_amount' => 150.00,
+            'finalized_by' => $this->managerA->id,
+        ]);
+
+        $cardReturnedInvoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'payment_method' => PaymentMethod::Card,
+            'return_status' => SaleInvoiceReturnStatus::PartiallyReturned,
+            'total_amount' => 275.50,
+            'finalized_by' => $this->managerA->id,
+        ]);
+
+        // Noise: draft on same shift + finalized on another shift
+        $draftInvoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $shift->id,
+            'status' => SaleInvoiceStatus::Draft,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        $otherShiftInvoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'cash_shift_id' => $otherShift->id,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        $this->assertTrue(SaleInvoicesRelationManager::canViewForRecord($shift, ViewCashShift::class));
+        $this->assertSame('2', SaleInvoicesRelationManager::getBadge($shift, ViewCashShift::class));
+
+        Livewire::test(SaleInvoicesRelationManager::class, [
+            'ownerRecord' => $shift,
+            'pageClass' => ViewCashShift::class,
+        ])
+            ->assertCanSeeTableRecords([$cashInvoice, $cardReturnedInvoice])
+            ->assertCanNotSeeTableRecords([$draftInvoice, $otherShiftInvoice])
+            ->searchTable($cashInvoice->invoice_number)
+            ->assertCanSeeTableRecords([$cashInvoice])
+            ->assertCanNotSeeTableRecords([$cardReturnedInvoice])
+            ->searchTable('')
+            ->filterTable('payment_method', [PaymentMethod::Card->value])
+            ->assertCanSeeTableRecords([$cardReturnedInvoice])
+            ->assertCanNotSeeTableRecords([$cashInvoice])
+            ->resetTableFilters()
+            ->filterTable('return_status', [SaleInvoiceReturnStatus::PartiallyReturned->value])
+            ->assertCanSeeTableRecords([$cardReturnedInvoice])
+            ->assertCanNotSeeTableRecords([$cashInvoice]);
+
+        // ViewCashShift displays the Sale Invoices tab and mounts SaleInvoicesRelationManager when selected (lazy-loaded in Filament v4)
+        app()->setLocale('en');
+        Livewire::test(ViewCashShift::class, ['record' => $shift->getKey()])
+            ->assertSee(__('cash_shift.linked_sale_invoices', [], 'en'))
+            ->set('activeRelationManager', '1')
+            ->assertSeeLivewire(SaleInvoicesRelationManager::class);
+        $this->assertSame(
+            __('cash_shift.linked_sale_invoices', [], 'en'),
+            SaleInvoicesRelationManager::getTitle($shift, ViewCashShift::class),
+        );
+
+        app()->setLocale('ar');
+        $this->assertSame(
+            __('cash_shift.linked_sale_invoices', [], 'ar'),
+            SaleInvoicesRelationManager::getTitle($shift, ViewCashShift::class),
+        );
+
+        // User without view_sale_invoice permission cannot view RelationManager
+        $restrictedRole = Role::create([
+            'name' => 'no_sale_invoice_view',
+            'company_id' => $this->company->id,
+            'guard_name' => 'web',
+        ]);
+        $restrictedRole->syncPermissions(['view_cash_shift']);
+
+        $restrictedUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'is_active' => true,
+        ]);
+        $restrictedUser->assignRole($restrictedRole);
+        $this->actingAs($restrictedUser);
+
+        $this->assertFalse(SaleInvoicesRelationManager::canViewForRecord($shift, ViewCashShift::class));
+    }
+
+    public function test_cash_movements_and_return_relation_managers_filter_search_badges_and_permissions(): void
+    {
+        $this->actingAs($this->managerA);
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 500.00);
+
+        $cashIn = CashShiftService::make()->recordMovement($shift, $this->managerA->id, CashMovementType::CashIn, 100.00, 'Morning coins top-up');
+        $pettyOut = CashShiftService::make()->recordMovement($shift, $this->managerA->id, CashMovementType::PettyCashOut, 35.00, 'Courier delivery');
+
+        $this->assertSame('2', CashMovementsRelationManager::getBadge($shift, ViewCashShift::class));
+        $this->assertTrue(CashMovementsRelationManager::canViewForRecord($shift, ViewCashShift::class));
+
+        Livewire::test(CashMovementsRelationManager::class, [
+            'ownerRecord' => $shift,
+            'pageClass' => ViewCashShift::class,
+        ])
+            ->assertCanSeeTableRecords([$cashIn, $pettyOut])
+            ->searchTable('Courier')
+            ->assertCanSeeTableRecords([$pettyOut])
+            ->assertCanNotSeeTableRecords([$cashIn])
+            ->searchTable('')
+            ->filterTable('type', [CashMovementType::CashIn->value])
+            ->assertCanSeeTableRecords([$cashIn])
+            ->assertCanNotSeeTableRecords([$pettyOut]);
+
+        // Restricted user without view_sale_return or view_cash_shift cannot view either tab
+        $restrictedRole = Role::create([
+            'name' => 'no_shift_audit',
+            'company_id' => $this->company->id,
+            'guard_name' => 'web',
+        ]);
+        $restrictedRole->syncPermissions([]);
+
+        $restrictedUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'is_active' => true,
+        ]);
+        $restrictedUser->assignRole($restrictedRole);
+        $this->actingAs($restrictedUser);
+
+        $this->assertFalse(CashMovementsRelationManager::canViewForRecord($shift, ViewCashShift::class));
+        $this->assertFalse(SaleReturnInvoicesRelationManager::canViewForRecord($shift, ViewCashShift::class));
+    }
+
+    public function test_list_cash_shifts_audit_tabs_and_variance_summarizer_and_force_close_validation(): void
+    {
+        $openShift = CashShift::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'user_id' => $this->cashierA->id,
+            'status' => CashShiftStatus::Open,
+            'variance' => null,
+        ]);
+        $shortShift = CashShift::factory()->closed()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'user_id' => $this->cashierA->id,
+            'expected_cash' => 500.00,
+            'actual_cash' => 480.00,
+            'variance' => -20.00,
+        ]);
+        $overShift = CashShift::factory()->closed()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'user_id' => $this->cashierA->id,
+            'expected_cash' => 300.00,
+            'actual_cash' => 305.50,
+            'variance' => 5.50,
+        ]);
+        $balancedShift = CashShift::factory()->closed()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'user_id' => $this->cashierA->id,
+            'expected_cash' => 200.00,
+            'actual_cash' => 200.00,
+            'variance' => 0.00,
+        ]);
+        // Other store shift must stay excluded from Store Manager's tabs and badge counts
+        $storeBOpenShift = CashShift::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeB->id,
+            'user_id' => $this->cashierB->id,
+            'status' => CashShiftStatus::Open,
+            'variance' => null,
+        ]);
+
+        $this->actingAs($this->managerA);
+
+        Livewire::test(ListCashShifts::class)
+            ->assertCanSeeTableRecords([$openShift, $shortShift, $overShift, $balancedShift])
+            ->assertCanNotSeeTableRecords([$storeBOpenShift])
+            ->assertTableColumnSummarySet('variance', 'sum', '-14.50')
+            ->assertSee('- EGP 14.50 — '.__('cash_shift.variance_short'))
+            ->set('activeTab', 'open')
+            ->assertCanSeeTableRecords([$openShift])
+            ->assertCanNotSeeTableRecords([$shortShift, $overShift, $balancedShift, $storeBOpenShift])
+            ->set('activeTab', 'discrepancies')
+            ->assertCanSeeTableRecords([$shortShift, $overShift])
+            ->assertCanNotSeeTableRecords([$openShift, $balancedShift])
+            ->set('activeTab', 'balanced')
+            ->assertCanSeeTableRecords([$balancedShift])
+            ->assertCanNotSeeTableRecords([$openShift, $shortShift, $overShift]);
+
+        // Verify store-scoped tab badge counts for Store Manager
+        $tabs = (new ListCashShifts)->getTabs();
+        $this->assertSame(1, $tabs['open']->getBadge());
+        $this->assertSame(2, $tabs['discrepancies']->getBadge());
+
+        // Verify Company Admin sees both stores in Open tab badge
+        $this->actingAs($this->admin);
+        $adminTabs = (new ListCashShifts)->getTabs();
+        $this->assertSame(2, $adminTabs['open']->getBadge());
+
+        // Force-close rejects more than 2 decimal places
+        $this->actingAs($this->managerA);
+        Livewire::test(ListCashShifts::class)
+            ->callAction(TestAction::make('force_close')->table($openShift), [
+                'actual_cash' => '100.123',
+            ])
+            ->assertHasActionErrors(['actual_cash']);
+    }
+
+    public function test_view_cash_shift_shows_duration_and_live_refreshes_on_cash_shift_updated_event(): void
+    {
+        app()->setLocale('en');
+        $this->actingAs($this->managerA);
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 200.00);
+        $shift->update(['opened_at' => now()->subHours(2)->subMinutes(15)]);
+
+        $component = Livewire::test(ViewCashShift::class, ['record' => $shift->getKey()])
+            ->assertSee(__('cash_shift.duration'))
+            ->assertSee('(open)')
+            ->assertSee('EGP 200.00');
+
+        // Record a movement outside the Livewire component and dispatch cash-shift-updated
+        CashShiftService::make()->recordMovement($shift, $this->managerA->id, CashMovementType::CashIn, 75.00, 'Live top-up');
+
+        $component
+            ->dispatch('cash-shift-updated')
+            ->assertSee('+ EGP 75.00')
+            ->assertSee('EGP 275.00');
+
+        // Closed shift shows fixed duration without "(open)"
+        $closedShift = CashShiftService::make()->closeShift($shift, $this->managerA->id, 275.00);
+        $closedShift->update([
+            'opened_at' => now()->subHours(3),
+            'closed_at' => now()->subHour(),
+        ]);
+
+        Livewire::test(ViewCashShift::class, ['record' => $closedShift->getKey()])
+            ->assertSee(__('cash_shift.duration'))
+            ->assertDontSee('(open)');
     }
 }
