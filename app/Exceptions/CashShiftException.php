@@ -12,10 +12,10 @@ class CashShiftException extends BusinessLogicException
         );
     }
 
-    public static function backOfficeOpenShiftRequired(): self
+    public static function backOfficeOpenShiftRequired(?string $title = null): self
     {
         return new self(
-            __('sale_return.finalize_failed'),
+            $title ?? __('app.operation_failed'),
             __('cash_shift.back_office_open_shift_required')
         );
     }
@@ -28,11 +28,11 @@ class CashShiftException extends BusinessLogicException
         );
     }
 
-    public static function drawerRefundRequiresOpenShift(): self
+    public static function shiftNotFound(?string $title = null): self
     {
         return new self(
-            __('sale_return.finalize_failed'),
-            __('sale_return.drawer_refund_requires_open_shift')
+            $title ?? __('app.operation_failed'),
+            __('cash_shift.shift_not_found')
         );
     }
 

@@ -162,8 +162,9 @@
                 @if ($this->canCreateSaleReturn)
                     <button type="button"
                             @click.stop="openSaleReturnModal()"
-                            class="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-rose-700 transition-colors shadow-sm"
-                            title="{{ __('pos.sale_return_btn') }} ({{ $shortcuts['sale_return'] }})">
+                            :disabled="!storeId"
+                            class="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl px-3 py-1.5 text-xs font-extrabold text-rose-700 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                            :title="!storeId ? @js(__('pos.select_store_first')) : @js(__('pos.sale_return_btn').' ('.$shortcuts['sale_return'].')')">
                         <i class="ph ph-arrow-u-up-left text-base font-bold"></i>
                         <span>{{ __('pos.sale_return_btn') }}</span>
                     </button>
@@ -3878,6 +3879,12 @@
                 async openSaleReturnModal() {
                     if (!this.storeId) {
                         this.playSound('error');
+                        if (typeof FilamentNotification !== 'undefined') {
+                            new FilamentNotification()
+                                .title(@js(__('pos.select_store_first')))
+                                .danger()
+                                .send();
+                        }
                         return;
                     }
 

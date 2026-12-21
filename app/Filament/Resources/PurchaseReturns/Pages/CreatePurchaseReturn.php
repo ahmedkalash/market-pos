@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
+use Livewire\Attributes\Locked;
 
 /** @property PurchaseReturn|null $record */
 class CreatePurchaseReturn extends CreateRecord
@@ -20,6 +21,7 @@ class CreatePurchaseReturn extends CreateRecord
 
     protected static string $resource = PurchaseReturnResource::class;
 
+    #[Locked]
     public bool $shouldFinalize = false;
 
     protected function getFormActions(): array

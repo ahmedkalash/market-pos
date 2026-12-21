@@ -64,14 +64,14 @@ class CashShiftService
      */
     public function assertShiftRequirementMet(int $storeId, ?CashShift $activeShift, SaleChannel $channel): void
     {
+        if ($activeShift !== null) {
+            return;
+        }
+
         /** @var Store $store */
         $store = Store::query()
             ->whereKey($storeId)
             ->firstOrFail();
-
-        if ($activeShift !== null) {
-            return;
-        }
 
         if ($channel === SaleChannel::Pos && $store->requiresPosOpenShift()) {
             throw CashShiftException::openShiftRequired();

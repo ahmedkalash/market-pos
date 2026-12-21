@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Js;
 use Livewire\Livewire;
 use RuntimeException;
 use Spatie\Permission\Models\Role;
@@ -126,6 +127,9 @@ class PosTerminalReturnTest extends TestCase
             $this->actingAs($authorizedUser);
             Livewire::test(PosTerminal::class)
                 ->assertSee('@click.stop="openSaleReturnModal()"', escape: false)
+                ->assertSee(':disabled="!storeId"', escape: false)
+                ->assertSee(Js::from(__('pos.select_store_first'))->toHtml(), escape: false)
+                ->assertSee('FilamentNotification', escape: false)
                 ->assertSee(__('pos.sale_return_btn'));
         }
     }

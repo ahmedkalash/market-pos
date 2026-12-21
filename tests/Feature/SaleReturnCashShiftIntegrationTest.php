@@ -15,6 +15,7 @@ use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
+use App\Exceptions\SaleReturnException;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Product;
@@ -278,6 +279,7 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
             SaleInvoiceService::make()->finalizeReturn($ret3, $this->managerA->id);
             $this->fail('Expected return finalization to be blocked when back_office_require_open_shift is true.');
         } catch (CashShiftException $e) {
+            $this->assertSame(__('app.operation_failed'), $e->getTitle());
             $this->assertSame(__('cash_shift.back_office_open_shift_required'), $e->getMessage());
         }
         $this->assertSame(SaleReturnStatus::Draft, $ret3->fresh()->status);
@@ -356,38 +358,113 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
         $this->assertSame(300.00, $breakdown['expected_cash']); // 400 - 100 drawer refund only
     }
 
-    public function test_n5_drawer_draft_without_open_shift_blocks_with_rollback_while_store_safe_is_allowed(): void
+    public function test_cash_drafts_finalized_without_open_shift_always_clear_cash_source_to_null(): void
     {
         $this->storeA->update(['back_office_require_open_shift' => false]);
-        ['invoice' => $invoice, 'item' => $origItem] = $this->createFinalizedInvoice($this->storeA, $this->variantA, 5.0, 100.0);
+        ['invoice' => $invoice, 'item' => $origItem] = $this->createFinalizedInvoice($this->storeA, $this->variantA, 10.0, 100.0);
         $startingStock = (float) $this->variantA->fresh()->quantity;
 
-        $drawerDraft = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 2.0, 100.0);
-
         $this->actingAs($this->managerA);
-        try {
-            SaleInvoiceService::make()->finalizeReturn($drawerDraft, $this->managerA->id);
-            $this->fail('Expected N5 CashShiftException when drawer draft is finalized without an open shift.');
-        } catch (CashShiftException $e) {
-            $this->assertSame(__('sale_return.drawer_refund_requires_open_shift'), $e->getMessage());
-        }
 
-        // Full rollback verification
+        $drawerDraft = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 1.0, 100.0);
+        SaleInvoiceService::make()->finalizeReturn($drawerDraft, $this->managerA->id);
         $drawerDraft->refresh();
-        $this->assertSame(SaleReturnStatus::Draft, $drawerDraft->status);
+        $this->assertSame(SaleReturnStatus::Finalized, $drawerDraft->status);
         $this->assertNull($drawerDraft->cash_shift_id);
-        $this->assertSame($startingStock, (float) $this->variantA->fresh()->quantity);
-        $this->assertSame(SaleInvoiceReturnStatus::None, $invoice->fresh()->return_status);
+        $this->assertNull($drawerDraft->refund_cash_source);
 
-        // N5 companion: store_safe draft without open shift succeeds cleanly
         $safeDraft = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::StoreSafe, 1.0, 100.0);
         SaleInvoiceService::make()->finalizeReturn($safeDraft, $this->managerA->id);
-
         $safeDraft->refresh();
         $this->assertSame(SaleReturnStatus::Finalized, $safeDraft->status);
         $this->assertNull($safeDraft->cash_shift_id);
-        $this->assertSame(CashSource::StoreSafe, $safeDraft->refund_cash_source);
-        $this->assertSame($startingStock + 1.0, (float) $this->variantA->fresh()->quantity);
+        $this->assertNull($safeDraft->refund_cash_source);
+
+        $nullSourceDraft = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, null, 1.0, 100.0);
+        SaleInvoiceService::make()->finalizeReturn($nullSourceDraft, $this->managerA->id);
+        $nullSourceDraft->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $nullSourceDraft->status);
+        $this->assertNull($nullSourceDraft->cash_shift_id);
+        $this->assertNull($nullSourceDraft->refund_cash_source);
+
+        $this->assertSame($startingStock + 3.0, (float) $this->variantA->fresh()->quantity);
+        $this->assertSame(SaleInvoiceReturnStatus::PartiallyReturned, $invoice->fresh()->return_status);
+    }
+
+    public function test_finalize_return_rejects_null_refund_method_with_and_without_open_shift(): void
+    {
+        ['invoice' => $invoice, 'item' => $origItem] = $this->createFinalizedInvoice($this->storeA, $this->variantA, 5.0, 100.0);
+        $startingStock = (float) $this->variantA->fresh()->quantity;
+
+        $nullMethodDraft = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, null, null, 1.0, 100.0);
+
+        $this->actingAs($this->managerA);
+
+        // 1. Without an open shift
+        try {
+            SaleInvoiceService::make()->finalizeReturn($nullMethodDraft, $this->managerA->id);
+            $this->fail('Expected SaleReturnException for null refund_method without open shift.');
+        } catch (SaleReturnException $e) {
+            $this->assertSame(__('sale_return.finalize_failed'), $e->getTitle());
+            $this->assertSame(__('sale_return.refund_method_required'), $e->getMessage());
+        }
+
+        $nullMethodDraft->refresh();
+        $this->assertSame(SaleReturnStatus::Draft, $nullMethodDraft->status);
+        $this->assertSame($startingStock, (float) $this->variantA->fresh()->quantity);
+
+        // 2. With an open shift
+        CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 200.00);
+        try {
+            SaleInvoiceService::make()->finalizeReturn($nullMethodDraft, $this->managerA->id);
+            $this->fail('Expected SaleReturnException for null refund_method with open shift.');
+        } catch (SaleReturnException $e) {
+            $this->assertSame(__('sale_return.refund_method_required'), $e->getMessage());
+        }
+
+        $nullMethodDraft->refresh();
+        $this->assertSame(SaleReturnStatus::Draft, $nullMethodDraft->status);
+        $this->assertNull($nullMethodDraft->cash_shift_id);
+        $this->assertSame($startingStock, (float) $this->variantA->fresh()->quantity);
+        $this->assertSame(SaleInvoiceReturnStatus::None, $invoice->fresh()->return_status);
+    }
+
+    public function test_finalize_return_rejects_unfinalized_draft_original_invoice(): void
+    {
+        $draftOriginal = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'customer_id' => $this->customer->id,
+            'status' => SaleInvoiceStatus::Draft,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+        $draftItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $draftOriginal->id,
+            'product_variant_id' => $this->variantA->id,
+            'quantity' => 3.0,
+            'unit_price' => 100.0,
+            'subtotal' => 300.0,
+            'line_total' => 300.0,
+        ]);
+        $startingStock = (float) $this->variantA->fresh()->quantity;
+
+        $this->actingAs($this->managerA);
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 200.00);
+        $returnDraft = $this->createDraftReturn($this->storeA, $draftOriginal, $draftItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 1.0, 100.0);
+
+        try {
+            SaleInvoiceService::make()->finalizeReturn($returnDraft, $this->managerA->id);
+            $this->fail('Expected SaleReturnException when original invoice is still Draft.');
+        } catch (SaleReturnException $e) {
+            $this->assertSame(__('sale_return.finalize_failed'), $e->getTitle());
+            $this->assertSame(__('sale_return.original_invoice_not_finalized'), $e->getMessage());
+        }
+
+        $returnDraft->refresh();
+        $this->assertSame(SaleReturnStatus::Draft, $returnDraft->status);
+        $this->assertNull($returnDraft->cash_shift_id);
+        $this->assertSame($startingStock, (float) $this->variantA->fresh()->quantity);
+        $this->assertSame(200.00, CashShiftService::make()->getShiftBreakdown($shift)['expected_cash']);
     }
 
     public function test_n10_cash_draft_with_null_cash_source_blocks_strictly_when_finalizer_has_open_shift(): void
@@ -423,20 +500,21 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
         $cashierShift = CashShiftService::make()->openShift($this->storeA->id, $this->cashierA->id, 300.00);
         $draft = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 1.0, 100.0, $this->cashierA);
 
-        // Manager WITHOUT open shift tries to finalize Cashier's drawer draft -> blocked (N5) even though Cashier's shift is open!
+        // Manager WITHOUT open shift finalizes Cashier's drawer draft -> succeeds unlinked & clears cash source (Cashier's shift untouched)
         $this->actingAs($this->managerA);
-        try {
-            SaleInvoiceService::make()->finalizeReturn($draft, $this->managerA->id);
-            $this->fail('Expected Manager without shift to be blocked from finalizing drawer draft.');
-        } catch (CashShiftException $e) {
-            $this->assertSame(__('sale_return.drawer_refund_requires_open_shift'), $e->getMessage());
-        }
-
-        // Manager opens their own shift -> finalizes draft -> attaches Manager's shift, Cashier's shift untouched
-        $managerShift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 500.00);
         SaleInvoiceService::make()->finalizeReturn($draft, $this->managerA->id);
+        $draft->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $draft->status);
+        $this->assertNull($draft->cash_shift_id);
+        $this->assertNull($draft->refund_cash_source);
+        $this->assertSame(300.00, CashShiftService::make()->getShiftBreakdown($cashierShift)['expected_cash']);
 
-        $this->assertSame($managerShift->id, $draft->fresh()->cash_shift_id);
+        // Second draft finalized while Manager HAS their own shift -> attaches Manager's shift, Cashier's shift still untouched
+        $draft2 = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 1.0, 100.0, $this->cashierA);
+        $managerShift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 500.00);
+        SaleInvoiceService::make()->finalizeReturn($draft2, $this->managerA->id);
+
+        $this->assertSame($managerShift->id, $draft2->fresh()->cash_shift_id);
         $this->assertSame(300.00, CashShiftService::make()->getShiftBreakdown($cashierShift)['expected_cash']);
         $this->assertSame(400.00, CashShiftService::make()->getShiftBreakdown($managerShift)['expected_cash']);
     }
@@ -467,19 +545,19 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
             $this->assertSame(__('cash_shift.back_office_open_shift_required'), $e->getMessage());
         }
 
-        // Disable Store B setting: drawer draft still blocked (N5), null-source cash return allowed unlinked
+        // Disable Store B setting: drawer draft finalizes unlinked with refund_cash_source cleared to null
         $this->storeB->update(['back_office_require_open_shift' => false]);
-        try {
-            SaleInvoiceService::make()->finalizeReturn($returnBDrawer, $this->admin->id);
-            $this->fail('Expected Store B drawer draft to be blocked by N5.');
-        } catch (CashShiftException $e) {
-            $this->assertSame(__('sale_return.drawer_refund_requires_open_shift'), $e->getMessage());
-        }
+        SaleInvoiceService::make()->finalizeReturn($returnBDrawer, $this->admin->id);
+        $returnBDrawer->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $returnBDrawer->status);
+        $this->assertNull($returnBDrawer->cash_shift_id);
+        $this->assertNull($returnBDrawer->refund_cash_source);
 
         $returnBNull = $this->createDraftReturn($this->storeB, $invoiceB, $itemB, $this->variantB, PaymentMethod::Cash, null, 1.0, 120.0, $this->admin);
         SaleInvoiceService::make()->finalizeReturn($returnBNull, $this->admin->id);
         $this->assertSame(SaleReturnStatus::Finalized, $returnBNull->fresh()->status);
         $this->assertNull($returnBNull->fresh()->cash_shift_id);
+        $this->assertNull($returnBNull->fresh()->refund_cash_source);
     }
 
     public function test_large_refund_negative_expected_cash_zero_amount_legacy_null_and_idempotency(): void
@@ -504,12 +582,16 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
         $this->assertSame('0.00', $zeroReturn->fresh()->total_refund_amount);
         SaleInvoiceService::make()->finalizeReturn($zeroReturn, $this->managerA->id);
 
-        // Legacy null refund_method draft
-        $legacyReturn = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, null, null, 1.0, 50.0);
-        SaleInvoiceService::make()->finalizeReturn($legacyReturn, $this->managerA->id);
-        $this->assertSame($shift->id, $legacyReturn->fresh()->cash_shift_id);
-        $this->assertNull($legacyReturn->fresh()->refund_method);
-        $this->assertNull($legacyReturn->fresh()->refund_cash_source);
+        // Null refund_method draft is rejected unconditionally even during an open shift
+        $nullMethodReturn = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, null, null, 1.0, 50.0);
+        try {
+            SaleInvoiceService::make()->finalizeReturn($nullMethodReturn, $this->managerA->id);
+            $this->fail('Expected null refund_method draft to be rejected.');
+        } catch (SaleReturnException $e) {
+            $this->assertSame(__('sale_return.refund_method_required'), $e->getMessage());
+        }
+        $this->assertSame(SaleReturnStatus::Draft, $nullMethodReturn->fresh()->status);
+        $this->assertNull($nullMethodReturn->fresh()->cash_shift_id);
 
         $closed = CashShiftService::make()->closeShift($shift, $this->managerA->id, 0.00);
         $this->assertSame(CashShiftStatus::Closed, $closed->status);

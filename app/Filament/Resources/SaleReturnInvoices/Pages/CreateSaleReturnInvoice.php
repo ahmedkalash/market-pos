@@ -19,6 +19,7 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Throwable;
 
@@ -29,6 +30,7 @@ class CreateSaleReturnInvoice extends CreateRecord
 
     protected static string $resource = SaleReturnInvoiceResource::class;
 
+    #[Locked]
     public bool $shouldFinalize = false;
 
     #[On('cash-shift-updated')]
@@ -147,6 +149,7 @@ class CreateSaleReturnInvoice extends CreateRecord
         if ($this->shouldFinalize) {
             $this->shouldFinalize = false;
 
+            $this->authorize('finalize_sale_return');
             try {
                 SaleInvoiceService::make()->finalizeReturn($return, userId: (int) Auth::id());
 

@@ -221,7 +221,7 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
     {
         return Action::make('recordMovement')
             ->label(__('cash_shift.record_movement'))
-            ->modalHeading(__('cash_shift.record_movement'))
+            ->modalHeading(fn (array $arguments): string => $this->formatActionModalHeading(__('cash_shift.record_movement'), $arguments))
             ->modalSubmitActionLabel(__('cash_shift.record_movement'))
             ->icon(Heroicon::OutlinedArrowsRightLeft)
             ->color('primary')
@@ -264,10 +264,12 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
                     return;
                 }
 
-                $shiftId = (int) ($arguments['shift_id'] ?? $this->openShifts->first()?->id ?? 0);
+                $shiftId = filled($arguments['shift_id'] ?? null) ? (int) $arguments['shift_id'] : null;
                 $shift = null;
 
                 try {
+                    $shiftId = $this->resolveActionShiftId($arguments, __('cash_shift.record_movement_failed'));
+
                     $shift = CashShift::query()
                         ->forUser((int) $user->id)
                         ->open()
@@ -342,7 +344,7 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
     {
         return Action::make('closeShift')
             ->label(__('cash_shift.close_shift'))
-            ->modalHeading(__('cash_shift.close_shift'))
+            ->modalHeading(fn (array $arguments): string => $this->formatActionModalHeading(__('cash_shift.close_shift'), $arguments))
             ->modalDescription(__('cash_shift.blind_count_notice'))
             ->modalSubmitActionLabel(__('cash_shift.close_shift'))
             ->icon(Heroicon::OutlinedLockClosed)
@@ -371,10 +373,12 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
                     return;
                 }
 
-                $shiftId = (int) ($arguments['shift_id'] ?? $this->openShifts->first()?->id ?? 0);
+                $shiftId = filled($arguments['shift_id'] ?? null) ? (int) $arguments['shift_id'] : null;
                 $shift = null;
 
                 try {
+                    $shiftId = $this->resolveActionShiftId($arguments, __('cash_shift.close_shift_failed'));
+
                     $shift = CashShift::query()
                         ->forUser((int) $user->id)
                         ->open()
@@ -460,6 +464,70 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
                     throw (new Halt)->rollBackDatabaseTransaction(true);
                 }
             });
+    }
+
+    /**
+     * Resolve the target open shift for a header action from explicit arguments,
+     * only falling back implicitly when the user has exactly one open shift.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function resolveTargetShift(array $arguments): ?CashShift
+    {
+        if (filled($arguments['shift_id'] ?? null)) {
+            return $this->openShifts->firstWhere('id', (int) $arguments['shift_id']);
+        }
+
+        if ($this->openShifts->count() === 1) {
+            return $this->openShifts->first();
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolve the target shift ID for a header action mutation, rejecting ambiguous calls
+     * when the user has multiple open shifts across stores.
+     *
+     * @param  array<string, mixed>  $arguments
+     *
+     * @throws CashShiftException
+     */
+    private function resolveActionShiftId(array $arguments, string $errorTitle): int
+    {
+        if (filled($arguments['shift_id'] ?? null)) {
+            return (int) $arguments['shift_id'];
+        }
+
+        if ($this->openShifts->count() === 1) {
+            return (int) $this->openShifts->first()->id;
+        }
+
+        if ($this->openShifts->count() > 1) {
+            throw CashShiftException::shiftNotFound($errorTitle);
+        }
+
+        return 0;
+    }
+
+    /**
+     * Build a modal heading identifying the target store and shift ID when resolvable.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function formatActionModalHeading(string $baseHeading, array $arguments): string
+    {
+        $shift = $this->resolveTargetShift($arguments);
+
+        if (! $shift) {
+            return $baseHeading;
+        }
+
+        $storeName = $shift->store?->name;
+
+        return filled($storeName)
+            ? "{$baseHeading} — {$storeName} (#{$shift->id})"
+            : "{$baseHeading} — #{$shift->id}";
     }
 
     private function authenticatedUser(): ?User

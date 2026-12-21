@@ -8,10 +8,14 @@ use App\Models\CashShift;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\On;
 
 class ListCashShifts extends ListRecords
 {
     protected static string $resource = CashShiftResource::class;
+
+    #[On('cash-shift-updated')]
+    public function refreshCashShifts(): void {}
 
     protected function getHeaderActions(): array
     {

@@ -164,6 +164,7 @@ class CashShiftResourceTest extends TestCase
                 'notes' => 'Cashier left early',
             ])
             ->assertHasNoActionErrors()
+            ->assertDispatched('cash-shift-updated')
             ->assertNotified()
             ->assertActionHidden(TestAction::make('force_close')->table($shift));
 
@@ -202,6 +203,7 @@ class CashShiftResourceTest extends TestCase
                 'notes' => 'Verified at view page',
             ])
             ->assertHasNoActionErrors()
+            ->assertDispatched('cash-shift-updated')
             ->assertNotified()
             ->assertSee(__('cash_shift.variance_verdict_balanced'))
             ->assertActionHidden('force_close');
@@ -600,6 +602,10 @@ class CashShiftResourceTest extends TestCase
         ])
             ->assertCanSeeTableRecords([$drawerReturn, $safeReturn, $cardReturn])
             ->assertCanNotSeeTableRecords([$draftReturn])
+            ->sortTable('total_refund_amount', 'asc')
+            ->assertCanSeeTableRecords([$cardReturn, $drawerReturn, $safeReturn], inOrder: true)
+            ->sortTable('total_refund_amount', 'desc')
+            ->assertCanSeeTableRecords([$safeReturn, $drawerReturn, $cardReturn], inOrder: true)
             ->searchTable($drawerReturn->return_number)
             ->assertCanSeeTableRecords([$drawerReturn])
             ->assertCanNotSeeTableRecords([$safeReturn, $cardReturn])
@@ -667,6 +673,10 @@ class CashShiftResourceTest extends TestCase
         ])
             ->assertCanSeeTableRecords([$cashInvoice, $cardReturnedInvoice])
             ->assertCanNotSeeTableRecords([$draftInvoice, $otherShiftInvoice])
+            ->sortTable('total_amount', 'asc')
+            ->assertCanSeeTableRecords([$cashInvoice, $cardReturnedInvoice], inOrder: true)
+            ->sortTable('total_amount', 'desc')
+            ->assertCanSeeTableRecords([$cardReturnedInvoice, $cashInvoice], inOrder: true)
             ->searchTable($cashInvoice->invoice_number)
             ->assertCanSeeTableRecords([$cashInvoice])
             ->assertCanNotSeeTableRecords([$cardReturnedInvoice])
@@ -807,7 +817,8 @@ class CashShiftResourceTest extends TestCase
             ->assertCanSeeTableRecords([$openShift, $shortShift, $overShift, $balancedShift])
             ->assertCanNotSeeTableRecords([$storeBOpenShift])
             ->assertTableColumnSummarySet('variance', 'sum', '-14.50')
-            ->assertSee('- EGP 14.50 — '.__('cash_shift.variance_short'))
+            ->assertSee('- EGP 14.50')
+            ->assertDontSee('- EGP 14.50 — '.__('cash_shift.variance_short'))
             ->set('activeTab', 'open')
             ->assertCanSeeTableRecords([$openShift])
             ->assertCanNotSeeTableRecords([$shortShift, $overShift, $balancedShift, $storeBOpenShift])
@@ -867,5 +878,48 @@ class CashShiftResourceTest extends TestCase
         Livewire::test(ViewCashShift::class, ['record' => $closedShift->getKey()])
             ->assertSee(__('cash_shift.duration'))
             ->assertDontSee('(open)');
+    }
+
+    public function test_cash_movements_relation_manager_refreshes_on_cash_shift_updated_and_offsetting_variance_sum_has_no_balanced_label(): void
+    {
+        $this->actingAs($this->managerA);
+        $shift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 200.00);
+
+        $movementsComponent = Livewire::test(CashMovementsRelationManager::class, [
+            'ownerRecord' => $shift,
+            'pageClass' => ViewCashShift::class,
+        ])->assertSee(__('cash_shift.no_movements_yet'));
+
+        CashShiftService::make()->recordMovement($shift, $this->managerA->id, CashMovementType::CashIn, 40.00, 'Live drawer refill');
+
+        $movementsComponent
+            ->dispatch('cash-shift-updated')
+            ->assertSee('Live drawer refill');
+
+        CashShiftService::make()->closeShift($shift, $this->managerA->id, 240.00);
+
+        // Two offsetting discrepancies (-20 and +20) sum to 0.00 -> must NOT be labeled "Balanced"
+        $shortShift = CashShift::factory()->closed()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'user_id' => $this->cashierA->id,
+            'expected_cash' => 100.00,
+            'actual_cash' => 80.00,
+            'variance' => -20.00,
+        ]);
+        $overShift = CashShift::factory()->closed()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'user_id' => $this->cashierA->id,
+            'expected_cash' => 100.00,
+            'actual_cash' => 120.00,
+            'variance' => 20.00,
+        ]);
+
+        Livewire::test(ListCashShifts::class)
+            ->set('activeTab', 'discrepancies')
+            ->assertCanSeeTableRecords([$shortShift, $overShift])
+            ->assertTableColumnSummarySet('variance', 'sum', '0.00')
+            ->assertDontSee('EGP 0.00 — '.__('cash_shift.variance_balanced'));
     }
 }

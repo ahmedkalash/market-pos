@@ -12,6 +12,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
+use Livewire\Attributes\Locked;
 
 class CreatePurchaseInvoice extends CreateRecord
 {
@@ -19,6 +20,7 @@ class CreatePurchaseInvoice extends CreateRecord
 
     protected static string $resource = PurchaseInvoiceResource::class;
 
+    #[Locked]
     public bool $shouldFinalize = false;
 
     protected function getFormActions(): array

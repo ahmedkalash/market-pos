@@ -339,4 +339,48 @@ class HeaderCashShiftSwitcherTest extends TestCase
         $returnForm->dispatch('cash-shift-updated')
             ->assertFormSet(['refund_cash_source' => null]);
     }
+
+    public function test_header_modal_headings_include_store_and_shift_and_reject_ambiguous_multi_shift_calls(): void
+    {
+        $this->actingAs($this->admin);
+
+        $shiftA = CashShiftService::make()->openShift($this->storeA->id, $this->admin->id, 200.00);
+        $shiftB = CashShiftService::make()->openShift($this->storeB->id, $this->admin->id, 300.00);
+
+        $component = Livewire::test(HeaderCashShiftSwitcher::class);
+
+        // Explicit shift_id renders store name and shift ID in modal headings
+        $component->mountAction('recordMovement', arguments: ['shift_id' => $shiftB->id]);
+        $this->assertSame(
+            __('cash_shift.record_movement')." — {$this->storeB->name} (#{$shiftB->id})",
+            $component->instance()->getMountedAction()->getModalHeading(),
+        );
+        $component->unmountAction();
+
+        $component->mountAction('closeShift', arguments: ['shift_id' => $shiftA->id]);
+        $this->assertSame(
+            __('cash_shift.close_shift')." — {$this->storeA->name} (#{$shiftA->id})",
+            $component->instance()->getMountedAction()->getModalHeading(),
+        );
+        $component->unmountAction();
+
+        // Omitting shift_id when 2 shifts are open fails safely without mutating either shift
+        Livewire::test(HeaderCashShiftSwitcher::class)
+            ->callAction('recordMovement', [
+                'type' => CashMovementType::CashIn->value,
+                'amount' => '25.00',
+                'reason' => 'Ambiguous shift test',
+            ])
+            ->assertNotified(__('cash_shift.record_movement_failed'));
+
+        Livewire::test(HeaderCashShiftSwitcher::class)
+            ->callAction('closeShift', [
+                'actual_cash' => '200.00',
+            ])
+            ->assertNotified(__('cash_shift.close_shift_failed'));
+
+        $this->assertSame(0, CashMovement::query()->count());
+        $this->assertTrue($shiftA->fresh()->isOpen());
+        $this->assertTrue($shiftB->fresh()->isOpen());
+    }
 }

@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Livewire\Component;
 use Throwable;
 
 class CashShiftsTable
@@ -102,9 +103,7 @@ class CashShiftsTable
                     ->summarize(
                         Sum::make('sum')
                             ->label(__('cash_shift.net_variance_total'))
-                            ->formatStateUsing(fn (mixed $state): string => $state === null
-                                ? '—'
-                                : (self::formatVarianceBadge($state, $currencySymbol) ?? '—'))
+                            ->formatStateUsing(fn (mixed $state): string => self::formatNetVarianceTotal($state, $currencySymbol))
                     ),
 
                 TextColumn::make('opened_at')
@@ -287,6 +286,26 @@ class CashShiftsTable
     }
 
     /**
+     * Format the table's net variance sum without per-shift status labels (Balanced/Short/Over),
+     * since offsetting discrepancies can sum to zero.
+     */
+    public static function formatNetVarianceTotal(mixed $state, string $currencySymbol): string
+    {
+        if ($state === null || $state === '') {
+            return '—';
+        }
+
+        $val = round((float) $state, 2);
+        $formattedAmount = number_format(abs($val), 2, '.', ',');
+
+        return match (true) {
+            $val < 0 => "- {$currencySymbol} {$formattedAmount}",
+            $val > 0 => "+ {$currencySymbol} {$formattedAmount}",
+            default => "{$currencySymbol} 0.00",
+        };
+    }
+
+    /**
      * Reusable Manager Force-Close action shared between the shifts table and detail view.
      */
     public static function makeForceCloseAction(?Closure $afterClose = null): Action
@@ -329,7 +348,7 @@ class CashShiftsTable
                     ->maxLength(1000)
                     ->helperText(__('cash_shift.helpers.force_close_notes')),
             ])
-            ->action(function (CashShift $record, array $data) use ($afterClose): void {
+            ->action(function (CashShift $record, array $data, Component $livewire) use ($afterClose): void {
                 try {
                     CashShiftService::make()->closeShift(
                         shift: $record,
@@ -342,6 +361,8 @@ class CashShiftsTable
                         ->success()
                         ->title(__('cash_shift.shift_closed_success'))
                         ->send();
+
+                    $livewire->dispatch('cash-shift-updated');
 
                     if ($afterClose) {
                         $afterClose($record);

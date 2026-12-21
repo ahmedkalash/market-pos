@@ -29,6 +29,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Mockery;
 use Spatie\Permission\PermissionRegistrar;
@@ -169,6 +170,11 @@ class SaleInvoiceResourceTest extends TestCase
         // 2. All 4 finalize paths BLOCK with rollback + Log::warning when no shift is open
         Log::spy();
 
+        $createFinalizeAction = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+        $editFinalizeAction = TestAction::make('finalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
         Livewire::test(CreateSaleInvoice::class)
             ->fillForm([
                 'store_id' => $this->store->id,
@@ -182,8 +188,7 @@ class SaleInvoiceResourceTest extends TestCase
                     ],
                 ],
             ])
-            ->set('shouldFinalize', true)
-            ->call('create')
+            ->callAction($createFinalizeAction)
             ->assertNotified(__('sale_invoice.finalize_failed'));
 
         $this->assertSame(1, SaleInvoice::query()->count());
@@ -193,8 +198,7 @@ class SaleInvoiceResourceTest extends TestCase
             ->once();
 
         Livewire::test(EditSaleInvoice::class, ['record' => $draft->getKey()])
-            ->set('shouldFinalize', true)
-            ->call('save')
+            ->callAction($editFinalizeAction)
             ->assertNotified(__('sale_invoice.finalize_failed'));
         Log::shouldHaveReceived('warning')
             ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Edit & Finalize Rejected'
@@ -368,5 +372,18 @@ class SaleInvoiceResourceTest extends TestCase
             ->assertNotified(__('app.validation_error'))
             ->assertActionNotMounted($editFinalizeAction)
             ->assertSet('shouldFinalize', false);
+
+        // Locked shouldFinalize property cannot be tampered from client on Create or Edit
+        foreach ([
+            fn () => Livewire::test(CreateSaleInvoice::class)->set('shouldFinalize', true),
+            fn () => Livewire::test(EditSaleInvoice::class, ['record' => $draft->getKey()])->set('shouldFinalize', true),
+        ] as $tamper) {
+            try {
+                $tamper();
+                $this->fail('Expected CannotUpdateLockedPropertyException for shouldFinalize.');
+            } catch (CannotUpdateLockedPropertyException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 }

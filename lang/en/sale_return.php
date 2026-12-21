@@ -63,7 +63,6 @@ return [
     'cash_shift' => 'Cash Shift',
     'cash_shift_helper' => 'Automatically linked to the finalizing user\'s open shift in this store when finalized.',
     'cash_source_required_for_open_shift' => 'Please edit this return and select a cash source (Drawer or Store Safe).',
-    'drawer_refund_requires_open_shift' => 'This return is set to refund from a shift drawer, but you do not have an open shift in this store. Open a shift or edit the return first.',
-    'switch_to_store_safe' => 'Switch cash source to Store Safe and finalize',
-    'switch_to_store_safe_helper' => 'This draft was set to refund from a shift drawer, but you have no open shift in this store. Enable this to pay from the Store Safe instead.',
+    'refund_method_required' => 'Please edit this return and select a refund method before finalizing.',
+    'original_invoice_not_finalized' => 'Cannot finalize a sale return for an unfinalized original sale invoice.',
 ];

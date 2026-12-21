@@ -17,6 +17,7 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Locked;
 use RuntimeException;
 use Throwable;
 
@@ -26,6 +27,7 @@ class CreateSaleInvoice extends CreateRecord
 
     protected static string $resource = SaleInvoiceResource::class;
 
+    #[Locked]
     public bool $shouldFinalize = false;
 
     protected function getFormActions(): array

@@ -114,8 +114,7 @@ class CashShift extends Model
     public function finalizedSaleInvoices(): HasMany
     {
         return $this->hasMany(SaleInvoice::class)
-            ->finalized()
-            ->latest('finalized_at');
+            ->finalized();
     }
 
     /**
@@ -132,8 +131,7 @@ class CashShift extends Model
     public function finalizedSaleReturns(): HasMany
     {
         return $this->hasMany(SaleReturnInvoice::class)
-            ->finalized()
-            ->latest('finalized_at');
+            ->finalized();
     }
 
     public function isOpen(): bool

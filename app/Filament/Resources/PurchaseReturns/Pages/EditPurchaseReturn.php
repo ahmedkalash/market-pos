@@ -10,6 +10,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Halt;
+use Livewire\Attributes\Locked;
 
 class EditPurchaseReturn extends EditRecord
 {
@@ -17,6 +18,7 @@ class EditPurchaseReturn extends EditRecord
 
     protected static string $resource = PurchaseReturnResource::class;
 
+    #[Locked]
     public bool $shouldFinalize = false;
 
     protected function getFormActions(): array

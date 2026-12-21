@@ -17,6 +17,7 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Throwable;
 
@@ -26,6 +27,7 @@ class EditSaleReturnInvoice extends EditRecord
 
     protected static string $resource = SaleReturnInvoiceResource::class;
 
+    #[Locked]
     public bool $shouldFinalize = false;
 
     #[On('cash-shift-updated')]
@@ -34,12 +36,14 @@ class EditSaleReturnInvoice extends EditRecord
         $storeId = $this->data['store_id'] ?? $this->record?->store_id ?? Auth::user()?->store_id;
         $methodValue = SaleReturnInvoiceForm::normalizePaymentMethodValue($this->data['refund_method'] ?? null);
 
-        if ($methodValue === PaymentMethod::Cash->value && SaleReturnInvoiceForm::hasActiveShiftForStore($storeId)) {
-            if (blank($this->data['refund_cash_source'] ?? null)) {
-                $this->data['refund_cash_source'] = CashSource::Drawer->value;
-            }
-        } else {
+        if ($methodValue !== PaymentMethod::Cash->value) {
             $this->data['refund_cash_source'] = null;
+
+            return;
+        }
+
+        if (SaleReturnInvoiceForm::hasActiveShiftForStore($storeId) && blank($this->data['refund_cash_source'] ?? null)) {
+            $this->data['refund_cash_source'] = CashSource::Drawer->value;
         }
     }
 
@@ -79,10 +83,9 @@ class EditSaleReturnInvoice extends EditRecord
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        $storeId = $data['store_id'] ?? $this->record?->store_id ?? Auth::user()?->store_id;
         $methodValue = SaleReturnInvoiceForm::normalizePaymentMethodValue($data['refund_method'] ?? null);
 
-        if ($methodValue !== PaymentMethod::Cash->value || ! SaleReturnInvoiceForm::hasActiveShiftForStore($storeId)) {
+        if ($methodValue !== PaymentMethod::Cash->value) {
             $data['refund_cash_source'] = null;
         }
 

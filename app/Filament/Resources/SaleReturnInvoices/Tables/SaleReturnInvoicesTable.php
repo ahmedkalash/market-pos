@@ -8,7 +8,6 @@ use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\BusinessLogicException;
 use App\Filament\Resources\CashShifts\CashShiftResource;
-use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
@@ -21,9 +20,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Support\Exceptions\Halt;
@@ -35,7 +32,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -385,10 +381,10 @@ class SaleReturnInvoicesTable
                     self::makeFinalizeAction(
                         logContextPrefix: 'Sale Return Table',
                         label: __('sale_invoice.finalize'),
-                        modalHeading: __('sale_invoice.finalize'),
+                        modalHeading: __('sale_return.finalize_confirm_title'),
                         modalDescription: __('sale_return.finalize_confirmation'),
                         icon: 'heroicon-o-check-circle',
-                        successNotificationTitle: __('sale_invoice.finalized_success'),
+                        successNotificationTitle: __('sale_return.finalize_success'),
                     ),
                     ViewAction::make()
                         ->authorize('view_sale_return'),
@@ -414,8 +410,7 @@ class SaleReturnInvoicesTable
     }
 
     /**
-     * Reusable finalize action shared between the sale return table and detail view,
-     * allowing users to resolve missing or conflicting cash sources directly inside the modal.
+     * Reusable finalize action shared between the sale return table and detail view.
      */
     public static function makeFinalizeAction(
         string $logContextPrefix,
@@ -436,43 +431,9 @@ class SaleReturnInvoicesTable
             ->requiresConfirmation()
             ->authorize('finalize_sale_return')
             ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized())
-            ->schema(function (SaleReturnInvoice $record): array {
-                $isCashReturn = $record->refund_method === PaymentMethod::Cash;
-                $hasOpenShift = $isCashReturn && SaleReturnInvoiceForm::hasActiveShiftForStore($record->store_id);
-                $needsCashSource = $isCashReturn && $record->refund_cash_source === null && $hasOpenShift;
-                $canSwitchToSafe = $isCashReturn
-                    && $record->refund_cash_source === CashSource::Drawer
-                    && ! $hasOpenShift
-                    && ! ($record->store?->requiresBackOfficeOpenShift() ?? false);
-
-                return [
-                    Select::make('refund_cash_source')
-                        ->label(__('sale_return.refund_cash_source'))
-                        ->helperText(__('sale_return.refund_cash_source_helper'))
-                        ->options(CashSource::class)
-                        ->default(CashSource::Drawer->value)
-                        ->native(false)
-                        ->visible($needsCashSource)
-                        ->required($needsCashSource),
-
-                    Toggle::make('switch_to_store_safe')
-                        ->label(__('sale_return.switch_to_store_safe'))
-                        ->helperText(__('sale_return.switch_to_store_safe_helper'))
-                        ->default(false)
-                        ->visible($canSwitchToSafe),
-                ];
-            })
-            ->action(function (SaleReturnInvoice $record, array $data) use ($logContextPrefix, $afterFinalize): void {
+            ->action(function (SaleReturnInvoice $record) use ($logContextPrefix, $afterFinalize): void {
                 try {
-                    DB::transaction(function () use ($record, $data): void {
-                        if (filled($data['refund_cash_source'] ?? null)) {
-                            $record->update(['refund_cash_source' => $data['refund_cash_source']]);
-                        } elseif (! empty($data['switch_to_store_safe'])) {
-                            $record->update(['refund_cash_source' => CashSource::StoreSafe]);
-                        }
-
-                        SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id());
-                    });
+                    SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id());
                 } catch (BusinessLogicException|\RuntimeException $e) {
                     Log::warning("{$logContextPrefix} Finalize Rejected", [
                         'company_id' => $record->company_id,

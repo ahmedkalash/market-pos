@@ -13,10 +13,14 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\On;
 
 class CashMovementsRelationManager extends RelationManager
 {
     protected static string $relationship = 'movements';
+
+    #[On('cash-shift-updated')]
+    public function refreshMovements(): void {}
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
     {

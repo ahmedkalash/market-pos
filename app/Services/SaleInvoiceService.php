@@ -13,6 +13,7 @@ use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\SaleReturnException;
 use App\Models\CashShift;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -498,11 +499,20 @@ class SaleInvoiceService
 
             $cashShiftService->assertShiftRequirementMet((int) $return->store_id, $activeShift, SaleChannel::BackOffice);
 
+            if ($return->refund_method === null) {
+                throw SaleReturnException::refundMethodRequired();
+            }
+
             $resolvedCashSource = $this->resolveReturnCashSource($return, $activeShift);
 
             if ($return->original_invoice_id) {
                 // Lock the original invoice to serialize any concurrent returns for this invoice
-                SaleInvoice::lockForUpdate()->findOrFail($return->original_invoice_id);
+                /** @var SaleInvoice $originalInvoice */
+                $originalInvoice = SaleInvoice::lockForUpdate()->findOrFail($return->original_invoice_id);
+
+                if (! $originalInvoice->isFinalized()) {
+                    throw SaleReturnException::originalInvoiceNotFinalized();
+                }
             }
 
             $return->load('items.variant.product', 'originalInvoice.items', 'extraItems');
@@ -548,31 +558,24 @@ class SaleInvoiceService
     }
 
     /**
-     * Enforce cash source invariants (N4, N5, N10) when finalizing a sale return.
+     * Enforce cash source rules when finalizing a sale return.
+     *
+     * Cash source (`Drawer` vs. `StoreSafe`) is only tracked when a cash return
+     * is finalized under an open shift.
      *
      * @throws CashShiftException
      */
     private function resolveReturnCashSource(SaleReturnInvoice $return, ?CashShift $activeShift): ?CashSource
     {
-        if ($return->refund_method !== PaymentMethod::Cash) {
+        if ($return->refund_method !== PaymentMethod::Cash || $activeShift === null) {
             return null;
         }
 
-        $cashSource = $return->refund_cash_source;
-
-        if ($activeShift !== null) {
-            if ($cashSource === null) {
-                throw CashShiftException::cashSourceRequiredForOpenShift();
-            }
-
-            return $cashSource;
+        if ($return->refund_cash_source === null) {
+            throw CashShiftException::cashSourceRequiredForOpenShift();
         }
 
-        if ($cashSource === CashSource::Drawer) {
-            throw CashShiftException::drawerRefundRequiresOpenShift();
-        }
-
-        return $cashSource;
+        return $return->refund_cash_source;
     }
 
     private function syncInvoiceReturnStatus(SaleInvoice $invoice): void

@@ -38,6 +38,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Mockery;
 use RuntimeException;
@@ -380,16 +381,39 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertCanSeeTableRecords([$cardReturn])
             ->assertCanNotSeeTableRecords([$cashDraft, $legacyReturn]);
 
-        // Real N5 BusinessLogicException inside Table finalize -> warning log + rollback
+        // Real N10 BusinessLogicException inside Table finalize (null cash source with open shift) -> warning log + rollback
+        $shift = CashShiftService::make()->openShift($this->store->id, $this->user->id, 200.00);
+        $nullSourceDraft = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => null,
+            'total_refund_amount' => 100.00,
+        ]);
+        SaleReturnInvoiceItem::factory()->create([
+            'sale_return_invoice_id' => $nullSourceDraft->id,
+            'original_item_id' => $invoiceItem->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 1,
+            'unit_price' => 100,
+            'effective_unit_refund' => 100,
+            'item_refund_total' => 100,
+        ]);
+
         Log::spy();
         Livewire::test(ListSaleReturnInvoices::class)
-            ->callAction(TestAction::make('finalize')->table($cashDraft))
+            ->callAction(TestAction::make('finalize')->table($nullSourceDraft))
             ->assertNotified(__('sale_return.finalize_failed'));
-        $this->assertSame(SaleReturnStatus::Draft, $cashDraft->fresh()->status);
+        $this->assertSame(SaleReturnStatus::Draft, $nullSourceDraft->fresh()->status);
         Log::shouldHaveReceived('warning')
             ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Table Finalize Rejected'
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
+
+        CashShiftService::make()->closeShift($shift, $this->user->id, 200.00);
 
         // Unexpected Throwable inside View finalize -> error log + reported + generic message
         $rawException = new \Exception('SQLSTATE[40001]: secret return trace');
@@ -446,6 +470,9 @@ class SaleReturnInvoiceResourceTest extends TestCase
 
         Exceptions::fake();
 
+        $createFinalizeAction = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
         Livewire::test(CreateSaleReturnInvoice::class)
             ->fillForm([
                 'invoice_number_input' => $invoice->invoice_number,
@@ -467,8 +494,7 @@ class SaleReturnInvoiceResourceTest extends TestCase
                     ],
                 ],
             ])
-            ->set('shouldFinalize', true)
-            ->call('create')
+            ->callAction($createFinalizeAction)
             ->assertNotified(__('sale_return.finalize_failed'));
 
         Exceptions::assertReported(\Exception::class);
@@ -629,7 +655,7 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertDontSee($expectedShiftUrl, escape: false);
     }
 
-    public function test_finalize_modal_resolves_missing_or_conflicting_cash_source_inline(): void
+    public function test_simplified_cash_source_rule_across_table_view_and_edit_pages(): void
     {
         $this->actingAs($this->user);
 
@@ -655,14 +681,14 @@ class SaleReturnInvoiceResourceTest extends TestCase
             'line_total' => 500,
         ]);
 
-        $makeCashDraft = function (?CashSource $source) use ($customer, $invoice, $invoiceItem, $variant): SaleReturnInvoice {
+        $makeCashDraft = function (?CashSource $source, ?PaymentMethod $method = PaymentMethod::Cash) use ($customer, $invoice, $invoiceItem, $variant): SaleReturnInvoice {
             $draft = SaleReturnInvoice::factory()->create([
                 'company_id' => $this->company->id,
                 'store_id' => $this->store->id,
                 'customer_id' => $customer->id,
                 'original_invoice_id' => $invoice->id,
                 'status' => SaleReturnStatus::Draft,
-                'refund_method' => PaymentMethod::Cash,
+                'refund_method' => $method,
                 'refund_cash_source' => $source,
                 'total_refund_amount' => 50.00,
             ]);
@@ -679,57 +705,90 @@ class SaleReturnInvoiceResourceTest extends TestCase
             return $draft;
         };
 
-        // Case 1: Draft with refund_cash_source = null, shift is NOW open -> choose StoreSafe in Table finalize modal
-        $nullSourceDraft = $makeCashDraft(null);
+        // 1. Open shift + null refund_cash_source -> plain modal rejects cleanly (no inline select)
         $shift = CashShiftService::make()->openShift($this->store->id, $this->user->id, 200.00);
+        $nullSourceDraft = $makeCashDraft(null);
 
         Livewire::test(ListSaleReturnInvoices::class)
-            ->callAction(TestAction::make('finalize')->table($nullSourceDraft), [
-                'refund_cash_source' => CashSource::StoreSafe->value,
-            ])
-            ->assertHasNoActionErrors()
-            ->assertNotified(__('sale_invoice.finalized_success'));
-
-        $nullSourceDraft->refresh();
-        $this->assertSame(SaleReturnStatus::Finalized, $nullSourceDraft->status);
-        $this->assertSame(CashSource::StoreSafe, $nullSourceDraft->refund_cash_source);
-        $this->assertSame($shift->id, $nullSourceDraft->cash_shift_id);
-
-        // Close shift so remaining cases test "no open shift"
-        CashShiftService::make()->closeShift($shift, $this->user->id, 200.00);
-
-        // Case 2: Draft with Drawer, no open shift, back_office_require_open_shift = false, toggle OFF -> rejected (N5)
-        $drawerDraftRejected = $makeCashDraft(CashSource::Drawer);
-        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerDraftRejected->getKey()])
-            ->callAction('finalize', [
-                'switch_to_store_safe' => false,
-            ])
+            ->callAction(TestAction::make('finalize')->table($nullSourceDraft))
             ->assertNotified(__('sale_return.finalize_failed'));
-        $this->assertSame(SaleReturnStatus::Draft, $drawerDraftRejected->fresh()->status);
-        $this->assertSame(CashSource::Drawer, $drawerDraftRejected->fresh()->refund_cash_source);
+        $this->assertSame(SaleReturnStatus::Draft, $nullSourceDraft->fresh()->status);
 
-        // Case 3: Same scenario, toggle ON -> switches to StoreSafe and finalizes cleanly from View page
-        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerDraftRejected->getKey()])
-            ->callAction('finalize', [
-                'switch_to_store_safe' => true,
-            ])
+        // 2. Open shift + null refund_method -> rejected unconditionally
+        $nullMethodDraft = $makeCashDraft(null, null);
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $nullMethodDraft->getKey()])
+            ->callAction('finalize')
+            ->assertNotified(__('sale_return.finalize_failed'));
+        $this->assertSame(SaleReturnStatus::Draft, $nullMethodDraft->fresh()->status);
+
+        // 3. EditSaleReturnInvoice preserves StoreSafe across shift close -> reopen events (H3)
+        $safeDraft = $makeCashDraft(CashSource::StoreSafe);
+        $editComponent = Livewire::test(EditSaleReturnInvoice::class, ['record' => $safeDraft->getKey()])
+            ->assertFormFieldDisabled('invoice_number_input')
+            ->assertFormSet(['refund_cash_source' => CashSource::StoreSafe]);
+
+        CashShiftService::make()->closeShift($shift, $this->user->id, 200.00);
+        $editComponent->dispatch('cash-shift-updated');
+        $shift2 = CashShiftService::make()->openShift($this->store->id, $this->user->id, 200.00);
+        $editComponent->dispatch('cash-shift-updated')
+            ->assertFormSet(['refund_cash_source' => CashSource::StoreSafe]);
+
+        // 4. EditSaleReturnInvoice without open shift preserves StoreSafe on Draft save, clears on non-cash method
+        CashShiftService::make()->closeShift($shift2, $this->user->id, 200.00);
+        Livewire::test(EditSaleReturnInvoice::class, ['record' => $safeDraft->getKey()])
+            ->fillForm(['notes' => 'Updated note without shift'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame(CashSource::StoreSafe, $safeDraft->fresh()->refund_cash_source);
+
+        Livewire::test(EditSaleReturnInvoice::class, ['record' => $safeDraft->getKey()])
+            ->fillForm(['refund_method' => PaymentMethod::Card->value])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertNull($safeDraft->fresh()->refund_cash_source);
+
+        // 5. Finalizing Drawer draft from Table without open shift succeeds, clears cash source, and shows sale_return toast (M5)
+        $drawerDraft = $makeCashDraft(CashSource::Drawer);
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->callAction(TestAction::make('finalize')->table($drawerDraft))
             ->assertHasNoActionErrors()
             ->assertNotified(__('sale_return.finalize_success'));
-        $drawerDraftRejected->refresh();
-        $this->assertSame(SaleReturnStatus::Finalized, $drawerDraftRejected->status);
-        $this->assertSame(CashSource::StoreSafe, $drawerDraftRejected->refund_cash_source);
-        $this->assertNull($drawerDraftRejected->cash_shift_id);
 
-        // Case 4: back_office_require_open_shift = true -> switch_to_store_safe stays hidden and finalize rejects
+        $drawerDraft->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $drawerDraft->status);
+        $this->assertNull($drawerDraft->cash_shift_id);
+        $this->assertNull($drawerDraft->refund_cash_source);
+
+        // 6. Finalizing StoreSafe draft from View without open shift clears cash source to null
+        $safeDraftForView = $makeCashDraft(CashSource::StoreSafe);
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $safeDraftForView->getKey()])
+            ->callAction('finalize')
+            ->assertHasNoActionErrors()
+            ->assertNotified(__('sale_return.finalize_success'));
+        $safeDraftForView->refresh();
+        $this->assertSame(SaleReturnStatus::Finalized, $safeDraftForView->status);
+        $this->assertNull($safeDraftForView->cash_shift_id);
+        $this->assertNull($safeDraftForView->refund_cash_source);
+
+        // 7. Already-finalized Drawer return hides table finalize action and stays immutable on re-finalize (H2)
+        $shift3 = CashShiftService::make()->openShift($this->store->id, $this->user->id, 200.00);
+        $finalizedDrawer = $makeCashDraft(CashSource::Drawer);
+        SaleInvoiceService::make()->finalizeReturn($finalizedDrawer, userId: $this->user->id);
+        CashShiftService::make()->closeShift($shift3, $this->user->id, 150.00);
+
+        Livewire::test(ListSaleReturnInvoices::class)
+            ->assertActionHidden(TestAction::make('finalize')->table($finalizedDrawer));
+        SaleInvoiceService::make()->finalizeReturn($finalizedDrawer, userId: $this->user->id);
+        $this->assertSame(CashSource::Drawer, $finalizedDrawer->fresh()->refund_cash_source);
+        $this->assertSame($shift3->id, $finalizedDrawer->fresh()->cash_shift_id);
+
+        // 8. When back_office_require_open_shift = true, Table/View finalize rejects without shift
         $this->store->update(['back_office_require_open_shift' => true]);
-        $drawerDraftBlocked = $makeCashDraft(CashSource::Drawer);
-
-        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $drawerDraftBlocked->getKey()])
-            ->mountAction('finalize')
-            ->assertFormFieldHidden('switch_to_store_safe')
-            ->callMountedAction()
+        $blockedDraft = $makeCashDraft(CashSource::Drawer);
+        Livewire::test(ViewSaleReturnInvoice::class, ['record' => $blockedDraft->getKey()])
+            ->callAction('finalize')
             ->assertNotified(__('sale_return.finalize_failed'));
-        $this->assertSame(SaleReturnStatus::Draft, $drawerDraftBlocked->fresh()->status);
+        $this->assertSame(SaleReturnStatus::Draft, $blockedDraft->fresh()->status);
     }
 
     public function test_can_create_and_finalize_sale_return_for_walk_in_customer_invoice(): void
@@ -759,6 +818,9 @@ class SaleReturnInvoiceResourceTest extends TestCase
             'line_total' => 200,
         ]);
 
+        $createFinalizeAction = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
         Livewire::test(CreateSaleReturnInvoice::class)
             ->fillForm([
                 'invoice_number_input' => $walkInInvoice->invoice_number,
@@ -779,8 +841,7 @@ class SaleReturnInvoiceResourceTest extends TestCase
                     ],
                 ],
             ])
-            ->set('shouldFinalize', true)
-            ->call('create')
+            ->callAction($createFinalizeAction)
             ->assertHasNoFormErrors();
 
         $returnInvoice = SaleReturnInvoice::query()
@@ -880,5 +941,109 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertNotified(__('app.validation_error'))
             ->assertActionNotMounted('finalize')
             ->assertSet('shouldFinalize', false);
+    }
+
+    public function test_should_finalize_is_locked_and_user_without_finalize_permission_cannot_finalize(): void
+    {
+        $product = Product::factory()->create(['company_id' => $this->company->id, 'store_id' => $this->store->id]);
+        $variant = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $product->id,
+        ]);
+        $invoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'customer_id' => null,
+        ]);
+        $invoiceItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $variant->id,
+            'quantity' => 2,
+            'unit_price' => 50,
+            'line_total' => 100,
+        ]);
+
+        $draftOnlyUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+        $draftOnlyUser->givePermissionTo(['view_any_sale_return', 'view_sale_return', 'create_sale_return', 'update_sale_return']);
+        $this->actingAs($draftOnlyUser);
+
+        $createFinalizeAction = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
+        // Action is hidden/excluded for user without finalize_sale_return
+        Livewire::test(CreateSaleReturnInvoice::class)
+            ->assertActionDoesNotExist($createFinalizeAction)
+            ->assertDontSee(__('sale_return.create_and_finalize'));
+
+        // Tampering with locked shouldFinalize throws on both Create and Edit
+        $saved = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'original_invoice_id' => $invoice->id,
+            'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Cash,
+        ]);
+
+        foreach ([
+            fn () => Livewire::test(CreateSaleReturnInvoice::class)->set('shouldFinalize', true),
+            fn () => Livewire::test(EditSaleReturnInvoice::class, ['record' => $saved->getKey()])->set('shouldFinalize', true),
+        ] as $tamper) {
+            try {
+                $tamper();
+                $this->fail('Expected CannotUpdateLockedPropertyException for shouldFinalize.');
+            } catch (CannotUpdateLockedPropertyException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        // Direct call to create saves Draft only (never finalizes)
+        Livewire::test(CreateSaleReturnInvoice::class)
+            ->fillForm([
+                'invoice_number_input' => $invoice->invoice_number,
+                'store_id' => $this->store->id,
+                'refund_method' => PaymentMethod::Cash->value,
+                'return_reason' => 'Draft only',
+                'items' => [
+                    [
+                        'original_item_id' => $invoiceItem->id,
+                        'product_variant_id' => $variant->id,
+                        'max_returnable' => 2,
+                        'quantity' => 1,
+                        'unit_price' => 50,
+                        'unit_discount_amount' => 0,
+                        'unit_prorated_global_discount' => 0,
+                        'effective_unit_refund' => 50,
+                        'item_refund_total' => 50,
+                    ],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = SaleReturnInvoice::query()->where('id', '!=', $saved->id)->firstOrFail();
+        $this->assertSame(SaleReturnStatus::Draft, $created->status);
+    }
+
+    public function test_query_string_original_invoice_id_ignores_unfinalized_draft_invoice(): void
+    {
+        $this->actingAs($this->user);
+
+        $draftInvoice = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'status' => SaleInvoiceStatus::Draft,
+        ]);
+
+        request()->merge(['original_invoice_id' => $draftInvoice->id]);
+
+        Livewire::test(CreateSaleReturnInvoice::class)
+            ->assertFormSet([
+                'invoice_number_input' => null,
+                'customer_id' => null,
+            ]);
     }
 }

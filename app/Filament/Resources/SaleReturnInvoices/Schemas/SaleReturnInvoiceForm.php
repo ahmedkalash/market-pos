@@ -115,6 +115,7 @@ class SaleReturnInvoiceForm
                                         }
                                     })
                                     ->formatStateUsing(fn ($state, $record) => $record ? $record->originalInvoice?->invoice_number : $state)
+                                    ->disabled(fn (string $operation): bool => $operation === 'edit')
                                     ->dehydrated(false)
                                     ->columnSpan(1),
 
@@ -743,12 +744,16 @@ class SaleReturnInvoiceForm
         }
 
         if (app()->runningUnitTests()) {
-            return SaleInvoice::query()->find($invoiceId);
+            return SaleInvoice::query()->returnable()->find($invoiceId);
         }
 
-        static $cache = [];
+        $cacheKey = 'cached_returnable_invoice_'.(Auth::id() ?? 0).'_'.$invoiceId;
 
-        return $cache[$invoiceId] ??= SaleInvoice::query()->find($invoiceId);
+        if (! request()->attributes->has($cacheKey)) {
+            request()->attributes->set($cacheKey, SaleInvoice::query()->returnable()->find($invoiceId));
+        }
+
+        return request()->attributes->get($cacheKey);
     }
 
     /**
