@@ -38,7 +38,6 @@ use App\Services\SaleInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class SaleReturnCashShiftIntegrationTest extends TestCase
@@ -655,13 +654,12 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
         $this->assertSame([$returnTwo->id], $shiftTwoIds);
     }
 
-    public function test_get_shift_breakdown_logs_warnings_for_unrecognized_values_and_computes_exact_totals(): void
+    public function test_get_shift_breakdown_reconciles_all_channels_and_fails_loudly_on_missing_cash_source(): void
     {
         $this->actingAs($this->managerA);
 
         $shift = CashShiftService::make()->openShift($this->storeA->id, $this->managerA->id, 100.00);
 
-        // Cash sale + Card sale + unrecognized raw payment_method sale
         SaleInvoice::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->storeA->id,
@@ -686,21 +684,7 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
             'finalized_by' => $this->managerA->id,
             'created_by' => $this->managerA->id,
         ]);
-        $weirdSale = SaleInvoice::factory()->create([
-            'company_id' => $this->company->id,
-            'store_id' => $this->storeA->id,
-            'customer_id' => $this->customer->id,
-            'cash_shift_id' => $shift->id,
-            'status' => SaleInvoiceStatus::Finalized,
-            'payment_method' => PaymentMethod::Cash,
-            'total_amount' => 15.00,
-            'finalized_at' => now(),
-            'finalized_by' => $this->managerA->id,
-            'created_by' => $this->managerA->id,
-        ]);
-        DB::table('sale_invoices')->where('id', $weirdSale->id)->update(['payment_method' => 'legacy_crypto']);
 
-        // Cash in + Cash drop + unrecognized raw movement type
         CashMovement::query()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->storeA->id,
@@ -719,18 +703,7 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
             'amount' => 30.00,
             'reason' => 'Mid-day drop',
         ]);
-        $weirdMovement = CashMovement::query()->create([
-            'company_id' => $this->company->id,
-            'store_id' => $this->storeA->id,
-            'cash_shift_id' => $shift->id,
-            'user_id' => $this->managerA->id,
-            'type' => CashMovementType::CashIn,
-            'amount' => 10.00,
-            'reason' => 'Legacy',
-        ]);
-        DB::table('cash_movements')->where('id', $weirdMovement->id)->update(['type' => 'legacy_adjustment']);
 
-        // Returns across drawer, store safe, card, mobile wallet, instapay, missing cash source, and unrecognized refund method
         ['invoice' => $invoice, 'item' => $origItem] = $this->createFinalizedInvoice($this->storeA, $this->variantA, 20.0, 100.0);
 
         $drawerReturn = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 1.0, 40.0);
@@ -748,45 +721,33 @@ class SaleReturnCashShiftIntegrationTest extends TestCase
         $instapayReturn = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Instapay, null, 1.0, 7.5);
         SaleInvoiceService::make()->finalizeReturn($instapayReturn, $this->managerA->id);
 
-        $missingSourceReturn = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Cash, CashSource::Drawer, 1.0, 5.0);
-        SaleInvoiceService::make()->finalizeReturn($missingSourceReturn, $this->managerA->id);
-        DB::table('sale_return_invoices')->where('id', $missingSourceReturn->id)->update(['refund_cash_source' => null]);
-
-        $weirdReturn = $this->createDraftReturn($this->storeA, $invoice, $origItem, $this->variantA, PaymentMethod::Card, null, 1.0, 9.0);
-        SaleInvoiceService::make()->finalizeReturn($weirdReturn, $this->managerA->id);
-        DB::table('sale_return_invoices')->where('id', $weirdReturn->id)->update(['refund_method' => 'legacy_voucher']);
-
-        $loggedMessages = [];
-        Log::shouldReceive('warning')
-            ->times(4)
-            ->andReturnUsing(function (string $message) use (&$loggedMessages): void {
-                $loggedMessages[] = $message;
-            });
-
         $breakdown = CashShiftService::make()->getShiftBreakdown($shift);
 
         $this->assertSame(100.0, $breakdown['opening_float']);
         $this->assertSame(200.0, $breakdown['cash_sales']);
         $this->assertSame(80.0, $breakdown['card_sales']);
-        $this->assertSame(295.0, $breakdown['total_sales']);
-        $this->assertSame(3, $breakdown['invoices_count']);
+        $this->assertSame(280.0, $breakdown['total_sales']);
+        $this->assertSame(2, $breakdown['invoices_count']);
         $this->assertSame(50.0, $breakdown['cash_in']);
         $this->assertSame(30.0, $breakdown['cash_drop']);
         $this->assertSame(20.0, $breakdown['net_cash_movements']);
-        $this->assertSame(3, $breakdown['movements_count']);
+        $this->assertSame(2, $breakdown['movements_count']);
         $this->assertSame(40.0, $breakdown['cash_refund_drawer']);
         $this->assertSame(25.0, $breakdown['cash_refund_store_safe']);
         $this->assertSame(20.0, $breakdown['card_refunds']);
         $this->assertSame(12.5, $breakdown['mobile_wallet_refunds']);
         $this->assertSame(7.5, $breakdown['instapay_refunds']);
-        $this->assertSame(119.0, $breakdown['total_refunds']);
-        $this->assertSame(7, $breakdown['returns_count']);
+        $this->assertSame(105.0, $breakdown['total_refunds']);
+        $this->assertSame(5, $breakdown['returns_count']);
         // Expected cash: 100 float + 200 cash sales + 50 cash in - 30 cash drop - 40 drawer refund = 280
         $this->assertSame(280.0, $breakdown['expected_cash']);
 
-        $this->assertContains('Unrecognized payment_method encountered in CashShiftService::getShiftBreakdown', $loggedMessages);
-        $this->assertContains('Unrecognized cash_movement type encountered in CashShiftService::getShiftBreakdown', $loggedMessages);
-        $this->assertContains('Unrecognized or missing refund_cash_source encountered in CashShiftService::getShiftBreakdown', $loggedMessages);
-        $this->assertContains('Unrecognized refund_method encountered in CashShiftService::getShiftBreakdown', $loggedMessages);
+        // Now corrupt a finalized Cash return in DB so refund_cash_source is null → must fail loudly
+        DB::table('sale_return_invoices')->where('id', $drawerReturn->id)->update(['refund_cash_source' => null]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unrecognized or missing refund_cash_source [null]');
+
+        CashShiftService::make()->getShiftBreakdown($shift);
     }
 }

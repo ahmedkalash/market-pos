@@ -497,6 +497,7 @@ class SaleInvoiceService
                 throw new \RuntimeException(__('sale_return.no_items_or_extras'));
             }
 
+            // Intentional (D1): all sale returns (including POS F9 launches) follow back_office_require_open_shift under the 2-key model.
             $cashShiftService->assertShiftRequirementMet((int) $return->store_id, $activeShift, SaleChannel::BackOffice);
 
             if ($return->refund_method === null) {
@@ -560,8 +561,8 @@ class SaleInvoiceService
     /**
      * Enforce cash source rules when finalizing a sale return.
      *
-     * Cash source (`Drawer` vs. `StoreSafe`) is only tracked when a cash return
-     * is finalized under an open shift.
+     * Intentional (D2): cash source (`Drawer` vs. `StoreSafe`) is only tracked when a cash return
+     * is finalized under an open shift; finalizing without an open shift clears it to `null`.
      *
      * @throws CashShiftException
      */

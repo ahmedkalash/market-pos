@@ -31,7 +31,6 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class CashShiftServiceTest extends TestCase
@@ -565,15 +564,12 @@ class CashShiftServiceTest extends TestCase
         $this->assertSame('0.00', $closedPrecision->variance);
     }
 
-    public function test_get_shift_breakdown_logs_warning_and_preserves_totals_for_unrecognized_db_enum_values(): void
+    public function test_get_shift_breakdown_fails_loudly_on_unrecognized_payment_method(): void
     {
         $this->actingAs($this->cashierA);
         $service = CashShiftService::make();
         $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
 
-        $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0); // 100.00 Cash
-
-        // Simulate future/legacy unrecognized enum values persisted directly in VARCHAR columns
         DB::table('sale_invoices')->insert([
             'company_id' => $this->company->id,
             'store_id' => $this->store->id,
@@ -590,6 +586,18 @@ class CashShiftServiceTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unrecognized payment_method [bank_transfer_future]');
+
+        $service->getShiftBreakdown($shift);
+    }
+
+    public function test_get_shift_breakdown_fails_loudly_on_unrecognized_cash_movement_type(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+
         DB::table('cash_movements')->insert([
             'company_id' => $this->company->id,
             'store_id' => $this->store->id,
@@ -602,16 +610,10 @@ class CashShiftServiceTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        Log::spy();
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unrecognized cash_movement type [future_adjustment_type]');
 
-        $breakdown = $service->getShiftBreakdown($shift);
-
-        $this->assertSame(100.00, $breakdown['cash_sales']);
-        $this->assertSame(350.00, $breakdown['total_sales']);
-        $this->assertSame(2, $breakdown['invoices_count']);
-        $this->assertSame(1, $breakdown['movements_count']);
-
-        Log::shouldHaveReceived('warning')->twice();
+        $service->getShiftBreakdown($shift);
     }
 
     public function test_get_shift_breakdown_reconciles_all_sales_movements_and_return_refund_channels_and_ignores_noise(): void
@@ -679,66 +681,115 @@ class CashShiftServiceTest extends TestCase
         $this->assertSame('-9.25', $closed->variance);
     }
 
-    public function test_get_shift_breakdown_logs_warning_for_unrecognized_return_enum_values_without_throwing(): void
+    public function test_get_shift_breakdown_fails_loudly_on_unrecognized_return_refund_method(): void
     {
         $this->actingAs($this->cashierA);
         $service = CashShiftService::make();
         $shift = $service->openShift($this->store->id, $this->cashierA->id, 200.00);
-        $invoice = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0); // 100.00 Cash
+        $invoice = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
 
         DB::table('sale_return_invoices')->insert([
-            [
-                'company_id' => $this->company->id,
-                'store_id' => $this->store->id,
-                'cash_shift_id' => $shift->id,
-                'original_invoice_id' => $invoice->id,
-                'return_number' => 'SR-UNKNOWN-METHOD',
-                'status' => SaleReturnStatus::Finalized->value,
-                'refund_method' => 'crypto_future',
-                'refund_cash_source' => null,
-                'return_reason' => 'Test',
-                'items_refund_total' => 50.00,
-                'extra_items_total' => 0.00,
-                'total_refund_amount' => 50.00,
-                'returned_at' => now()->toDateString(),
-                'finalized_at' => now(),
-                'finalized_by' => $this->cashierA->id,
-                'created_by' => $this->cashierA->id,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'company_id' => $this->company->id,
-                'store_id' => $this->store->id,
-                'cash_shift_id' => $shift->id,
-                'original_invoice_id' => $invoice->id,
-                'return_number' => 'SR-UNKNOWN-SOURCE',
-                'status' => SaleReturnStatus::Finalized->value,
-                'refund_method' => PaymentMethod::Cash->value,
-                'refund_cash_source' => 'future_vault',
-                'return_reason' => 'Test',
-                'items_refund_total' => 25.00,
-                'extra_items_total' => 0.00,
-                'total_refund_amount' => 25.00,
-                'returned_at' => now()->toDateString(),
-                'finalized_at' => now(),
-                'finalized_by' => $this->cashierA->id,
-                'created_by' => $this->cashierA->id,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'return_number' => 'SR-UNKNOWN-METHOD',
+            'status' => SaleReturnStatus::Finalized->value,
+            'refund_method' => 'crypto_future',
+            'refund_cash_source' => null,
+            'return_reason' => 'Test',
+            'items_refund_total' => 50.00,
+            'extra_items_total' => 0.00,
+            'total_refund_amount' => 50.00,
+            'returned_at' => now()->toDateString(),
+            'finalized_at' => now(),
+            'finalized_by' => $this->cashierA->id,
+            'created_by' => $this->cashierA->id,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
-        Log::spy();
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unrecognized or missing refund_method [crypto_future]');
 
-        $breakdown = $service->getShiftBreakdown($shift);
+        $service->getShiftBreakdown($shift);
+    }
 
-        $this->assertSame(75.00, $breakdown['total_refunds']);
-        $this->assertSame(2, $breakdown['returns_count']);
-        $this->assertSame(0.0, $breakdown['cash_refund_drawer']);
-        $this->assertSame(0.0, $breakdown['cash_refund_store_safe']);
-        $this->assertSame(300.00, $breakdown['expected_cash']);
+    public function test_get_shift_breakdown_fails_loudly_on_unrecognized_or_missing_return_cash_source(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 200.00);
+        $invoice = $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
 
-        Log::shouldHaveReceived('warning')->twice();
+        DB::table('sale_return_invoices')->insert([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'cash_shift_id' => $shift->id,
+            'original_invoice_id' => $invoice->id,
+            'return_number' => 'SR-UNKNOWN-SOURCE',
+            'status' => SaleReturnStatus::Finalized->value,
+            'refund_method' => PaymentMethod::Cash->value,
+            'refund_cash_source' => 'future_vault',
+            'return_reason' => 'Test',
+            'items_refund_total' => 25.00,
+            'extra_items_total' => 0.00,
+            'total_refund_amount' => 25.00,
+            'returned_at' => now()->toDateString(),
+            'finalized_at' => now(),
+            'finalized_by' => $this->cashierA->id,
+            'created_by' => $this->cashierA->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unrecognized or missing refund_cash_source [future_vault]');
+
+        $service->getShiftBreakdown($shift);
+    }
+
+    public function test_cash_shift_variance_scopes_filter_correctly_and_exclude_null_variances(): void
+    {
+        $this->actingAs($this->manager);
+
+        $openShift = CashShift::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'user_id' => $this->cashierA->id,
+            'variance' => null,
+        ]);
+
+        $shortShift = CashShift::factory()->closed(474.50, 500.00)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'user_id' => $this->cashierA->id,
+        ]);
+
+        $overShift = CashShift::factory()->closed(512.00, 500.00)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'user_id' => $this->cashierB->id,
+        ]);
+
+        $balancedShift = CashShift::factory()->closed(500.00, 500.00)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'user_id' => $this->manager->id,
+        ]);
+
+        $this->assertSame([$shortShift->id], CashShift::query()->shortVariance()->pluck('id')->all());
+        $this->assertSame([$overShift->id], CashShift::query()->overVariance()->pluck('id')->all());
+        $this->assertSame([$balancedShift->id], CashShift::query()->balanced()->pluck('id')->all());
+        $this->assertEqualsCanonicalizing([$shortShift->id, $overShift->id], CashShift::query()->withDiscrepancy()->pluck('id')->all());
+
+        $this->assertSame([$shortShift->id], CashShift::query()->varianceState('short')->pluck('id')->all());
+        $this->assertSame([$overShift->id], CashShift::query()->varianceState('over')->pluck('id')->all());
+        $this->assertSame([$balancedShift->id], CashShift::query()->varianceState('balanced')->pluck('id')->all());
+        $this->assertEqualsCanonicalizing([$shortShift->id, $overShift->id], CashShift::query()->varianceState('non_zero')->pluck('id')->all());
+        $this->assertEqualsCanonicalizing(
+            [$openShift->id, $shortShift->id, $overShift->id, $balancedShift->id],
+            CashShift::query()->varianceState(null)->pluck('id')->all()
+        );
     }
 }

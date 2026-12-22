@@ -17,6 +17,7 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Throwable;
@@ -63,7 +64,12 @@ class EditSaleReturnInvoice extends EditRecord
                 ->icon('heroicon-o-check-circle')
                 ->requiresConfirmation()
                 ->modalHeading(__('sale_return.finalize_confirm_title'))
-                ->modalDescription(__('sale_return.finalize_confirm_body'))
+                ->modalDescription(fn (): string|HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
+                    baseDescription: __('sale_return.finalize_confirm_body'),
+                    storeId: $this->data['store_id'] ?? $this->record?->store_id,
+                    refundMethod: $this->data['refund_method'] ?? $this->record?->refund_method,
+                    refundCashSource: $this->data['refund_cash_source'] ?? $this->record?->refund_cash_source,
+                ))
                 ->authorize('finalize_sale_return')
                 ->mountUsing(function (): void {
                     $this->validateFormBeforeFinalizeConfirmation();

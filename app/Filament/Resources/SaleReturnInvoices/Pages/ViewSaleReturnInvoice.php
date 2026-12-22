@@ -4,6 +4,7 @@ namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 
 use App\Enums\InvoiceType;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
+use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Services\SaleInvoiceService;
 use App\Support\FinalizeActionRunner;
@@ -12,6 +13,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\HtmlString;
 
 class ViewSaleReturnInvoice extends ViewRecord
 {
@@ -31,7 +33,12 @@ class ViewSaleReturnInvoice extends ViewRecord
             Action::make('finalize')
                 ->label(__('app.finalize'))
                 ->modalHeading(__('sale_return.finalize_confirm_title'))
-                ->modalDescription(__('sale_return.finalize_confirm_body'))
+                ->modalDescription(fn (SaleReturnInvoice $record): string|HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
+                    baseDescription: __('sale_return.finalize_confirm_body'),
+                    storeId: $record->store_id,
+                    refundMethod: $record->refund_method,
+                    refundCashSource: $record->refund_cash_source,
+                ))
                 ->successNotificationTitle(__('sale_return.finalize_success'))
                 ->icon('heroicon-o-check-badge')
                 ->color('success')

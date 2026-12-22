@@ -7,6 +7,7 @@ use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Filament\Resources\CashShifts\CashShiftResource;
+use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
@@ -29,6 +30,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\HtmlString;
 
 class SaleReturnInvoicesTable
 {
@@ -72,6 +74,11 @@ class SaleReturnInvoicesTable
                     ->label(__('sale_return.refund_cash_source'))
                     ->badge()
                     ->placeholder('—')
+                    ->emptyTooltip(fn (SaleReturnInvoice $record): ?string => $record->isFinalized()
+                        && $record->refund_method === PaymentMethod::Cash
+                        && $record->refund_cash_source === null
+                        ? __('sale_return.cash_source_not_tracked_no_shift')
+                        : null)
                     ->sortable()
                     ->toggleable(),
                 TextColumn::make('cash_shift_id')
@@ -79,7 +86,7 @@ class SaleReturnInvoicesTable
                     ->formatStateUsing(fn (SaleReturnInvoice $record): ?string => $record->cashShift?->displayLabel())
                     ->badge()
                     ->color('info')
-                    ->placeholder('—')
+                    ->placeholder(__('cash_shift.no_linked_shift'))
                     ->url(
                         fn (SaleReturnInvoice $record): ?string => filled($record->cash_shift_id) && $user->can('view_cash_shift')
                             ? CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])
@@ -376,7 +383,12 @@ class SaleReturnInvoicesTable
                     Action::make('finalize')
                         ->label(__('sale_invoice.finalize'))
                         ->modalHeading(__('sale_return.finalize_confirm_title'))
-                        ->modalDescription(__('sale_return.finalize_confirmation'))
+                        ->modalDescription(fn (SaleReturnInvoice $record): string|HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
+                            baseDescription: __('sale_return.finalize_confirmation'),
+                            storeId: $record->store_id,
+                            refundMethod: $record->refund_method,
+                            refundCashSource: $record->refund_cash_source,
+                        ))
                         ->successNotificationTitle(__('sale_return.finalize_success'))
                         ->icon('heroicon-o-check-circle')
                         ->color('success')

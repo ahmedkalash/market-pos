@@ -426,20 +426,6 @@ settings
 
 ## current
 - [ ] Cash management open/close shift/register
-  - [ ] refactor getShiftBreakdown()  to meet clean code standards
-
-summarizeSales(CashShift $shift): array (~30 lines)
-summarizeCashMovements(CashShift $shift): array (~35 lines)
-summarizeReturns(CashShift $shift): array (~45 lines, using a clean match instead of the if / elseif chain)
-
-Then getShiftBreakdown() itself becomes ~35 lines that read like a short summary:
-
-call the 3 helpers,
-compute net_cash_movements and expected_cash,
-return the array.
-
-Same exact SQL queries, same return shape, same behavior — just properly structured and much easier to read and review. 
-
 - [] review front end 
   - blade, js, alpine
   - POS Math

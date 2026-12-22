@@ -65,4 +65,6 @@ return [
     'cash_source_required_for_open_shift' => 'Please edit this return and select a cash source (Drawer or Store Safe).',
     'refund_method_required' => 'Please edit this return and select a refund method before finalizing.',
     'original_invoice_not_finalized' => 'Cannot finalize a sale return for an unfinalized original sale invoice.',
+    'finalize_no_shift_clears_cash_source' => 'Note: You currently have no open shift. Finalizing now will not link this return to any shift and will clear the saved cash source.',
+    'cash_source_not_tracked_no_shift' => 'Not tracked (finalized without an open shift).',
 ];

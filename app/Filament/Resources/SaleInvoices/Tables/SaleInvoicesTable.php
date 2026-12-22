@@ -94,7 +94,7 @@ class SaleInvoicesTable
                     ->formatStateUsing(fn (SaleInvoice $record): ?string => $record->cashShift?->displayLabel())
                     ->badge()
                     ->color('info')
-                    ->placeholder('—')
+                    ->placeholder(__('cash_shift.no_linked_shift'))
                     ->url(
                         fn (SaleInvoice $record): ?string => filled($record->cash_shift_id) && $user->can('view_cash_shift')
                             ? CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])

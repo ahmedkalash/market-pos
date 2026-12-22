@@ -12,6 +12,7 @@ use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceItem;
 use App\Models\SaleReturnInvoice;
+use App\Models\Store;
 use App\Models\User;
 use App\Services\CashShiftService;
 use App\Services\SaleInvoiceService;
@@ -671,6 +672,47 @@ class SaleReturnInvoiceForm
         } else {
             $set('refund_cash_source', null);
         }
+    }
+
+    /**
+     * Build the finalize confirmation modal description, appending a notice when
+     * finalizing a cash return with a saved cash source outside an open shift.
+     */
+    public static function finalizeModalDescription(
+        string $baseDescription,
+        mixed $storeId,
+        mixed $refundMethod,
+        mixed $refundCashSource,
+    ): string|HtmlString {
+        $cashSourceValue = $refundCashSource instanceof CashSource
+            ? $refundCashSource->value
+            : (filled($refundCashSource) ? (string) $refundCashSource : null);
+
+        if (
+            self::normalizePaymentMethodValue($refundMethod) !== PaymentMethod::Cash->value
+            || $cashSourceValue === null
+            || ! filled($storeId)
+            || self::hasActiveShiftForStore($storeId)
+        ) {
+            return $baseDescription;
+        }
+
+        $requiresBackOfficeOpenShift = (bool) Store::query()
+            ->whereKey((int) $storeId)
+            ->value('back_office_require_open_shift');
+
+        if ($requiresBackOfficeOpenShift) {
+            return $baseDescription;
+        }
+
+        $warning = e(__('sale_return.finalize_no_shift_clears_cash_source'));
+
+        return new HtmlString(
+            '<span>'.e($baseDescription).'</span>'
+            .'<div style="margin-top: 0.75rem; padding: 0.625rem 0.75rem; border-radius: 0.5rem; border: 1px solid #f59e0b; background-color: rgba(245, 158, 11, 0.12); color: #b45309; font-size: 0.875rem; font-weight: 500; text-align: start;">'
+            .'⚠️ '.$warning
+            .'</div>'
+        );
     }
 
     /**

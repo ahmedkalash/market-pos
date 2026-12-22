@@ -54,7 +54,8 @@ class CashShift extends Model
                 ? $shift->status
                 : CashShiftStatus::tryFrom((string) $shift->status);
 
-            // Enforce lock invariant on every save so closed shifts never block future openings
+            // Intentional: MySQL treats NULLs as distinct in UNIQUE indexes, so `1` locks one open shift per
+            // (company, store, user) atomically while `null` lets closed shifts accumulate without collision.
             $shift->open_lock = $status === CashShiftStatus::Open ? 1 : null;
         });
     }
@@ -200,5 +201,41 @@ class CashShift extends Model
     public function forUser(Builder $query, int $userId): Builder
     {
         return $query->where('user_id', $userId);
+    }
+
+    #[Scope]
+    public function shortVariance(Builder $query): Builder
+    {
+        return $query->whereNotNull('variance')->where('variance', '<', 0);
+    }
+
+    #[Scope]
+    public function overVariance(Builder $query): Builder
+    {
+        return $query->whereNotNull('variance')->where('variance', '>', 0);
+    }
+
+    #[Scope]
+    public function balanced(Builder $query): Builder
+    {
+        return $query->whereNotNull('variance')->where('variance', '=', 0);
+    }
+
+    #[Scope]
+    public function withDiscrepancy(Builder $query): Builder
+    {
+        return $query->whereNotNull('variance')->where('variance', '!=', 0);
+    }
+
+    #[Scope]
+    public function varianceState(Builder $query, ?string $state): Builder
+    {
+        return match ($state) {
+            'short' => $query->shortVariance(),
+            'over' => $query->overVariance(),
+            'balanced' => $query->balanced(),
+            'non_zero' => $query->withDiscrepancy(),
+            default => $query,
+        };
     }
 }

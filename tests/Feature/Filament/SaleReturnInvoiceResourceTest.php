@@ -18,6 +18,7 @@ use App\Filament\Resources\SaleReturnInvoices\Pages\CreateSaleReturnInvoice;
 use App\Filament\Resources\SaleReturnInvoices\Pages\EditSaleReturnInvoice;
 use App\Filament\Resources\SaleReturnInvoices\Pages\ListSaleReturnInvoices;
 use App\Filament\Resources\SaleReturnInvoices\Pages\ViewSaleReturnInvoice;
+use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Product;
@@ -38,6 +39,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\HtmlString;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Mockery;
@@ -1046,5 +1048,43 @@ class SaleReturnInvoiceResourceTest extends TestCase
                 'invoice_number_input' => null,
                 'customer_id' => null,
             ]);
+    }
+
+    public function test_finalize_modal_description_appends_no_shift_warning_only_when_applicable(): void
+    {
+        $this->actingAs($this->user);
+        $base = 'Confirm finalization?';
+
+        // 1. Cash + saved source + no open shift + back_office_require_open_shift=false => warning callout appended
+        $this->store->update(['back_office_require_open_shift' => false]);
+        $result = SaleReturnInvoiceForm::finalizeModalDescription($base, $this->store->id, PaymentMethod::Cash, CashSource::Drawer);
+        $this->assertInstanceOf(HtmlString::class, $result);
+        $this->assertStringContainsString($base, $result->toHtml());
+        $this->assertStringContainsString(e(__('sale_return.finalize_no_shift_clears_cash_source')), $result->toHtml());
+
+        // 2. Non-cash or null cash source => base description only
+        $this->assertSame(
+            $base,
+            SaleReturnInvoiceForm::finalizeModalDescription($base, $this->store->id, PaymentMethod::Card, CashSource::Drawer)
+        );
+        $this->assertSame(
+            $base,
+            SaleReturnInvoiceForm::finalizeModalDescription($base, $this->store->id, PaymentMethod::Cash, null)
+        );
+
+        // 3. back_office_require_open_shift=true => base description only (finalization is blocked, not cleared)
+        $this->store->update(['back_office_require_open_shift' => true]);
+        $this->assertSame(
+            $base,
+            SaleReturnInvoiceForm::finalizeModalDescription($base, $this->store->id, PaymentMethod::Cash, CashSource::Drawer)
+        );
+
+        // 4. Open shift exists => base description only
+        $this->store->update(['back_office_require_open_shift' => false]);
+        CashShiftService::make()->openShift($this->store->id, $this->user->id, 100.00);
+        $this->assertSame(
+            $base,
+            SaleReturnInvoiceForm::finalizeModalDescription($base, $this->store->id, PaymentMethod::Cash, CashSource::Drawer)
+        );
     }
 }

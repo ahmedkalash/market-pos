@@ -16,7 +16,6 @@ use App\Models\Store;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Manages POS cash shift lifecycles, drawer movements, and shift reconciliation.
@@ -213,7 +212,8 @@ class CashShiftService
      *     actual_cash: float|null,
      *     variance: float|null
      * }
-     *  todo refactor
+     *
+     * @throws \RuntimeException If any persisted sale, cash movement, or return row contains an unrecognized or missing enum value.
      */
     public function getShiftBreakdown(CashShift $shift): array
     {
@@ -290,18 +290,13 @@ class CashShiftService
                 : PaymentMethod::tryFrom((string) $rawMethod);
             $rowTotal = round((float) $row->total_sum, 2);
 
-            if ($method !== null) {
-                $byMethod[$method->value] = round(($byMethod[$method->value] ?? 0.0) + $rowTotal, 2);
-            } else {
-                $this->logUnrecognizedBreakdownValue(
-                    $shift,
-                    'Unrecognized payment_method encountered in CashShiftService::getShiftBreakdown',
-                    [
-                        'payment_method' => (string) $rawMethod,
-                        'row_total' => $rowTotal,
-                    ]
+            if ($method === null) {
+                throw new \RuntimeException(
+                    "Unrecognized payment_method [{$rawMethod}] encountered on finalized sale invoice(s) for cash shift [{$shift->id}]."
                 );
             }
+
+            $byMethod[$method->value] = round(($byMethod[$method->value] ?? 0.0) + $rowTotal, 2);
 
             $total = round($total + $rowTotal, 2);
             $count += (int) $row->invoice_count;
@@ -342,23 +337,18 @@ class CashShiftService
                 : CashMovementType::tryFrom((string) $rawType);
             $rowTotal = round((float) $row->total_sum, 2);
 
-            if ($type !== null) {
-                $byType[$type->value] = round(($byType[$type->value] ?? 0.0) + $rowTotal, 2);
-
-                if ($type->isInflow()) {
-                    $totalIn = round($totalIn + $rowTotal, 2);
-                } else {
-                    $totalOut = round($totalOut + $rowTotal, 2);
-                }
-            } else {
-                $this->logUnrecognizedBreakdownValue(
-                    $shift,
-                    'Unrecognized cash_movement type encountered in CashShiftService::getShiftBreakdown',
-                    [
-                        'movement_type' => (string) $rawType,
-                        'row_total' => $rowTotal,
-                    ]
+            if ($type === null) {
+                throw new \RuntimeException(
+                    "Unrecognized cash_movement type [{$rawType}] encountered for cash shift [{$shift->id}]."
                 );
+            }
+
+            $byType[$type->value] = round(($byType[$type->value] ?? 0.0) + $rowTotal, 2);
+
+            if ($type->isInflow()) {
+                $totalIn = round($totalIn + $rowTotal, 2);
+            } else {
+                $totalOut = round($totalOut + $rowTotal, 2);
             }
 
             $count += (int) $row->movement_count;
@@ -419,49 +409,29 @@ class CashShiftService
                 default => null,
             };
 
-            if ($bucket !== null) {
-                $summary[$bucket] = round($summary[$bucket] + $rowTotal, 2);
-            } elseif ($method === PaymentMethod::Cash) {
-                $this->logUnrecognizedBreakdownValue(
-                    $shift,
-                    'Unrecognized or missing refund_cash_source encountered in CashShiftService::getShiftBreakdown',
-                    [
-                        'refund_method' => (string) $rawMethod,
-                        'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
-                        'row_total' => $rowTotal,
-                    ]
-                );
-            } elseif (filled($rawMethod)) {
-                $this->logUnrecognizedBreakdownValue(
-                    $shift,
-                    'Unrecognized refund_method encountered in CashShiftService::getShiftBreakdown',
-                    [
-                        'refund_method' => (string) $rawMethod,
-                        'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
-                        'row_total' => $rowTotal,
-                    ]
+            if ($bucket === null) {
+                if ($method === PaymentMethod::Cash) {
+                    $sourceLabel = $rawSource === null ? 'null' : (string) $rawSource;
+
+                    throw new \RuntimeException(
+                        "Unrecognized or missing refund_cash_source [{$sourceLabel}] for Cash return on cash shift [{$shift->id}]."
+                    );
+                }
+
+                $methodLabel = $rawMethod === null ? 'null' : (string) $rawMethod;
+
+                throw new \RuntimeException(
+                    "Unrecognized or missing refund_method [{$methodLabel}] encountered on finalized sale return(s) for cash shift [{$shift->id}]."
                 );
             }
+
+            $summary[$bucket] = round($summary[$bucket] + $rowTotal, 2);
 
             $summary['total'] = round($summary['total'] + $rowTotal, 2);
             $summary['count'] += (int) $row->return_count;
         }
 
         return $summary;
-    }
-
-    /**
-     * Log a warning for unrecognized or missing enum values encountered while aggregating a shift breakdown.
-     *
-     * @param  array<string, mixed>  $context
-     */
-    private function logUnrecognizedBreakdownValue(CashShift $shift, string $message, array $context): void
-    {
-        Log::warning($message, array_merge([
-            'company_id' => $shift->company_id,
-            'store_id' => $shift->store_id,
-            'cash_shift_id' => $shift->id,
-        ], $context));
     }
 
     /**

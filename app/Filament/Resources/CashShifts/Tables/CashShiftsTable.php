@@ -40,6 +40,13 @@ class CashShiftsTable
         $user = Auth::user()->load('company');
         $currencySymbol = $user->company?->currency_symbol ?? '$';
 
+        $varianceOptions = [
+            'short' => __('cash_shift.variance_short_only'),
+            'over' => __('cash_shift.variance_over_only'),
+            'balanced' => __('cash_shift.variance_balanced_only'),
+            'non_zero' => __('cash_shift.variance_non_zero'),
+        ];
+
         return $table
             ->description(__('cash_shift.table_description'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['store', 'user', 'closedBy']))
@@ -150,37 +157,18 @@ class CashShiftsTable
                         Select::make('state')
                             ->label(__('cash_shift.variance_filter'))
                             ->helperText(__('cash_shift.helpers.variance_filter'))
-                            ->options([
-                                'short' => __('cash_shift.variance_short_only'),
-                                'over' => __('cash_shift.variance_over_only'),
-                                'balanced' => __('cash_shift.variance_balanced_only'),
-                                'non_zero' => __('cash_shift.variance_non_zero'),
-                            ])
+                            ->options($varianceOptions)
                             ->placeholder(__('cash_shift.variance_all'))
                             ->native(false),
                     ])
-                    ->query(function (Builder $query, array $data): Builder {
-                        return match ($data['state'] ?? null) {
-                            'short' => $query->whereNotNull('variance')->where('variance', '<', 0),
-                            'over' => $query->whereNotNull('variance')->where('variance', '>', 0),
-                            'balanced' => $query->whereNotNull('variance')->where('variance', '=', 0),
-                            'non_zero' => $query->whereNotNull('variance')->where('variance', '!=', 0),
-                            default => $query,
-                        };
-                    })
-                    ->indicateUsing(function (array $data): array {
+                    ->query(fn (Builder $query, array $data): Builder => $query->varianceState($data['state'] ?? null))
+                    ->indicateUsing(function (array $data) use ($varianceOptions): array {
                         $state = $data['state'] ?? null;
                         if (! $state) {
                             return [];
                         }
 
-                        $label = match ($state) {
-                            'short' => __('cash_shift.variance_short_only'),
-                            'over' => __('cash_shift.variance_over_only'),
-                            'balanced' => __('cash_shift.variance_balanced_only'),
-                            'non_zero' => __('cash_shift.variance_non_zero'),
-                            default => $state,
-                        };
+                        $label = $varianceOptions[$state] ?? $state;
 
                         return [
                             Indicator::make(__('cash_shift.variance_filter').': '.$label)
@@ -324,6 +312,7 @@ class CashShiftsTable
             ->authorize('force_close_cash_shift')
             ->visible(fn (CashShift $record): bool => $record->isOpen())
             ->schema([
+                // Intentional (D5): force-close is manager-only (already holds view_cash_shift); cashier self-close remains blind.
                 TextInput::make('expected_cash_preview')
                     ->label(__('cash_shift.expected_cash'))
                     ->prefix($currencySymbol.' ')

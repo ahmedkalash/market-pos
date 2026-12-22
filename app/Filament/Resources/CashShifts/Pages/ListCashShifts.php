@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\CashShifts\Pages;
 
-use App\Enums\CashShiftStatus;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Models\CashShift;
 use Filament\Resources\Pages\ListRecords;
@@ -30,15 +29,15 @@ class ListCashShifts extends ListRecords
         return [
             'all' => Tab::make(__('cash_shift.tab_all')),
             'open' => Tab::make(__('cash_shift.tab_open'))
-                ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', CashShiftStatus::Open))
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->open())
                 ->badge(fn (): ?int => CashShift::query()->open()->count() ?: null)
                 ->badgeColor('success'),
             'discrepancies' => Tab::make(__('cash_shift.tab_discrepancies'))
-                ->modifyQueryUsing(fn (Builder $query): Builder => $query->whereNotNull('variance')->where('variance', '!=', 0))
-                ->badge(fn (): ?int => CashShift::query()->whereNotNull('variance')->where('variance', '!=', 0)->count() ?: null)
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->withDiscrepancy())
+                ->badge(fn (): ?int => CashShift::query()->withDiscrepancy()->count() ?: null)
                 ->badgeColor('danger'),
             'balanced' => Tab::make(__('cash_shift.tab_balanced'))
-                ->modifyQueryUsing(fn (Builder $query): Builder => $query->whereNotNull('variance')->where('variance', '=', 0)),
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->balanced()),
         ];
     }
 }
