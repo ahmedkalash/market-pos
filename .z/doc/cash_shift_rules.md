@@ -1,5 +1,7 @@
 # Cash Shift & Sale Return Refund Integration — Complete Domain Rules & Architecture Reference
 
+> **Last Updated:** 2026-12-22
+>
 > **Purpose:** This document is the **single source of truth** for the entire Cash Management feature — consolidating **Phase 1** (POS Cash Shifts, Drawer Movements, Blind Close, Concurrency, and Manager `CashShiftResource`), **Phase 2** (Back-Office Sale Return Refund Integration, Back-Office Sale Invoice Shift Linking, Dual Store Enforcement Settings, Filament Header Switcher, and POS `F9` Sale Return Flow), and all post-review security, concurrency, and UX hardenings.
 >
 > **Authority:** Every schema column, index, enum value, permission, formula, service method, UI rule, and edge case in this document has been verified against the **live implemented codebase**. Where earlier design plans evolved (for example, replacing the old manual shift-picker design, simplifying `refund_cash_source` on non-shift finalization, and switching breakdown aggregation to fail loudly), this document reflects the **current authoritative implementation**.
