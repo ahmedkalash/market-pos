@@ -6,9 +6,9 @@ use App\Enums\InvoiceType;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 
 class ViewPurchaseReturn extends ViewRecord
@@ -30,17 +30,12 @@ class ViewPurchaseReturn extends ViewRecord
                 ->authorize('finalize_purchase_return')
                 ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized())
                 ->action(function (PurchaseReturn $record): void {
-                    try {
-                        PurchaseInvoiceService::make()->finalizeReturn($record);
-                    } catch (\Throwable $e) {
-                        Notification::make()
-                            ->title(__('purchase_return.finalize_failed'))
-                            ->body($e->getMessage())
-                            ->danger()
-                            ->send();
-
-                        $this->halt(true);
-                    }
+                    FinalizeActionRunner::run(
+                        callback: fn () => PurchaseInvoiceService::make()->finalizeReturn($record),
+                        record: $record,
+                        logContextPrefix: 'Purchase Return View',
+                        failureNotificationTitle: __('purchase_return.finalize_failed'),
+                    );
 
                     $this->refreshFormData([
                         'status',

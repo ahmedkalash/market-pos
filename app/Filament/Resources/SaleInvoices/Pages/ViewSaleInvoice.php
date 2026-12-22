@@ -4,20 +4,15 @@ namespace App\Filament\Resources\SaleInvoices\Pages;
 
 use App\Enums\InvoiceType;
 use App\Enums\SaleChannel;
-use App\Exceptions\BusinessLogicException;
-use App\Exceptions\InsufficientStockException;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
-use RuntimeException;
-use Throwable;
 
 class ViewSaleInvoice extends ViewRecord
 {
@@ -47,46 +42,12 @@ class ViewSaleInvoice extends ViewRecord
                 ->authorize('finalize_sale_invoice')
                 ->visible(fn (SaleInvoice $record): bool => $record->isDraft())
                 ->action(function (SaleInvoice $record): void {
-                    try {
-                        SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id());
-                    } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
-                        Log::warning('Sale Invoice View Finalize Rejected', [
-                            'company_id' => $record->company_id,
-                            'store_id' => $record->store_id,
-                            'invoice_id' => $record->id,
-                            'user_id' => Auth::id(),
-                            'exception' => $e::class,
-                            'message' => $e->getMessage(),
-                        ]);
-
-                        Notification::make()
-                            ->title(__('sale_invoice.finalize_failed'))
-                            ->body($e->getMessage())
-                            ->danger()
-                            ->send();
-
-                        $this->halt(true);
-                    } catch (Throwable $e) {
-                        Log::error('Sale Invoice View Finalize Failed', [
-                            'company_id' => $record->company_id,
-                            'store_id' => $record->store_id,
-                            'invoice_id' => $record->id,
-                            'user_id' => Auth::id(),
-                            'exception' => $e::class,
-                            'error' => $e->getMessage(),
-                            'trace' => $e->getTraceAsString(),
-                        ]);
-
-                        report($e);
-
-                        Notification::make()
-                            ->title(__('sale_invoice.finalize_failed'))
-                            ->body(__('pos.unexpected_error'))
-                            ->danger()
-                            ->send();
-
-                        $this->halt(true);
-                    }
+                    FinalizeActionRunner::run(
+                        callback: fn () => SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id()),
+                        record: $record,
+                        logContextPrefix: 'Sale Invoice View',
+                        failureNotificationTitle: __('sale_invoice.finalize_failed'),
+                    );
 
                     $record->refresh();
                     $record->load(['cashShift.user']);

@@ -432,7 +432,8 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return View Finalize Failed'
                 && ($ctx['company_id'] ?? null) === $this->company->id
                 && ($ctx['store_id'] ?? null) === $this->store->id
-                && ($ctx['return_id'] ?? null) === $cashDraft->id
+                && ($ctx['record_type'] ?? null) === SaleReturnInvoice::class
+                && ($ctx['record_id'] ?? null) === $cashDraft->id
                 && ($ctx['user_id'] ?? null) === $this->user->id)
             ->once();
 

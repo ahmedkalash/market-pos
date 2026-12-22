@@ -7,9 +7,9 @@ use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 
 class ViewPurchaseInvoice extends ViewRecord
@@ -32,17 +32,12 @@ class ViewPurchaseInvoice extends ViewRecord
                 ->authorize('finalize_purchase_invoice')
                 ->visible(fn (PurchaseInvoice $record): bool => $record->isDraft())
                 ->action(function (PurchaseInvoice $record): void {
-                    try {
-                        PurchaseInvoiceService::make()->finalize($record);
-                    } catch (\Throwable $e) {
-                        Notification::make()
-                            ->title(__('purchase_invoice.finalize_failed'))
-                            ->body($e->getMessage())
-                            ->danger()
-                            ->send();
-
-                        $this->halt(true);
-                    }
+                    FinalizeActionRunner::run(
+                        callback: fn () => PurchaseInvoiceService::make()->finalize($record),
+                        record: $record,
+                        logContextPrefix: 'Purchase Invoice View',
+                        failureNotificationTitle: __('purchase_invoice.finalize_failed'),
+                    );
 
                     $this->refreshFormData([
                         'status',

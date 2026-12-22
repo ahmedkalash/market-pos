@@ -135,6 +135,12 @@ class SaleReturnInvoice extends Model
         return $query->where('status', SaleReturnStatus::Draft);
     }
 
+    #[Scope]
+    public function filterByCashShift(Builder $query, int $cashShiftId): Builder
+    {
+        return $query->where('cash_shift_id', $cashShiftId);
+    }
+
     /**
      * Calculate the total sum of extra items, factoring in their addition/deduction types.
      */

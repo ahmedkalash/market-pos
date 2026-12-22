@@ -1607,7 +1607,7 @@ class PosTerminal extends Page
 
     private function selectedStoreSessionKey(): string
     {
-        return 'pos_active_store_id_'.$this->user->company_id.'_'.$this->user->id;
+        return $this->user->posActiveStoreSessionKey();
     }
 
     private function resolvePersistedStoreId(): ?int

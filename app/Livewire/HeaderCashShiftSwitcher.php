@@ -168,7 +168,7 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
                     );
 
                     if ($user->isCompanyLevel()) {
-                        session()->put($this->selectedStoreSessionKey($user), $storeId);
+                        session()->put($user->posActiveStoreSessionKey(), $storeId);
                     }
 
                     unset($this->openShifts, $this->canOpenAnotherStoreShift);
@@ -537,18 +537,13 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
         return $user instanceof User ? $user : null;
     }
 
-    private function selectedStoreSessionKey(User $user): string
-    {
-        return 'pos_active_store_id_'.$user->company_id.'_'.$user->id;
-    }
-
     /**
      * @param  array<int, int|string>  $availableStoreIds
      */
     private function resolveDefaultStoreId(User $user, array $availableStoreIds): ?int
     {
         $normalizedIds = array_map('intval', $availableStoreIds);
-        $persisted = (int) session($this->selectedStoreSessionKey($user), 0);
+        $persisted = (int) session($user->posActiveStoreSessionKey(), 0);
 
         if ($persisted > 0 && in_array($persisted, $normalizedIds, true)) {
             return $persisted;

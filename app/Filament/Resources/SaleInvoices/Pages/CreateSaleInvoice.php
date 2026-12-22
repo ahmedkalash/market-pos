@@ -132,7 +132,7 @@ class CreateSaleInvoice extends CreateRecord
 
                 Notification::make()
                     ->success()
-                    ->title(__('sale_invoice.finalize_success'))
+                    ->title(__('sale_invoice.finalized_success'))
                     ->send();
             } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
                 Log::warning('Sale Invoice Create & Finalize Rejected', [

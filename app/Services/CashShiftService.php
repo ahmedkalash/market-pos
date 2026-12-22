@@ -217,6 +217,58 @@ class CashShiftService
      */
     public function getShiftBreakdown(CashShift $shift): array
     {
+        $sales = $this->summarizeSales($shift);
+        $movements = $this->summarizeCashMovements($shift);
+        $returns = $this->summarizeReturns($shift);
+
+        $openingFloat = round((float) $shift->opening_float, 2);
+        $cashSales = $sales['by_method'][PaymentMethod::Cash->value];
+        $netCashMovements = round($movements['total_in'] - $movements['total_out'], 2);
+
+        $expectedCash = round(
+            $openingFloat
+            + $cashSales
+            + $movements['total_in']
+            - $movements['total_out']
+            - $returns['cash_drawer'],
+            2
+        );
+
+        return [
+            'opening_float' => $openingFloat,
+            'cash_sales' => $cashSales,
+            'card_sales' => $sales['by_method'][PaymentMethod::Card->value],
+            'mobile_wallet_sales' => $sales['by_method'][PaymentMethod::MobileWallet->value],
+            'instapay_sales' => $sales['by_method'][PaymentMethod::Instapay->value],
+            'total_sales' => $sales['total'],
+            'invoices_count' => $sales['count'],
+            'cash_in' => $movements['by_type'][CashMovementType::CashIn->value],
+            'cash_drop' => $movements['by_type'][CashMovementType::CashDrop->value],
+            'petty_cash_out' => $movements['by_type'][CashMovementType::PettyCashOut->value],
+            'cash_refund' => $movements['by_type'][CashMovementType::CashRefund->value],
+            'total_cash_out' => $movements['total_out'],
+            'net_cash_movements' => $netCashMovements,
+            'movements_count' => $movements['count'],
+            'cash_refund_drawer' => $returns['cash_drawer'],
+            'cash_refund_store_safe' => $returns['cash_store_safe'],
+            'card_refunds' => $returns['card'],
+            'mobile_wallet_refunds' => $returns['mobile_wallet'],
+            'instapay_refunds' => $returns['instapay'],
+            'total_refunds' => $returns['total'],
+            'returns_count' => $returns['count'],
+            'expected_cash' => $expectedCash,
+            'actual_cash' => $shift->actual_cash !== null ? round((float) $shift->actual_cash, 2) : null,
+            'variance' => $shift->variance !== null ? round((float) $shift->variance, 2) : null,
+        ];
+    }
+
+    /**
+     * Aggregate finalized sales for the shift grouped by payment method.
+     *
+     * @return array{by_method: array<string, float>, total: float, count: int}
+     */
+    private function summarizeSales(CashShift $shift): array
+    {
         $salesRows = SaleInvoice::query()
             ->filterByCashShift($shift->id)
             ->finalized()
@@ -224,12 +276,12 @@ class CashShiftService
             ->groupBy('payment_method')
             ->get();
 
-        $salesByMethod = [];
+        $byMethod = [];
         foreach (PaymentMethod::cases() as $paymentMethod) {
-            $salesByMethod[$paymentMethod->value] = 0.0;
+            $byMethod[$paymentMethod->value] = 0.0;
         }
-        $totalSales = 0.0;
-        $invoicesCount = 0;
+        $total = 0.0;
+        $count = 0;
 
         foreach ($salesRows as $row) {
             $rawMethod = $row->getRawOriginal('payment_method');
@@ -239,34 +291,49 @@ class CashShiftService
             $rowTotal = round((float) $row->total_sum, 2);
 
             if ($method !== null) {
-                $salesByMethod[$method->value] = round(($salesByMethod[$method->value] ?? 0.0) + $rowTotal, 2);
+                $byMethod[$method->value] = round(($byMethod[$method->value] ?? 0.0) + $rowTotal, 2);
             } else {
-                Log::warning('Unrecognized payment_method encountered in CashShiftService::getShiftBreakdown', [
-                    'company_id' => $shift->company_id,
-                    'store_id' => $shift->store_id,
-                    'cash_shift_id' => $shift->id,
-                    'payment_method' => (string) $rawMethod,
-                    'row_total' => $rowTotal,
-                ]);
+                $this->logUnrecognizedBreakdownValue(
+                    $shift,
+                    'Unrecognized payment_method encountered in CashShiftService::getShiftBreakdown',
+                    [
+                        'payment_method' => (string) $rawMethod,
+                        'row_total' => $rowTotal,
+                    ]
+                );
             }
 
-            $totalSales = round($totalSales + $rowTotal, 2);
-            $invoicesCount += (int) $row->invoice_count;
+            $total = round($total + $rowTotal, 2);
+            $count += (int) $row->invoice_count;
         }
 
+        return [
+            'by_method' => $byMethod,
+            'total' => $total,
+            'count' => $count,
+        ];
+    }
+
+    /**
+     * Aggregate manual cash movements for the shift grouped by movement type.
+     *
+     * @return array{by_type: array<string, float>, total_in: float, total_out: float, count: int}
+     */
+    private function summarizeCashMovements(CashShift $shift): array
+    {
         $movementRows = CashMovement::query()
             ->where('cash_shift_id', $shift->id)
             ->selectRaw('type, COUNT(*) as movement_count, COALESCE(SUM(amount), 0) as total_sum')
             ->groupBy('type')
             ->get();
 
-        $movementsByType = [];
+        $byType = [];
         foreach (CashMovementType::cases() as $movementType) {
-            $movementsByType[$movementType->value] = 0.0;
+            $byType[$movementType->value] = 0.0;
         }
-        $totalCashIn = 0.0;
-        $totalCashOut = 0.0;
-        $movementsCount = 0;
+        $totalIn = 0.0;
+        $totalOut = 0.0;
+        $count = 0;
 
         foreach ($movementRows as $row) {
             $rawType = $row->getRawOriginal('type');
@@ -276,40 +343,58 @@ class CashShiftService
             $rowTotal = round((float) $row->total_sum, 2);
 
             if ($type !== null) {
-                $movementsByType[$type->value] = round(($movementsByType[$type->value] ?? 0.0) + $rowTotal, 2);
+                $byType[$type->value] = round(($byType[$type->value] ?? 0.0) + $rowTotal, 2);
 
                 if ($type->isInflow()) {
-                    $totalCashIn = round($totalCashIn + $rowTotal, 2);
+                    $totalIn = round($totalIn + $rowTotal, 2);
                 } else {
-                    $totalCashOut = round($totalCashOut + $rowTotal, 2);
+                    $totalOut = round($totalOut + $rowTotal, 2);
                 }
             } else {
-                Log::warning('Unrecognized cash_movement type encountered in CashShiftService::getShiftBreakdown', [
-                    'company_id' => $shift->company_id,
-                    'store_id' => $shift->store_id,
-                    'cash_shift_id' => $shift->id,
-                    'movement_type' => (string) $rawType,
-                    'row_total' => $rowTotal,
-                ]);
+                $this->logUnrecognizedBreakdownValue(
+                    $shift,
+                    'Unrecognized cash_movement type encountered in CashShiftService::getShiftBreakdown',
+                    [
+                        'movement_type' => (string) $rawType,
+                        'row_total' => $rowTotal,
+                    ]
+                );
             }
 
-            $movementsCount += (int) $row->movement_count;
+            $count += (int) $row->movement_count;
         }
 
+        return [
+            'by_type' => $byType,
+            'total_in' => $totalIn,
+            'total_out' => $totalOut,
+            'count' => $count,
+        ];
+    }
+
+    /**
+     * Aggregate finalized sale returns for the shift grouped by refund method and cash source.
+     *
+     * @return array{cash_drawer: float, cash_store_safe: float, card: float, mobile_wallet: float, instapay: float, total: float, count: int}
+     */
+    private function summarizeReturns(CashShift $shift): array
+    {
         $returnRows = SaleReturnInvoice::query()
-            ->where('cash_shift_id', $shift->id)
+            ->filterByCashShift($shift->id)
             ->finalized()
             ->selectRaw('refund_method, refund_cash_source, COUNT(*) as return_count, COALESCE(SUM(total_refund_amount), 0) as total_sum')
             ->groupBy('refund_method', 'refund_cash_source')
             ->get();
 
-        $cashRefundDrawer = 0.0;
-        $cashRefundStoreSafe = 0.0;
-        $cardRefunds = 0.0;
-        $mobileWalletRefunds = 0.0;
-        $instapayRefunds = 0.0;
-        $totalRefunds = 0.0;
-        $returnsCount = 0;
+        $summary = [
+            'cash_drawer' => 0.0,
+            'cash_store_safe' => 0.0,
+            'card' => 0.0,
+            'mobile_wallet' => 0.0,
+            'instapay' => 0.0,
+            'total' => 0.0,
+            'count' => 0,
+        ];
 
         foreach ($returnRows as $row) {
             $rawMethod = $row->getRawOriginal('refund_method');
@@ -322,82 +407,61 @@ class CashShiftService
                 : (filled($rawSource) ? CashSource::tryFrom((string) $rawSource) : null);
             $rowTotal = round((float) $row->total_sum, 2);
 
-            if ($method === PaymentMethod::Cash) {
-                if ($source === CashSource::Drawer) {
-                    $cashRefundDrawer = round($cashRefundDrawer + $rowTotal, 2);
-                } elseif ($source === CashSource::StoreSafe) {
-                    $cashRefundStoreSafe = round($cashRefundStoreSafe + $rowTotal, 2);
-                } else {
-                    Log::warning('Unrecognized or missing refund_cash_source encountered in CashShiftService::getShiftBreakdown', [
-                        'company_id' => $shift->company_id,
-                        'store_id' => $shift->store_id,
-                        'cash_shift_id' => $shift->id,
+            $bucket = match ($method) {
+                PaymentMethod::Cash => match ($source) {
+                    CashSource::Drawer => 'cash_drawer',
+                    CashSource::StoreSafe => 'cash_store_safe',
+                    default => null,
+                },
+                PaymentMethod::Card => 'card',
+                PaymentMethod::MobileWallet => 'mobile_wallet',
+                PaymentMethod::Instapay => 'instapay',
+                default => null,
+            };
+
+            if ($bucket !== null) {
+                $summary[$bucket] = round($summary[$bucket] + $rowTotal, 2);
+            } elseif ($method === PaymentMethod::Cash) {
+                $this->logUnrecognizedBreakdownValue(
+                    $shift,
+                    'Unrecognized or missing refund_cash_source encountered in CashShiftService::getShiftBreakdown',
+                    [
                         'refund_method' => (string) $rawMethod,
                         'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
                         'row_total' => $rowTotal,
-                    ]);
-                }
-            } elseif ($method === PaymentMethod::Card) {
-                $cardRefunds = round($cardRefunds + $rowTotal, 2);
-            } elseif ($method === PaymentMethod::MobileWallet) {
-                $mobileWalletRefunds = round($mobileWalletRefunds + $rowTotal, 2);
-            } elseif ($method === PaymentMethod::Instapay) {
-                $instapayRefunds = round($instapayRefunds + $rowTotal, 2);
+                    ]
+                );
             } elseif (filled($rawMethod)) {
-                Log::warning('Unrecognized refund_method encountered in CashShiftService::getShiftBreakdown', [
-                    'company_id' => $shift->company_id,
-                    'store_id' => $shift->store_id,
-                    'cash_shift_id' => $shift->id,
-                    'refund_method' => (string) $rawMethod,
-                    'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
-                    'row_total' => $rowTotal,
-                ]);
+                $this->logUnrecognizedBreakdownValue(
+                    $shift,
+                    'Unrecognized refund_method encountered in CashShiftService::getShiftBreakdown',
+                    [
+                        'refund_method' => (string) $rawMethod,
+                        'refund_cash_source' => $rawSource === null ? null : (string) $rawSource,
+                        'row_total' => $rowTotal,
+                    ]
+                );
             }
 
-            $totalRefunds = round($totalRefunds + $rowTotal, 2);
-            $returnsCount += (int) $row->return_count;
+            $summary['total'] = round($summary['total'] + $rowTotal, 2);
+            $summary['count'] += (int) $row->return_count;
         }
 
-        $openingFloat = round((float) $shift->opening_float, 2);
-        $cashSales = $salesByMethod[PaymentMethod::Cash->value];
-        $cardSales = $salesByMethod[PaymentMethod::Card->value];
-        $mobileWalletSales = $salesByMethod[PaymentMethod::MobileWallet->value];
-        $instapaySales = $salesByMethod[PaymentMethod::Instapay->value];
+        return $summary;
+    }
 
-        $cashIn = $movementsByType[CashMovementType::CashIn->value];
-        $cashDrop = $movementsByType[CashMovementType::CashDrop->value];
-        $pettyCashOut = $movementsByType[CashMovementType::PettyCashOut->value];
-        $cashRefund = $movementsByType[CashMovementType::CashRefund->value];
-        $netCashMovements = round($totalCashIn - $totalCashOut, 2);
-
-        $expectedCash = round($openingFloat + $cashSales + $totalCashIn - $totalCashOut - $cashRefundDrawer, 2);
-
-        return [
-            'opening_float' => $openingFloat,
-            'cash_sales' => $cashSales,
-            'card_sales' => $cardSales,
-            'mobile_wallet_sales' => $mobileWalletSales,
-            'instapay_sales' => $instapaySales,
-            'total_sales' => $totalSales,
-            'invoices_count' => $invoicesCount,
-            'cash_in' => $cashIn,
-            'cash_drop' => $cashDrop,
-            'petty_cash_out' => $pettyCashOut,
-            'cash_refund' => $cashRefund,
-            'total_cash_out' => $totalCashOut,
-            'net_cash_movements' => $netCashMovements,
-            'movements_count' => $movementsCount,
-            'cash_refund_drawer' => $cashRefundDrawer,
-            'cash_refund_store_safe' => $cashRefundStoreSafe,
-            'card_refunds' => $cardRefunds,
-            'mobile_wallet_refunds' => $mobileWalletRefunds,
-            'instapay_refunds' => $instapayRefunds,
-            'total_refunds' => $totalRefunds,
-            'returns_count' => $returnsCount,
-            'expected_cash' => $expectedCash,
-            'actual_cash' => $shift->actual_cash !== null ? round((float) $shift->actual_cash, 2) : null,
-            'variance' => $shift->variance !== null ? round((float) $shift->variance, 2) : null,
-        ];
+    /**
+     * Log a warning for unrecognized or missing enum values encountered while aggregating a shift breakdown.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private function logUnrecognizedBreakdownValue(CashShift $shift, string $message, array $context): void
+    {
+        Log::warning($message, array_merge([
+            'company_id' => $shift->company_id,
+            'store_id' => $shift->store_id,
+            'cash_shift_id' => $shift->id,
+        ], $context));
     }
 
     /**

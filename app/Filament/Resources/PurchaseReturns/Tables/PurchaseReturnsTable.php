@@ -7,16 +7,15 @@ use App\Enums\PurchaseReturnStatus;
 use App\Models\PurchaseReturn;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Support\Colors\Color;
-use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
@@ -296,19 +295,12 @@ class PurchaseReturnsTable
                         ->authorize('finalize_purchase_return')
                         ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized())
                         ->successNotificationTitle(__('purchase_return.finalize_success'))
-                        ->action(function (PurchaseReturn $record) {
-                            try {
-                                PurchaseInvoiceService::make()->finalizeReturn($record);
-                            } catch (\Exception $e) {
-                                Notification::make()
-                                    ->title(__('purchase_return.finalize_failed'))
-                                    ->body($e->getMessage())
-                                    ->danger()
-                                    ->send();
-
-                                throw (new Halt)->rollBackDatabaseTransaction(true);
-                            }
-                        }),
+                        ->action(fn (PurchaseReturn $record) => FinalizeActionRunner::run(
+                            callback: fn () => PurchaseInvoiceService::make()->finalizeReturn($record),
+                            record: $record,
+                            logContextPrefix: 'Purchase Return Table',
+                            failureNotificationTitle: __('purchase_return.finalize_failed'),
+                        )),
 
                     Action::make('print_thermal')
                         ->label(__('app.print_receipt'))

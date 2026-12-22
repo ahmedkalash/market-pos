@@ -7,13 +7,12 @@ use App\Enums\PaymentMethod;
 use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
-use App\Exceptions\BusinessLogicException;
-use App\Exceptions\InsufficientStockException;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
@@ -21,9 +20,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\TextInput;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
-use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
@@ -34,9 +31,6 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
-use RuntimeException;
-use Throwable;
 
 class SaleInvoicesTable
 {
@@ -494,48 +488,12 @@ class SaleInvoicesTable
                         ->requiresConfirmation()
                         ->authorize('finalize_sale_invoice')
                         ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized())
-                        ->action(function (SaleInvoice $record): void {
-                            try {
-                                SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id());
-                            } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
-                                Log::warning('Sale Invoice Table Finalize Rejected', [
-                                    'company_id' => $record->company_id,
-                                    'store_id' => $record->store_id,
-                                    'invoice_id' => $record->id,
-                                    'user_id' => Auth::id(),
-                                    'exception' => $e::class,
-                                    'message' => $e->getMessage(),
-                                ]);
-
-                                Notification::make()
-                                    ->title(__('sale_invoice.finalize_failed'))
-                                    ->body($e->getMessage())
-                                    ->danger()
-                                    ->send();
-
-                                throw (new Halt)->rollBackDatabaseTransaction(true);
-                            } catch (Throwable $e) {
-                                Log::error('Sale Invoice Table Finalize Failed', [
-                                    'company_id' => $record->company_id,
-                                    'store_id' => $record->store_id,
-                                    'invoice_id' => $record->id,
-                                    'user_id' => Auth::id(),
-                                    'exception' => $e::class,
-                                    'error' => $e->getMessage(),
-                                    'trace' => $e->getTraceAsString(),
-                                ]);
-
-                                report($e);
-
-                                Notification::make()
-                                    ->title(__('sale_invoice.finalize_failed'))
-                                    ->body(__('pos.unexpected_error'))
-                                    ->danger()
-                                    ->send();
-
-                                throw (new Halt)->rollBackDatabaseTransaction(true);
-                            }
-                        }),
+                        ->action(fn (SaleInvoice $record) => FinalizeActionRunner::run(
+                            callback: fn () => SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id()),
+                            record: $record,
+                            logContextPrefix: 'Sale Invoice Table',
+                            failureNotificationTitle: __('sale_invoice.finalize_failed'),
+                        )),
 
                     ViewAction::make()
                         ->authorize('view_sale_invoice'),

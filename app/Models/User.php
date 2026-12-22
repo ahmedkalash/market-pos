@@ -110,6 +110,14 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasMedia
     }
 
     /**
+     * Build the session key used to persist a company-level user's active POS store selection.
+     */
+    public function posActiveStoreSessionKey(): string
+    {
+        return 'pos_active_store_id_'.$this->company_id.'_'.$this->id;
+    }
+
+    /**
      * @return BelongsTo<Store, $this>
      */
     public function store(): BelongsTo

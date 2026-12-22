@@ -239,7 +239,8 @@ class SaleInvoiceResourceTest extends TestCase
             ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice View Finalize Failed'
                 && ($ctx['company_id'] ?? null) === $this->cashier->company_id
                 && ($ctx['store_id'] ?? null) === $this->store->id
-                && ($ctx['invoice_id'] ?? null) === $draft->id
+                && ($ctx['record_type'] ?? null) === SaleInvoice::class
+                && ($ctx['record_id'] ?? null) === $draft->id
                 && ($ctx['user_id'] ?? null) === $this->cashier->id)
             ->once();
 
@@ -344,7 +345,7 @@ class SaleInvoiceResourceTest extends TestCase
             ])
             ->callAction($createFinalizeAction)
             ->assertNotified(__('sale_invoice.no_items_or_extras'))
-            ->assertNotNotified(__('sale_invoice.finalize_success'))
+            ->assertNotNotified(__('sale_invoice.finalized_success'))
             ->assertSet('shouldFinalize', false);
 
         $component

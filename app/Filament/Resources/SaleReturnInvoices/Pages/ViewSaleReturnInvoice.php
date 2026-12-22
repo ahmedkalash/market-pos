@@ -4,12 +4,14 @@ namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 
 use App\Enums\InvoiceType;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
-use App\Filament\Resources\SaleReturnInvoices\Tables\SaleReturnInvoicesTable;
 use App\Models\SaleReturnInvoice;
+use App\Services\SaleInvoiceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Support\Facades\Auth;
 
 class ViewSaleReturnInvoice extends ViewRecord
 {
@@ -26,14 +28,24 @@ class ViewSaleReturnInvoice extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            SaleReturnInvoicesTable::makeFinalizeAction(
-                logContextPrefix: 'Sale Return View',
-                label: __('app.finalize'),
-                modalHeading: __('sale_return.finalize_confirm_title'),
-                modalDescription: __('sale_return.finalize_confirm_body'),
-                icon: 'heroicon-o-check-badge',
-                successNotificationTitle: __('sale_return.finalize_success'),
-                afterFinalize: function (SaleReturnInvoice $record): void {
+            Action::make('finalize')
+                ->label(__('app.finalize'))
+                ->modalHeading(__('sale_return.finalize_confirm_title'))
+                ->modalDescription(__('sale_return.finalize_confirm_body'))
+                ->successNotificationTitle(__('sale_return.finalize_success'))
+                ->icon('heroicon-o-check-badge')
+                ->color('success')
+                ->requiresConfirmation()
+                ->authorize('finalize_sale_return')
+                ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized())
+                ->action(function (SaleReturnInvoice $record): void {
+                    FinalizeActionRunner::run(
+                        callback: fn () => SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id()),
+                        record: $record,
+                        logContextPrefix: 'Sale Return View',
+                        failureNotificationTitle: __('sale_return.finalize_failed'),
+                    );
+
                     $record->refresh();
                     $record->load(['cashShift.user']);
                     $this->refreshFormData([
@@ -43,8 +55,7 @@ class ViewSaleReturnInvoice extends ViewRecord
                         'cash_shift_id',
                         'refund_cash_source',
                     ]);
-                },
-            ),
+                }),
 
             Action::make('print_thermal')
                 ->label(__('app.print_receipt'))

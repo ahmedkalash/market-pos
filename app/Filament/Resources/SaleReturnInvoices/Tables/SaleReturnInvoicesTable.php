@@ -6,12 +6,11 @@ use App\Enums\CashSource;
 use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
-use App\Exceptions\BusinessLogicException;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
-use Closure;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -21,9 +20,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\TextInput;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
-use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
@@ -32,8 +29,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
-use Throwable;
 
 class SaleReturnInvoicesTable
 {
@@ -378,14 +373,22 @@ class SaleReturnInvoicesTable
             ])
             ->recordActions([
                 ActionGroup::make([
-                    self::makeFinalizeAction(
-                        logContextPrefix: 'Sale Return Table',
-                        label: __('sale_invoice.finalize'),
-                        modalHeading: __('sale_return.finalize_confirm_title'),
-                        modalDescription: __('sale_return.finalize_confirmation'),
-                        icon: 'heroicon-o-check-circle',
-                        successNotificationTitle: __('sale_return.finalize_success'),
-                    ),
+                    Action::make('finalize')
+                        ->label(__('sale_invoice.finalize'))
+                        ->modalHeading(__('sale_return.finalize_confirm_title'))
+                        ->modalDescription(__('sale_return.finalize_confirmation'))
+                        ->successNotificationTitle(__('sale_return.finalize_success'))
+                        ->icon('heroicon-o-check-circle')
+                        ->color('success')
+                        ->requiresConfirmation()
+                        ->authorize('finalize_sale_return')
+                        ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized())
+                        ->action(fn (SaleReturnInvoice $record) => FinalizeActionRunner::run(
+                            callback: fn () => SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id()),
+                            record: $record,
+                            logContextPrefix: 'Sale Return Table',
+                            failureNotificationTitle: __('sale_return.finalize_failed'),
+                        )),
                     ViewAction::make()
                         ->authorize('view_sale_return'),
 
@@ -407,75 +410,5 @@ class SaleReturnInvoicesTable
                     DeleteBulkAction::make(),
                 ]),
             ]);
-    }
-
-    /**
-     * Reusable finalize action shared between the sale return table and detail view.
-     */
-    public static function makeFinalizeAction(
-        string $logContextPrefix,
-        string $label,
-        string $modalHeading,
-        string $modalDescription,
-        string $icon,
-        string $successNotificationTitle,
-        ?Closure $afterFinalize = null,
-    ): Action {
-        return Action::make('finalize')
-            ->label($label)
-            ->modalHeading($modalHeading)
-            ->modalDescription($modalDescription)
-            ->successNotificationTitle($successNotificationTitle)
-            ->icon($icon)
-            ->color('success')
-            ->requiresConfirmation()
-            ->authorize('finalize_sale_return')
-            ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized())
-            ->action(function (SaleReturnInvoice $record) use ($logContextPrefix, $afterFinalize): void {
-                try {
-                    SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id());
-                } catch (BusinessLogicException|\RuntimeException $e) {
-                    Log::warning("{$logContextPrefix} Finalize Rejected", [
-                        'company_id' => $record->company_id,
-                        'store_id' => $record->store_id,
-                        'return_id' => $record->id,
-                        'user_id' => Auth::id(),
-                        'exception' => $e::class,
-                        'message' => $e->getMessage(),
-                    ]);
-
-                    Notification::make()
-                        ->title(__('sale_return.finalize_failed'))
-                        ->body($e->getMessage())
-                        ->danger()
-                        ->send();
-
-                    throw (new Halt)->rollBackDatabaseTransaction(true);
-                } catch (Throwable $e) {
-                    Log::error("{$logContextPrefix} Finalize Failed", [
-                        'company_id' => $record->company_id,
-                        'store_id' => $record->store_id,
-                        'return_id' => $record->id,
-                        'user_id' => Auth::id(),
-                        'exception' => $e::class,
-                        'error' => $e->getMessage(),
-                        'trace' => $e->getTraceAsString(),
-                    ]);
-
-                    report($e);
-
-                    Notification::make()
-                        ->title(__('sale_return.finalize_failed'))
-                        ->body(__('pos.unexpected_error'))
-                        ->danger()
-                        ->send();
-
-                    throw (new Halt)->rollBackDatabaseTransaction(true);
-                }
-
-                if ($afterFinalize) {
-                    $afterFinalize($record);
-                }
-            });
     }
 }
