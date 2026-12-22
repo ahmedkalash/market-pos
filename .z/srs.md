@@ -425,7 +425,6 @@ settings
 
 
 ## current
-- [ ] Cash management open/close shift/register
 - [] review front end 
   - blade, js, alpine
   - POS Math

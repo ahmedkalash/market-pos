@@ -92,6 +92,9 @@
 - [x] Cashier login
 - [x] Receipt printing
 - [x] sound playing
+- [x] Cash management open/close shift/register
+
+
 ### Phase 4 — Purchasing & Vendors (Weeks 12–13)
 - [x] Vendor management
 - [x] Purchase Invoices (Direct Receiving — existing variants only)
