@@ -283,7 +283,7 @@ class PosTerminal extends Page
 
             session()->put($this->selectedStoreSessionKey(), $newStoreId);
 
-            $this->refreshStoreContext($newStoreId);
+            $this->redirect(static::getUrl(), navigate: false);
         } catch (Throwable $e) {
             Log::error('POS Change Store Failed', [
                 'new_store_id' => $newStoreId,
@@ -1183,6 +1183,7 @@ class PosTerminal extends Page
                     $variant->id => [
                         'name' => $variant->full_qualified_name,
                         'uom_name' => $variant->unitOfMeasure?->name ?? '',
+                        'is_active' => $variant->isFullyActive(),
                     ],
                 ])
                 ->all();
@@ -1854,7 +1855,7 @@ class PosTerminal extends Page
         $isSearching = filled($this->search);
 
         $variantsQuery = ProductVariant::query()
-            ->with(['product.category', 'barcodes', 'unitOfMeasure']);
+            ->with(['product', 'barcodes', 'unitOfMeasure']);
 
         // Keep default catalog browsing clean (active only), but surface inactive
         // variants/products when actively searching so cashiers see an Inactive card

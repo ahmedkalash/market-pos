@@ -405,8 +405,12 @@ class PosTerminalPermissionsTest extends TestCase
         $this->actingAs($admin);
         setPermissionsTeamId($this->company->id);
 
+        Livewire::test(PosTerminal::class)
+            ->call('changeStore', $this->storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
         $component = Livewire::test(PosTerminal::class)
-            ->call('changeStore', $this->storeA->id);
+            ->assertSet('storeId', $this->storeA->id);
 
         // Attempt to sell Store B's variant while active register is Store A
         $component->call('processCheckout', [[
@@ -535,6 +539,9 @@ class PosTerminalPermissionsTest extends TestCase
 
         Livewire::test(PosTerminal::class)
             ->call('changeStore', $this->storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
             ->assertSet('storeId', $this->storeB->id);
     }
 

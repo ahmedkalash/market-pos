@@ -236,6 +236,10 @@ class PosTerminalReturnTest extends TestCase
         $this->actingAs($this->admin);
         Livewire::test(PosTerminal::class)
             ->call('changeStore', $this->storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->storeA->id)
             ->call('lookupReturnableInvoice', $storeBInvoice->invoice_number)
             ->assertReturned(fn (array $res): bool => $res['success'] === true
                 && ($res['data']['invoice']['is_different_store'] ?? false) === true
@@ -298,8 +302,16 @@ class PosTerminalReturnTest extends TestCase
 
         Livewire::test(PosTerminal::class)
             ->call('changeStore', $this->storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->storeA->id)
             ->assertSet('backOfficeRequireOpenShift', false)
             ->call('changeStore', $this->storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->storeB->id)
             ->assertSet('backOfficeRequireOpenShift', true);
     }
 

@@ -349,6 +349,10 @@ class PosTerminalTest extends TestCase
 
         Livewire::test(PosTerminal::class)
             ->call('changeStore', $this->store->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->store->id)
             ->call('processCheckout', $cart, [
                 'payment_method' => 'cash',
                 'shipping_cost' => 0,
@@ -483,8 +487,12 @@ class PosTerminalTest extends TestCase
 
         $this->actingAs($companyAdmin);
 
+        Livewire::test(PosTerminal::class)
+            ->call('changeStore', $storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
         $component = Livewire::test(PosTerminal::class)
-            ->call('changeStore', $storeB->id);
+            ->assertSet('storeId', $storeB->id);
 
         $result = $component->instance()->createShippingDestination([
             'name' => 'Store B Delivery',
@@ -545,18 +553,26 @@ class PosTerminalTest extends TestCase
         $this->assertEmpty($component->instance()->getExtraItemPresets());
 
         // Select Store A
-        $component->call('changeStore', $storeA->id);
-        $destIdsA = collect($component->get('shippingDestinationList'))->pluck('id')->all();
-        $presetIdsA = collect($component->instance()->getExtraItemPresets())->pluck('id')->all();
+        $component->call('changeStore', $storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        $componentA = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $storeA->id);
+        $destIdsA = collect($componentA->get('shippingDestinationList'))->pluck('id')->all();
+        $presetIdsA = collect($componentA->instance()->getExtraItemPresets())->pluck('id')->all();
         $this->assertContains($destA->id, $destIdsA);
         $this->assertNotContains($destB->id, $destIdsA);
         $this->assertContains($presetA->id, $presetIdsA);
         $this->assertNotContains($presetB->id, $presetIdsA);
 
         // Switch to Store B
-        $component->call('changeStore', $storeB->id);
-        $destIdsB = collect($component->get('shippingDestinationList'))->pluck('id')->all();
-        $presetIdsB = collect($component->instance()->getExtraItemPresets())->pluck('id')->all();
+        $componentA->call('changeStore', $storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        $componentB = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $storeB->id);
+        $destIdsB = collect($componentB->get('shippingDestinationList'))->pluck('id')->all();
+        $presetIdsB = collect($componentB->instance()->getExtraItemPresets())->pluck('id')->all();
         $this->assertContains($destB->id, $destIdsB);
         $this->assertNotContains($destA->id, $destIdsB);
         $this->assertContains($presetB->id, $presetIdsB);
@@ -2710,10 +2726,16 @@ class PosTerminalTest extends TestCase
         // Create 1 draft invoice in a DIFFERENT store
         $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
         $otherUser = User::factory()->create(['company_id' => $this->company->id, 'store_id' => $otherStore->id]);
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+            'category_id' => $this->variant->product->category_id,
+            'tax_class_id' => $this->variant->product->tax_class_id,
+        ]);
         $otherVariant = ProductVariant::factory()->withStock(20)->create([
             'company_id' => $this->company->id,
             'store_id' => $otherStore->id,
-            'product_id' => $this->variant->product_id,
+            'product_id' => $otherProduct->id,
             'uom_id' => $this->variant->uom_id,
         ]);
         $this->actingAs($otherUser);
@@ -3154,10 +3176,16 @@ class PosTerminalTest extends TestCase
 
         $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
         $otherUser = User::factory()->create(['company_id' => $this->company->id, 'store_id' => $otherStore->id]);
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+            'category_id' => $this->variant->product->category_id,
+            'tax_class_id' => $this->variant->product->tax_class_id,
+        ]);
         $otherVariant = ProductVariant::factory()->withStock(10)->create([
             'company_id' => $this->company->id,
             'store_id' => $otherStore->id,
-            'product_id' => $this->variant->product_id,
+            'product_id' => $otherProduct->id,
             'uom_id' => $this->variant->uom_id,
         ]);
 
@@ -3785,18 +3813,25 @@ class PosTerminalTest extends TestCase
             ])
         );
 
+        Livewire::test(PosTerminal::class)
+            ->call('changeStore', $this->store->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
         $component = Livewire::test(PosTerminal::class)
-            ->call('changeStore', $this->store->id);
+            ->assertSet('storeId', $this->store->id);
 
         $this->assertEquals(1, $component->get('heldCartsCount'));
 
         // Switch to Store B (has 0 held carts)
-        $component->call('changeStore', $storeB->id);
+        $component->call('changeStore', $storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
 
-        $this->assertEquals($storeB->id, $component->get('storeId'));
-        $this->assertEquals(0, $component->get('heldCartsCount'));
+        $componentB = Livewire::test(PosTerminal::class);
 
-        $shippingList = $component->get('shippingDestinationList');
+        $this->assertEquals($storeB->id, $componentB->get('storeId'));
+        $this->assertEquals(0, $componentB->get('heldCartsCount'));
+
+        $shippingList = $componentB->get('shippingDestinationList');
         $this->assertContains('Store B Shipping Zone', array_column($shippingList, 'name'));
     }
 
@@ -4299,5 +4334,85 @@ class PosTerminalTest extends TestCase
         }
 
         $this->assertSame(48.0, (float) $this->variant->fresh()->quantity);
+    }
+
+    public function test_pos_checkout_and_hold_block_deactivated_variant_and_inactive_parent_product(): void
+    {
+        $this->actingAs($this->user);
+
+        // 1. Deactivate the variant directly
+        $this->variant->update(['is_active' => false]);
+
+        $cart = [[
+            'variant_id' => $this->variant->id,
+            'qty' => 1,
+            'price_type' => 'retail',
+        ]];
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, ['payment_method' => 'cash'])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'));
+
+        Livewire::test(PosTerminal::class)
+            ->call('holdCart', $cart, ['payment_method' => 'cash'])
+            ->assertNotDispatched('cart-held-successful')
+            ->assertNotified(__('pos.cart_hold_failed'));
+
+        $this->assertSame(50.0, (float) $this->variant->fresh()->quantity);
+        $this->assertDatabaseCount('sale_invoices', 0);
+
+        // 2. Re-activate variant, deactivate parent product -> still blocked
+        $this->variant->update(['is_active' => true]);
+        $this->variant->product->update(['is_active' => false]);
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, ['payment_method' => 'cash'])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'));
+
+        $this->assertSame(50.0, (float) $this->variant->fresh()->quantity);
+        $this->assertDatabaseCount('sale_invoices', 0);
+    }
+
+    public function test_held_draft_blocks_finalizing_deactivated_item_and_flags_it_on_rehydration(): void
+    {
+        $this->actingAs($this->user);
+
+        $draft = PosCheckoutService::make()->holdCart(
+            [CartItemDTO::fromArray(['variant_id' => $this->variant->id, 'qty' => 2, 'price_type' => 'retail'])],
+            CheckoutMetaDataDTO::fromArray([
+                'store_id' => $this->store->id,
+                'company_id' => $this->company->id,
+                'payment_method' => 'cash',
+                'hold_reference' => 'Inactive Later Draft',
+            ])
+        );
+
+        // Manager deactivates the variant after the draft was parked
+        $this->variant->update(['is_active' => false]);
+
+        // Rehydrating the draft exposes is_active = false and has_inactive_warning = true
+        Livewire::test(PosTerminal::class)
+            ->call('fetchDraftInvoice', $draft->id)
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && ($res['data']['has_inactive_warning'] ?? false) === true
+                && ($res['data']['cart_items'][0]['is_active'] ?? true) === false);
+
+        // Attempting to finalize the held draft is blocked and keeps the draft intact without deducting stock
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', [[
+                'variant_id' => $this->variant->id,
+                'qty' => 2,
+                'price_type' => 'retail',
+            ]], [
+                'payment_method' => 'cash',
+                'draft_invoice_id' => $draft->id,
+            ])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'));
+
+        $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
+        $this->assertSame(50.0, (float) $this->variant->fresh()->quantity);
     }
 }

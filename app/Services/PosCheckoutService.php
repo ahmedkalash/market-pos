@@ -189,6 +189,7 @@ class PosCheckoutService
 
         $variantIds = array_unique(array_map(fn (CartItemDTO $item): int => $item->variantId, $cartItems));
         $variants = ProductVariant::whereIn('id', $variantIds)
+            ->with('product')
             ->filterByStore($storeId)
             ->lockForUpdate()
             ->get()
@@ -200,6 +201,14 @@ class PosCheckoutService
             if (! $variant) {
                 throw ValidationException::withMessages([
                     'cart' => __('sale_invoice.product_not_found'),
+                ]);
+            }
+
+            if (! $variant->isFullyActive()) {
+                throw ValidationException::withMessages([
+                    'cart' => __('pos.barcode_product_inactive', [
+                        'name' => $variant->full_qualified_name,
+                    ]),
                 ]);
             }
 
@@ -359,6 +368,7 @@ class PosCheckoutService
 
         $cartItems = [];
         $hasStockWarning = false;
+        $hasInactiveWarning = false;
 
         foreach ($invoice->items as $item) {
             $variant = $item->variant;
@@ -369,9 +379,14 @@ class PosCheckoutService
             $availableStock = (float) $variant->quantity;
             $requestedQty = (float) $item->quantity;
             $stockViolated = $requestedQty > $availableStock;
+            $isActive = $variant->isFullyActive();
 
             if ($stockViolated) {
                 $hasStockWarning = true;
+            }
+
+            if (! $isActive) {
+                $hasInactiveWarning = true;
             }
 
             $cartItems[] = [
@@ -396,6 +411,7 @@ class PosCheckoutService
                 'discountType' => $item->discount_type?->value ?? 'fixed',
                 'discountAmount' => (float) ($item->unit_discount_amount ?? 0),
                 'stock_warning' => $stockViolated,
+                'is_active' => $isActive,
             ];
         }
 
@@ -421,6 +437,7 @@ class PosCheckoutService
             'extra_items' => $extraItems,
             'cart_items' => $cartItems,
             'has_stock_warning' => $hasStockWarning,
+            'has_inactive_warning' => $hasInactiveWarning,
         ];
     }
 

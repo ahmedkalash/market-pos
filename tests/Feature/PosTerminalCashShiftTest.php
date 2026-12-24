@@ -283,15 +283,20 @@ class PosTerminalCashShiftTest extends TestCase
         $shiftA = CashShiftService::make()->openShift($this->storeA->id, $this->admin->id, 150.00);
         CashShiftService::make()->recordMovement($shiftA, $this->admin->id, CashMovementType::CashIn, 25.00, 'Float adjust');
 
-        $component = Livewire::test(PosTerminal::class)
+        Livewire::test(PosTerminal::class)
             ->call('changeStore', $this->storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
             ->assertSet('storeId', $this->storeA->id)
             ->assertSet('requireOpenShift', true)
             ->assertSet('activeShift.id', $shiftA->id)
-            ->assertCount('activeShiftMovements', 1);
+            ->assertCount('activeShiftMovements', 1)
+            // Switching to store B (no open shift, require_open_shift = false) redirects and resets shift context cleanly
+            ->call('changeStore', $this->storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
 
-        // Switching to store B (no open shift, require_open_shift = false) resets shift context cleanly
-        $component->call('changeStore', $this->storeB->id)
+        Livewire::test(PosTerminal::class)
             ->assertSet('storeId', $this->storeB->id)
             ->assertSet('requireOpenShift', false)
             ->assertSet('activeShift', null)

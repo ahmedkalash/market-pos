@@ -64,7 +64,7 @@ final readonly class PosProductVariantDTO implements Arrayable
             stock: (float) $variant->quantity,
             barcodes: $variant->getAllBarcodesAsArray(),
             image: $image,
-            isActive: (bool) ($variant->is_active && ($product?->is_active ?? false)),
+            isActive: $variant->isFullyActive(),
         );
     }
 

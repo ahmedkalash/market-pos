@@ -222,4 +222,12 @@ class ProductVariant extends Model
             $q->where('category_id', $categoryId);
         });
     }
+
+    /**
+     * Determine whether both the variant and its parent product are active.
+     */
+    public function isFullyActive(): bool
+    {
+        return (bool) ($this->is_active && ($this->product?->is_active ?? false));
+    }
 }

@@ -134,7 +134,7 @@
                     </button>
                     <div x-show="open" x-transition x-cloak class="absolute top-full mt-2 start-0 min-w-[200px] bg-white border border-gray-200 shadow-lg rounded-xl z-50 py-2 max-h-64 overflow-y-auto">
                         <template x-for="store in $wire.storeList" :key="store.id">
-                            <button @click="$wire.changeStore(store.id); clearCart(); resetScannerState(); open = false" class="w-full text-start px-4 py-2 hover:bg-gray-50 text-sm font-medium" :class="$wire.storeId === store.id ? 'text-primary-600 bg-primary-50' : 'text-gray-700'">
+                            <button @click="if ($wire.storeId !== store.id) { $wire.changeStore(store.id); } open = false" class="w-full text-start px-4 py-2 hover:bg-gray-50 text-sm font-medium" :class="$wire.storeId === store.id ? 'text-primary-600 bg-primary-50' : 'text-gray-700'">
                                 <span x-text="store.name"></span>
                             </button>
                         </template>
@@ -365,6 +365,12 @@
                                         </div>
                                     </template>
 
+                                    <!-- Inactive Item Warning -->
+                                    <div x-show="item.is_active === false" class="mt-1 text-[10px] font-bold text-danger-600 bg-danger-50 border border-danger-200 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
+                                        <i class="ph ph-prohibit text-xs"></i>
+                                        <span>{{ __('pos.inactive') }}</span>
+                                    </div>
+
                                     <!-- Stock Insufficient Warning -->
                                     <div x-show="item.stock !== undefined && item.qty > item.stock" class="mt-1 text-[10px] font-bold text-danger-600 bg-danger-50 border border-danger-200 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
                                         <i class="ph ph-warning text-xs"></i>
@@ -544,9 +550,11 @@
                         <div class="relative flex-1">
                             <label for="searchInput" class="sr-only">{{ __('pos.search_product_barcode') }}</label>
                             <div class="absolute inset-y-0 start-0 ps-4 flex items-center pointer-events-none text-gray-400">
-                                <i class="ph ph-scan text-xl" x-show="!isScanning" wire:loading.remove wire:target="search"></i>
+                                <span x-show="!isScanning" class="flex items-center">
+                                    <i class="ph ph-scan text-xl" wire:loading.remove wire:target="search"></i>
+                                    <i class="ph ph-spinner animate-spin text-xl text-primary-600" wire:loading wire:target="search"></i>
+                                </span>
                                 <i class="ph ph-spinner animate-spin text-xl text-primary-600" x-show="isScanning" x-cloak></i>
-                                <i class="ph ph-spinner animate-spin text-xl text-primary-600" x-show="!isScanning" wire:loading wire:target="search" x-cloak></i>
                             </div>
                             <!-- Decoupled Alpine search input: manual typing debounces to Livewire; Enter scans immediately without wasting a catalog query -->
                             <input type="text"
@@ -634,13 +642,13 @@
                             <div class="flex items-center gap-2 min-w-0 text-gray-600">
                                 <i class="ph ph-funnel text-primary-600 text-sm shrink-0"></i>
                                 <span class="font-semibold shrink-0">{{ __('pos.filtering_by') }}</span>
-                                <span class="font-mono font-bold text-gray-800 truncate" dir="ltr" x-text="$wire.search"></span>
+                                <span class="font-mono font-bold text-gray-800 truncate" dir="auto" x-text="$wire.search"></span>
                             </div>
                             <button type="button"
                                     @click="clearSearchInput()"
                                     class="px-2.5 py-1 rounded-lg bg-primary-50 hover:bg-primary-100 border border-primary-200 text-primary-700 font-bold flex items-center gap-1 transition-colors shrink-0">
                                 <i class="ph ph-x text-xs font-bold"></i>
-                                <span>{{ __('pos.show_all_products') }}</span>
+                                <span>{{ __('pos.clear_search') }}</span>
                             </button>
                         </div>
 
@@ -2815,6 +2823,9 @@
                         }
 
                         if (e.key.length === 1) {
+                            if (e.key === ' ' && this._wedgeBuffer.length > 0) {
+                                e.preventDefault();
+                            }
                             const delta = this._wedgeLastKeyTs ? (e.timeStamp - this._wedgeLastKeyTs) : 0;
                             if (this._wedgeBuffer.length > 0 && delta > 80) {
                                 this._wedgeBuffer = '';
@@ -3024,9 +3035,10 @@
                     }
 
                     return this.cart.some(item => {
+                        const inactiveViolated = item.is_active === false;
                         const wholesaleViolated = item.priceType === 'wholesale' && item.wholesale_qty_threshold > 0 && item.qty < item.wholesale_qty_threshold;
                         const stockViolated = item.stock !== undefined && item.qty > item.stock;
-                        return wholesaleViolated || stockViolated;
+                        return inactiveViolated || wholesaleViolated || stockViolated;
                     });
                 },
 
@@ -3148,6 +3160,7 @@
                         qty: 1,
                         discountType: 'fixed',
                         discountAmount: 0,
+                        is_active: product.is_active !== false,
                     });
                     this.playSound('scan_add');
                     return { added: true, qty: 1, stock: product.stock };
@@ -3195,12 +3208,22 @@
                     this._searchFastKeyCount = 0;
                     this._searchLastKeyTs = 0;
 
-                    const normalized = window.PosBarcodeScanner.normalize(this.searchQuery);
+                    const rawInput = this.searchQuery;
+                    const normalized = window.PosBarcodeScanner.normalize(rawInput);
                     if (!normalized) {
                         return;
                     }
 
-                    this.enqueueBarcodeScan(normalized, { source: 'search_input', isBurst });
+                    const clearSynchronously = isBurst || window.PosBarcodeScanner.isLikelyBarcode(normalized, this.minBarcodeSearchLength);
+                    if (clearSynchronously) {
+                        this.searchQuery = '';
+                    }
+
+                    this.enqueueBarcodeScan(normalized, {
+                        source: 'search_input',
+                        isBurst,
+                        rawInput: clearSynchronously ? null : rawInput,
+                    });
                 },
 
                 triggerManualScanButton() {
@@ -3215,7 +3238,8 @@
                         this._searchDebounceTimer = null;
                     }
 
-                    const normalized = window.PosBarcodeScanner.normalize(this.searchQuery);
+                    const rawInput = this.searchQuery;
+                    const normalized = window.PosBarcodeScanner.normalize(rawInput);
                     if (!normalized) {
                         this.showScanFeedback('error', @js(__('pos.barcode_empty')));
                         this.playSound('error');
@@ -3223,7 +3247,8 @@
                         return;
                     }
 
-                    this.enqueueBarcodeScan(normalized, { source: 'search_button', isBurst: true });
+                    this.searchQuery = '';
+                    this.enqueueBarcodeScan(normalized, { source: 'search_button', isBurst: true, rawInput: null });
                 },
 
                 clearSearchInput() {
@@ -3284,6 +3309,7 @@
                         code: normalized,
                         source: meta.source || 'search_input',
                         isBurst: Boolean(meta.isBurst),
+                        rawInput: meta.rawInput ?? null,
                     });
 
                     this.processScanQueue();
@@ -3305,9 +3331,11 @@
                     }
                 },
 
-                finishScanInputCleanup(isSearchOrigin, clearServerSearch = false) {
+                finishScanInputCleanup(isSearchOrigin, clearServerSearch = false, expectedRawInput = null) {
                     if (isSearchOrigin) {
-                        this.searchQuery = '';
+                        if (expectedRawInput !== null && this.searchQuery === expectedRawInput) {
+                            this.searchQuery = '';
+                        }
                         this.focusSearch();
                     }
                     if (clearServerSearch && this.$wire.search) {
@@ -3315,7 +3343,7 @@
                     }
                 },
 
-                async executeBarcodeLookup({ code, source, isBurst }) {
+                async executeBarcodeLookup({ code, source, isBurst, rawInput }) {
                     const isSearchOrigin = source !== 'global_wedge';
 
                     try {
@@ -3325,7 +3353,7 @@
                             const product = response.data.product;
                             const result = this.addToCart(product);
 
-                            this.finishScanInputCleanup(isSearchOrigin, true);
+                            this.finishScanInputCleanup(isSearchOrigin, true, rawInput);
 
                             if (result.added) {
                                 this.highlightScannedCartItem(product.id);
@@ -3359,7 +3387,7 @@
                                 this.playSound('error');
                                 this.showScanFeedback('error', message);
                                 // Restore normal paginated catalog grid when a non-existent barcode is scanned
-                                this.finishScanInputCleanup(isSearchOrigin, true);
+                                this.finishScanInputCleanup(isSearchOrigin, true, rawInput);
                             } else {
                                 // Manual non-barcode text + Enter falls back immediately to catalog name search
                                 this.$wire.set('search', code);
@@ -3371,7 +3399,7 @@
                             // Keep $wire.search intact so the out-of-stock card remains visible until cleared
                             this.playSound('warning');
                             this.showScanFeedback('warning', message);
-                            this.finishScanInputCleanup(isSearchOrigin, false);
+                            this.finishScanInputCleanup(isSearchOrigin, false, rawInput);
                             return;
                         }
 
@@ -3379,13 +3407,13 @@
                             // Keep $wire.search intact so the inactive card remains visible until cleared
                             this.playSound('error');
                             this.showScanFeedback('error', message);
-                            this.finishScanInputCleanup(isSearchOrigin, false);
+                            this.finishScanInputCleanup(isSearchOrigin, false, rawInput);
                             return;
                         }
 
                         this.playSound('error');
                         this.showScanFeedback('error', message);
-                        this.finishScanInputCleanup(isSearchOrigin, true);
+                        this.finishScanInputCleanup(isSearchOrigin, true, rawInput);
                     } catch (e) {
                         console.error('POS Barcode Scan Failed', e);
                         this.playSound('error');
@@ -4198,6 +4226,7 @@
                         discountType: ci.discountType,
                         discountAmount: ci.discountAmount,
                         stock_warning: ci.stock_warning,
+                        is_active: ci.is_active !== false,
                     }));
 
                     this.closeModal();
@@ -4382,6 +4411,7 @@
                                             ...item,
                                             name: localized.name ?? item.name,
                                             uom_name: localized.uom_name ?? item.uom_name,
+                                            is_active: localized.is_active ?? item.is_active,
                                         };
                                     });
                                 }

@@ -158,17 +158,18 @@ class PosTerminalLocaleTest extends TestCase
         Livewire::test(PosTerminal::class)
             ->assertSet('storeId', null)
             ->call('changeStore', $this->storeB->id)
-            ->assertSet('storeId', $this->storeB->id);
+            ->assertRedirect(PosTerminal::getUrl());
 
         $this->assertSame($this->storeB->id, session($sessionKey));
 
-        // Simulate manual F5 page refresh (fresh mount without calling changeStore)
+        // Simulate manual F5 page refresh / following redirect (fresh mount without calling changeStore)
         Livewire::test(PosTerminal::class)
-            ->assertSet('storeId', $this->storeB->id);
-
-        // Switching to Store A updates the persisted selection across subsequent refreshes
-        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->storeB->id)
+            // Switching to Store A updates the persisted selection across subsequent refreshes
             ->call('changeStore', $this->storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
             ->assertSet('storeId', $this->storeA->id)
             ->call('switchLocale', 'en')
             ->assertRedirect(PosTerminal::getUrl());
@@ -276,8 +277,12 @@ class PosTerminalLocaleTest extends TestCase
 
         // With Store A selected in English
         app(LocaleService::class)->setCurrentLocale('en');
+        Livewire::test(PosTerminal::class)
+            ->call('changeStore', $this->storeA->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
         $component = Livewire::test(PosTerminal::class)
-            ->call('changeStore', $this->storeA->id);
+            ->assertSet('storeId', $this->storeA->id);
 
         $enRes = $component->instance()->getLocalizedCartLabels([$variantA->id, $variantB->id, 0, -1]);
         $this->assertTrue($enRes['success']);

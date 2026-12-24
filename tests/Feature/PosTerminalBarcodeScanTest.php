@@ -325,17 +325,25 @@ class PosTerminalBarcodeScanTest extends TestCase
         $this->assertNull($noStore['data']);
         $this->assertSame(__('pos.select_store_first'), $noStore['message']);
 
-        // Select Store A -> only Store A works
-        $adminComponent->call('changeStore', $this->store->id);
-        $this->assertTrue($adminComponent->instance()->scanBarcode('1000000000001')['success']);
-        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminComponent->instance()->scanBarcode('2000000000002')['data']['status']);
-        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminComponent->instance()->scanBarcode('3000000000003')['data']['status']);
+        // Select Store A -> redirects & only Store A works after remount
+        $adminComponent->call('changeStore', $this->store->id)
+            ->assertRedirect(PosTerminal::getUrl());
 
-        // Switch to Store B -> only Store B works
-        $adminComponent->call('changeStore', $storeB->id);
-        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminComponent->instance()->scanBarcode('1000000000001')['data']['status']);
-        $this->assertTrue($adminComponent->instance()->scanBarcode('2000000000002')['success']);
-        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminComponent->instance()->scanBarcode('3000000000003')['data']['status']);
+        $adminStoreAComponent = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->store->id);
+        $this->assertTrue($adminStoreAComponent->instance()->scanBarcode('1000000000001')['success']);
+        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminStoreAComponent->instance()->scanBarcode('2000000000002')['data']['status']);
+        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminStoreAComponent->instance()->scanBarcode('3000000000003')['data']['status']);
+
+        // Switch to Store B -> redirects & only Store B works after remount
+        $adminStoreAComponent->call('changeStore', $storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        $adminStoreBComponent = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $storeB->id);
+        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminStoreBComponent->instance()->scanBarcode('1000000000001')['data']['status']);
+        $this->assertTrue($adminStoreBComponent->instance()->scanBarcode('2000000000002')['success']);
+        $this->assertSame(BarcodeScanStatus::NotFound->value, $adminStoreBComponent->instance()->scanBarcode('3000000000003')['data']['status']);
     }
 
     public function test_end_to_end_scan_hold_and_checkout_reflect_live_stock(): void
@@ -484,8 +492,10 @@ class PosTerminalBarcodeScanTest extends TestCase
             ->assertSee('pauseScanFeedbackTimer', false)
             ->assertSee('resumeScanFeedbackTimer', false)
             ->assertSee('success: 5000, warning: 8000, error: 10000', false)
+            ->assertSee('<span x-show="!isScanning"', false)
+            ->assertSee('dir="auto" x-text="$wire.search"', false)
+            ->assertSee('item.is_active === false', false)
             ->assertSee(__('pos.filtering_by'))
-            ->assertSee(__('pos.show_all_products'))
             ->assertSee(__('pos.scanner_ready'))
             ->assertSee(__('pos.clear_search'))
             ->assertSee(__('pos.scan_button_tooltip'));
@@ -495,5 +505,50 @@ class PosTerminalBarcodeScanTest extends TestCase
             ->assertSee(__('pos.no_products_found'))
             ->assertSee(__('pos.show_all_products'))
             ->assertSee('resetCatalogFilters()', false);
+    }
+
+    public function test_scan_barcode_via_livewire_action_dispatcher_returns_rpc_envelope(): void
+    {
+        $this->actingAs($this->user);
+        $variant = $this->createVariant(barcodes: ['6281004444444']);
+
+        Livewire::test(PosTerminal::class)
+            ->call('scanBarcode', '6281004444444')
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && ($res['data']['status'] ?? null) === BarcodeScanStatus::Found->value
+                && ($res['data']['product']['id'] ?? null) === $variant->id)
+            ->call('scanBarcode', '9999999999998')
+            ->assertReturned(fn (array $res): bool => $res['success'] === false
+                && ($res['data']['status'] ?? null) === BarcodeScanStatus::NotFound->value);
+    }
+
+    public function test_change_store_redirects_and_resets_catalog_filters_on_fresh_mount(): void
+    {
+        $storeB = Store::factory()->create(['company_id' => $this->company->id]);
+
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $this->grantPosPermissions($companyAdmin);
+
+        $this->actingAs($companyAdmin);
+
+        Livewire::test(PosTerminal::class)
+            ->call('changeStore', $this->store->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->store->id)
+            ->set('search', 'Pepsi')
+            ->set('categoryId', $this->category->id)
+            ->call('changeStore', $storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $storeB->id)
+            ->assertSet('search', '')
+            ->assertSet('categoryId', null);
     }
 }

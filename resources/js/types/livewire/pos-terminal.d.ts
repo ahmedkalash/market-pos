@@ -296,6 +296,7 @@ interface PosTerminalWire {
             variants: Record<number, {
                 name: string;
                 uom_name: string;
+                is_active: boolean;
             }>;
         } | null;
         message: string | null;

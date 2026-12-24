@@ -9,12 +9,14 @@ use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\RelationManagers\VariantsRelationManager;
 use App\Models\Company;
 use App\Models\Product;
+use App\Models\ProductBarcode;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -239,5 +241,83 @@ class VariantQuantityUxTest extends TestCase
             ->mountAction(TestAction::make('edit')->table($variant))
             ->assertActionMounted(TestAction::make('edit')->table($variant))
             ->assertMountedActionModalSee($noPermHelper);
+    }
+
+    public function test_barcode_is_normalized_before_unique_validation_and_on_save(): void
+    {
+        app()->setLocale('en');
+        $user = $this->createUserWithPermissions(['create_product', 'update_product']);
+        $undoRepeaterFake = Repeater::fake();
+
+        try {
+            // 1. Creating a variant with Arabic-Indic digits & scanner whitespace persists normalized ASCII
+            Livewire::actingAs($user)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $this->product,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Arabic Barcode Variant',
+                    'name_ar' => 'متغير باركود عربي',
+                    'uom_id' => $this->uom->id,
+                    'quantity' => 5,
+                    'purchase_price' => 10,
+                    'retail_price' => 20,
+                    'barcodes' => [
+                        ['barcode' => "  ٦٢٨١٠٠١٢٣٤٥٦٧\r\n"],
+                    ],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasNoActionErrors();
+
+            $this->assertDatabaseHas('product_barcodes', [
+                'barcode' => '6281001234567',
+            ]);
+
+            // 2. Attempting to add the same barcode using Arabic-Indic digits on another variant fails unique validation
+            Livewire::actingAs($user)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $this->product,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Duplicate Arabic Barcode Variant',
+                    'name_ar' => 'متغير مكرر',
+                    'uom_id' => $this->uom->id,
+                    'quantity' => 5,
+                    'purchase_price' => 10,
+                    'retail_price' => 20,
+                    'barcodes' => [
+                        ['barcode' => '٦٢٨١٠٠١٢٣٤٥٦٧'],
+                    ],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasActionErrors(['barcodes.0.barcode' => 'unique']);
+        } finally {
+            $undoRepeaterFake();
+        }
+
+        // 3. Direct model creation also normalizes via ProductBarcode mutator
+        $secondVariant = ProductVariant::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->product->id,
+            'uom_id' => $this->uom->id,
+        ]);
+
+        $directBarcode = ProductBarcode::create([
+            'product_variant_id' => $secondVariant->id,
+            'barcode' => "\tSKU-٦٢٨-A\r\n",
+        ]);
+
+        $this->assertSame('SKU-628-A', $directBarcode->barcode);
+        $this->assertDatabaseHas('product_barcodes', [
+            'id' => $directBarcode->id,
+            'barcode' => 'SKU-628-A',
+        ]);
     }
 }

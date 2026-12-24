@@ -10,6 +10,7 @@ use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\BarcodeLookupService;
 use App\Services\InventoryService;
 use Auth;
 use Filament\Actions\Action;
@@ -103,19 +104,19 @@ class VariantsRelationManager extends RelationManager
                     ->compact()
                     ->schema([
                         TextInput::make('quantity')
-                            ->label(fn (string $operation): string => $operation === 'edit'
-                                ? __('product.current_quantity')
-                                : __('product.opening_stock_quantity'))
-                            ->hint(fn (string $operation): ?string => $operation === 'edit'
+                            ->label(fn (string $operation): string => $operation === 'create'
+                                ? __('product.opening_stock_quantity')
+                                : __('product.current_quantity'))
+                            ->hint(fn (string $operation): ?string => $operation !== 'create'
                                 ? __('product.quantity_locked_hint')
                                 : null)
                             ->hintIcon(
-                                fn (string $operation): ?Heroicon => $operation === 'edit' ? Heroicon::LockClosed : null,
-                                tooltip: fn (string $operation): ?string => $operation === 'edit' ? __('product.quantity_locked_tooltip') : null,
+                                fn (string $operation): ?Heroicon => $operation !== 'create' ? Heroicon::LockClosed : null,
+                                tooltip: fn (string $operation): ?string => $operation !== 'create' ? __('product.quantity_locked_tooltip') : null,
                             )
-                            ->hintColor(fn (string $operation): ?string => $operation === 'edit' ? 'warning' : null)
+                            ->hintColor(fn (string $operation): ?string => $operation !== 'create' ? 'warning' : null)
                             ->helperText(function (string $operation) use ($user): string {
-                                if ($operation !== 'edit') {
+                                if ($operation === 'create') {
                                     return __('product.quantity_create_helper');
                                 }
 
@@ -127,8 +128,8 @@ class VariantsRelationManager extends RelationManager
                             ->minValue(0)
                             ->default(0)
                             ->required()
-                            ->disabled(fn (string $operation): bool => $operation === 'edit')
-                            ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
+                            ->disabled(fn (string $operation): bool => $operation !== 'create')
+                            ->dehydrated(fn (string $operation): bool => $operation === 'create'),
 
                         TextInput::make('low_stock_threshold')
                             ->label(__('product.low_stock_threshold'))
@@ -256,6 +257,16 @@ class VariantsRelationManager extends RelationManager
                                 TextInput::make('barcode')
                                     ->hiddenLabel()
                                     ->placeholder(__('product.barcode'))
+                                    ->mutateStateForValidationUsing(
+                                        static fn (mixed $state): mixed => is_string($state)
+                                            ? BarcodeLookupService::make()->normalize($state)
+                                            : $state
+                                    )
+                                    ->dehydrateStateUsing(
+                                        static fn (mixed $state): mixed => is_string($state)
+                                            ? BarcodeLookupService::make()->normalize($state)
+                                            : $state
+                                    )
                                     ->required()
                                     ->maxLength(255)
                                     ->unique('product_barcodes', 'barcode', ignoreRecord: true),

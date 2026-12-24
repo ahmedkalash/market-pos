@@ -72,11 +72,33 @@ class BarcodeLookupServiceTest extends TestCase
         $targetCompany = $company ?? $this->company;
         $targetStore = $store ?? $this->store;
 
+        $targetCategory = $targetStore->id === $this->store->id
+            ? $this->category
+            : ProductCategory::factory()->create([
+                'company_id' => $targetCompany->id,
+                'store_id' => $targetStore->id,
+            ]);
+
+        $targetTaxClass = $targetCompany->id === $this->company->id
+            ? $this->taxClass
+            : TaxClass::factory()->create([
+                'company_id' => $targetCompany->id,
+            ]);
+
+        $targetUom = $targetStore->id === $this->store->id
+            ? $this->uom
+            : UnitOfMeasure::factory()->create([
+                'company_id' => $targetCompany->id,
+                'store_id' => $targetStore->id,
+                'name_en' => 'Bottle',
+                'name_ar' => 'زجاجة',
+            ]);
+
         $product = Product::factory()->create(array_merge([
             'company_id' => $targetCompany->id,
             'store_id' => $targetStore->id,
-            'category_id' => $this->category->id,
-            'tax_class_id' => $this->taxClass->id,
+            'category_id' => $targetCategory->id,
+            'tax_class_id' => $targetTaxClass->id,
             'name_en' => 'Almarai Fresh Milk',
             'name_ar' => 'حليب المراعي طازج',
             'is_active' => true,
@@ -86,7 +108,7 @@ class BarcodeLookupServiceTest extends TestCase
             'company_id' => $targetCompany->id,
             'store_id' => $targetStore->id,
             'product_id' => $product->id,
-            'uom_id' => $this->uom->id,
+            'uom_id' => $targetUom->id,
             'name_en' => '1 Liter',
             'name_ar' => '1 لتر',
             'retail_price' => 45.50,
@@ -344,5 +366,18 @@ class BarcodeLookupServiceTest extends TestCase
 
         $this->assertSame(BarcodeScanStatus::NotFound, $result->status);
         $this->assertNull($result->variant);
+
+        // Company-level user (store_id = null, so BelongsToStore is bypassed) is also isolated by BelongsToCompany
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+
+        $this->actingAs($companyAdmin);
+
+        $adminResult = $this->service->lookup('6281009999991', $storeB->id);
+
+        $this->assertSame(BarcodeScanStatus::NotFound, $adminResult->status);
+        $this->assertNull($adminResult->variant);
     }
 }

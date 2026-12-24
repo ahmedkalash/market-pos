@@ -76,10 +76,13 @@ class BarcodeLookupService
 
         $barcodeRecord = ProductBarcode::query()
             ->where('barcode', $normalized)
+            ->whereHas('productVariant', static function ($query) use ($storeId): void {
+                $query->filterByStore($storeId);
+            })
             ->with([
                 'productVariant' => static function ($query) use ($storeId): void {
                     $query->filterByStore($storeId)
-                        ->with(['product.category', 'unitOfMeasure', 'barcodes']);
+                        ->with(['product', 'unitOfMeasure', 'barcodes']);
                 },
             ])
             ->first();
@@ -93,7 +96,7 @@ class BarcodeLookupService
             );
         }
 
-        if (! $variant->is_active || ! $variant->product?->is_active) {
+        if (! $variant->isFullyActive()) {
             return new BarcodeLookupResultDTO(
                 status: BarcodeScanStatus::Inactive,
                 barcode: $normalized,
