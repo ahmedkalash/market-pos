@@ -283,4 +283,19 @@ return [
     'return_shift_required_notice' => 'يشترط هذا الفرع وجود وردية نقدية مفتوحة لاعتماد المرتجعات. يمكنك فتح ورديتك هنا قبل الاعتماد.',
     'return_open_shift_first' => 'فتح وردية',
     'loading' => 'جارٍ التحميل...',
+
+    // ماسح الباركود
+    'scanner_ready' => 'الماسح جاهز',
+    'scanning_barcode' => 'جارٍ المسح...',
+    'scan_button_tooltip' => 'مسح أو البحث عن باركود (Enter)',
+    'clear_search' => 'مسح البحث',
+    'barcode_added' => 'تمت الإضافة: :name (×:qty)',
+    'barcode_not_found' => 'لم يتم العثور على منتج للباركود: :barcode',
+    'barcode_product_inactive' => 'المنتج :name غير نشط ولا يمكن بيعه.',
+    'barcode_out_of_stock' => 'المنتج :name غير متوفر في المخزون.',
+    'barcode_stock_limit_reached' => 'تم الوصول للحد الأقصى للمخزون المتاح لـ :name (المتاح: :stock).',
+    'barcode_empty' => 'يرجى مسح أو إدخال باركود صحيح.',
+    'inactive' => 'غير نشط',
+    'show_all_products' => 'عرض جميع المنتجات',
+    'filtering_by' => 'تصفية حسب:',
 ];

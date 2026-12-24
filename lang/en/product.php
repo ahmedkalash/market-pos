@@ -52,6 +52,13 @@ return [
 
     'inventory' => 'Inventory',
     'quantity' => 'Quantity',
+    'opening_stock_quantity' => 'Opening Stock Quantity',
+    'current_quantity' => 'Current Stock Quantity',
+    'quantity_locked_hint' => 'Ledger-managed',
+    'quantity_locked_tooltip' => 'Stock is tracked through the immutable inventory ledger to protect audit history and prevent concurrent POS conflicts.',
+    'quantity_create_helper' => 'Initial stock count for this variant. Recorded as an Opening Stock movement in the inventory ledger.',
+    'quantity_edit_helper' => 'Cannot be edited directly to protect the inventory audit trail. To add or subtract stock, close this modal and use the "Adjust Stock" action in the variants table.',
+    'quantity_edit_no_permission_helper' => 'Managed automatically by the inventory ledger and cannot be edited here. Contact a manager with stock adjustment permission to update stock.',
     'stock' => 'Stock',
     'low_stock_threshold' => 'Low Stock Threshold',
     'low_stock_threshold_helper' => 'Alert when stock falls below this quantity. Leave blank to disable.',

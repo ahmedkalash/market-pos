@@ -283,4 +283,19 @@ return [
     'return_shift_required_notice' => 'This store requires an open cash shift to finalize returns. You can open your shift here before finalizing.',
     'return_open_shift_first' => 'Open Shift',
     'loading' => 'Loading...',
+
+    // Barcode Scanner
+    'scanner_ready' => 'Scanner Ready',
+    'scanning_barcode' => 'Scanning...',
+    'scan_button_tooltip' => 'Scan or look up barcode (Enter)',
+    'clear_search' => 'Clear search',
+    'barcode_added' => 'Added: :name (×:qty)',
+    'barcode_not_found' => 'No product found for barcode: :barcode',
+    'barcode_product_inactive' => ':name is inactive and cannot be sold.',
+    'barcode_out_of_stock' => ':name is out of stock.',
+    'barcode_stock_limit_reached' => 'Maximum available stock reached for :name (Available: :stock).',
+    'barcode_empty' => 'Please scan or enter a valid barcode.',
+    'inactive' => 'Inactive',
+    'show_all_products' => 'Show All Products',
+    'filtering_by' => 'Filtering by:',
 ];

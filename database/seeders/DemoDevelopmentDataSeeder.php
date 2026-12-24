@@ -223,9 +223,139 @@ class DemoDevelopmentDataSeeder extends Seeder
             }
         }
 
+        if ($nasrCity) {
+            $this->seedBarcodeEdgeCaseVariants(
+                $company,
+                $nasrCity,
+                $electronics,
+                $taxClass,
+                $uomNasr,
+                $brands[0] ?? null,
+            );
+        }
+
         // 4. Purchase Invoices & Returns
         $this->createPurchaseData($company, $nasrCity, $vendors[0], $allVariants);
         $this->createPurchaseData($company, $maadi, $vendors[1], $allVariants);
+    }
+
+    /**
+     * Seed deterministic barcode QA edge-case variants (low stock, zero stock,
+     * inactive variant, alphanumeric Code-128, and active variant under inactive parent).
+     */
+    public function seedBarcodeEdgeCaseVariants(
+        Company $company,
+        Store $store,
+        ProductCategory $category,
+        ?TaxClass $taxClass,
+        ?UnitOfMeasure $uom,
+        ?Brand $brand = null,
+    ): void {
+        $activeQaProduct = Product::updateOrCreate([
+            'company_id' => $company->id,
+            'store_id' => $store->id,
+            'name_en' => 'Barcode QA Test Pack',
+        ], [
+            'category_id' => $category->id,
+            'tax_class_id' => $taxClass?->id,
+            'brand_id' => $brand?->id,
+            'name_ar' => 'حزمة اختبار الباركود',
+            'is_active' => true,
+        ]);
+
+        $inactiveParentProduct = Product::updateOrCreate([
+            'company_id' => $company->id,
+            'store_id' => $store->id,
+            'name_en' => 'Inactive Parent QA Product',
+        ], [
+            'category_id' => $category->id,
+            'tax_class_id' => $taxClass?->id,
+            'brand_id' => $brand?->id,
+            'name_ar' => 'منتج أب غير نشط',
+            'is_active' => false,
+        ]);
+
+        $definitions = [
+            [
+                'product' => $activeQaProduct,
+                'name_en' => 'Low Stock (Qty 2)',
+                'name_ar' => 'مخزون منخفض (2)',
+                'retail_price' => 50,
+                'purchase_price' => 35,
+                'quantity' => 2,
+                'is_active' => true,
+                'barcode' => '6280000000002',
+            ],
+            [
+                'product' => $activeQaProduct,
+                'name_en' => 'Out of Stock (Qty 0)',
+                'name_ar' => 'نفد المخزون (0)',
+                'retail_price' => 50,
+                'purchase_price' => 35,
+                'quantity' => 0,
+                'is_active' => true,
+                'barcode' => '6280000000000',
+            ],
+            [
+                'product' => $activeQaProduct,
+                'name_en' => 'Inactive Variant',
+                'name_ar' => 'متغير غير نشط',
+                'retail_price' => 50,
+                'purchase_price' => 35,
+                'quantity' => 10,
+                'is_active' => false,
+                'barcode' => '6280000000099',
+            ],
+            [
+                'product' => $activeQaProduct,
+                'name_en' => 'Code-128 Alphanumeric',
+                'name_ar' => 'باركود نصي ورقمي',
+                'retail_price' => 75,
+                'purchase_price' => 50,
+                'quantity' => 25,
+                'is_active' => true,
+                'barcode' => 'SKU-TEST-01',
+            ],
+            [
+                'product' => $inactiveParentProduct,
+                'name_en' => 'Active Under Inactive Product',
+                'name_ar' => 'متغير نشط تحت منتج غير نشط',
+                'retail_price' => 60,
+                'purchase_price' => 40,
+                'quantity' => 15,
+                'is_active' => true,
+                'barcode' => '6280000000098',
+            ],
+        ];
+
+        foreach ($definitions as $def) {
+            $variant = ProductVariant::updateOrCreate([
+                'company_id' => $company->id,
+                'store_id' => $store->id,
+                'product_id' => $def['product']->id,
+                'name_en' => $def['name_en'],
+            ], [
+                'uom_id' => $uom?->id,
+                'name_ar' => $def['name_ar'],
+                'retail_price' => $def['retail_price'],
+                'retail_is_price_negotiable' => false,
+                'min_retail_price' => $def['retail_price'],
+                'purchase_price' => $def['purchase_price'],
+                'wholesale_enabled' => false,
+                'wholesale_price' => null,
+                'wholesale_is_price_negotiable' => false,
+                'min_wholesale_price' => null,
+                'wholesale_qty_threshold' => 0,
+                'quantity' => $def['quantity'],
+                'is_active' => $def['is_active'],
+            ]);
+
+            ProductBarcode::firstOrCreate([
+                'barcode' => $def['barcode'],
+            ], [
+                'product_variant_id' => $variant->id,
+            ]);
+        }
     }
 
     private function createPurchaseData($company, $store, $vendor, $variants)

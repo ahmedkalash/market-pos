@@ -1,0 +1,348 @@
+<?php
+
+namespace Tests\Unit\Services;
+
+use App\DTOs\BarcodeLookupResultDTO;
+use App\Enums\BarcodeScanStatus;
+use App\Models\Company;
+use App\Models\Product;
+use App\Models\ProductBarcode;
+use App\Models\ProductCategory;
+use App\Models\ProductVariant;
+use App\Models\Store;
+use App\Models\TaxClass;
+use App\Models\UnitOfMeasure;
+use App\Models\User;
+use App\Services\BarcodeLookupService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class BarcodeLookupServiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private BarcodeLookupService $service;
+
+    private Company $company;
+
+    private Store $store;
+
+    private ProductCategory $category;
+
+    private TaxClass $taxClass;
+
+    private UnitOfMeasure $uom;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->service = BarcodeLookupService::make();
+        $this->company = Company::factory()->create();
+        $this->store = Store::factory()->create(['company_id' => $this->company->id]);
+        $this->category = ProductCategory::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+        $this->taxClass = TaxClass::factory()->create([
+            'company_id' => $this->company->id,
+        ]);
+        $this->uom = UnitOfMeasure::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'name_en' => 'Bottle',
+            'name_ar' => 'زجاجة',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $productOverrides
+     * @param  array<string, mixed>  $variantOverrides
+     * @param  array<int, string>  $barcodes
+     */
+    private function createVariantWithBarcodes(
+        array $productOverrides = [],
+        array $variantOverrides = [],
+        array $barcodes = ['6281001234567'],
+        ?Company $company = null,
+        ?Store $store = null,
+    ): ProductVariant {
+        $targetCompany = $company ?? $this->company;
+        $targetStore = $store ?? $this->store;
+
+        $product = Product::factory()->create(array_merge([
+            'company_id' => $targetCompany->id,
+            'store_id' => $targetStore->id,
+            'category_id' => $this->category->id,
+            'tax_class_id' => $this->taxClass->id,
+            'name_en' => 'Almarai Fresh Milk',
+            'name_ar' => 'حليب المراعي طازج',
+            'is_active' => true,
+        ], $productOverrides));
+
+        $variant = ProductVariant::factory()->create(array_merge([
+            'company_id' => $targetCompany->id,
+            'store_id' => $targetStore->id,
+            'product_id' => $product->id,
+            'uom_id' => $this->uom->id,
+            'name_en' => '1 Liter',
+            'name_ar' => '1 لتر',
+            'retail_price' => 45.50,
+            'retail_is_price_negotiable' => true,
+            'min_retail_price' => 40.00,
+            'wholesale_enabled' => true,
+            'wholesale_price' => 38.00,
+            'wholesale_is_price_negotiable' => true,
+            'min_wholesale_price' => 35.00,
+            'wholesale_qty_threshold' => 12.000,
+            'quantity' => 25.000,
+            'is_active' => true,
+        ], $variantOverrides));
+
+        foreach ($barcodes as $code) {
+            ProductBarcode::create([
+                'product_variant_id' => $variant->id,
+                'barcode' => $code,
+            ]);
+        }
+
+        return $variant->fresh(['product.category', 'unitOfMeasure', 'barcodes']);
+    }
+
+    public function test_normalize_trims_spaces_and_strips_control_characters(): void
+    {
+        $this->assertSame('6281001234567', $this->service->normalize("  6281001234567\r\n  "));
+        $this->assertSame('6281001234567', $this->service->normalize("\t\x00628100\x1B1234567\x7F\n"));
+        $this->assertSame('', $this->service->normalize("   \r\n\t\x00\x1B\x7F   "));
+        $this->assertSame('', $this->service->normalize(''));
+    }
+
+    public function test_normalize_converts_arabic_indic_and_persian_digits_and_preserves_separators(): void
+    {
+        $this->assertSame('0123456789', $this->service->normalize('٠١٢٣٤٥٦٧٨٩'));
+        $this->assertSame('0123456789', $this->service->normalize('۰۱۲۳۴۵۶۷۸۹'));
+        $this->assertSame('SKU-628100_A/1', $this->service->normalize("  SKU-٦٢٨١٠٠_A/۱\r\n"));
+    }
+
+    public function test_exact_lookup_supports_all_barcode_formats_and_returns_typed_dto(): void
+    {
+        App::setLocale('en');
+
+        $longBarcode = str_repeat('9', 255);
+        $formats = [
+            'EAN-13' => '6281001234567',
+            'EAN-8' => '96385074',
+            'UPC-A' => '036000291452',
+            'Code-128' => 'SKU-2026_AB/123',
+            'QR' => 'QR:PRODUCT:ITEM-42',
+            'Max-255' => $longBarcode,
+        ];
+
+        foreach ($formats as $label => $code) {
+            $variant = $this->createVariantWithBarcodes(
+                productOverrides: ['name_en' => "Product {$label}"],
+                variantOverrides: ['name_en' => "Variant {$label}"],
+                barcodes: [$code],
+            );
+
+            $result = $this->service->lookup($code, $this->store->id);
+
+            $this->assertInstanceOf(BarcodeLookupResultDTO::class, $result);
+            $this->assertTrue($result->isFound(), "Failed for format {$label}");
+            $this->assertSame(BarcodeScanStatus::Found, $result->status);
+            $this->assertSame($code, $result->barcode);
+            $this->assertSame($variant->id, $result->variant?->id);
+            $this->assertSame("Product {$label} - Variant {$label}", $result->productName());
+            $this->assertSame(25.0, $result->stock());
+        }
+    }
+
+    public function test_multiple_barcodes_on_same_variant_all_resolve_identically(): void
+    {
+        $codes = ['6281000000001', '6281000000002', 'ALT-SKU-003'];
+        $variant = $this->createVariantWithBarcodes(barcodes: $codes);
+
+        foreach ($codes as $code) {
+            $result = $this->service->lookup($code, $this->store->id);
+
+            $this->assertTrue($result->isFound());
+            $this->assertSame($code, $result->barcode);
+            $this->assertSame($variant->id, $result->variant?->id);
+            $this->assertEqualsCanonicalizing($codes, $result->variant?->getAllBarcodesAsArray());
+        }
+    }
+
+    public function test_stock_boundary_matrix(): void
+    {
+        $this->createVariantWithBarcodes(variantOverrides: ['quantity' => 10.000], barcodes: ['1111111111111']);
+        $this->createVariantWithBarcodes(variantOverrides: ['quantity' => 0.250], barcodes: ['2222222222222']);
+        $this->createVariantWithBarcodes(variantOverrides: ['quantity' => 0.000], barcodes: ['3333333333333']);
+        $this->createVariantWithBarcodes(variantOverrides: ['quantity' => -1.000], barcodes: ['4444444444444']);
+
+        $intStock = $this->service->lookup('1111111111111', $this->store->id);
+        $this->assertTrue($intStock->isFound());
+        $this->assertSame(10.0, $intStock->stock());
+
+        $decimalStock = $this->service->lookup('2222222222222', $this->store->id);
+        $this->assertTrue($decimalStock->isFound());
+        $this->assertSame(0.25, $decimalStock->stock());
+
+        $zeroStock = $this->service->lookup('3333333333333', $this->store->id);
+        $this->assertFalse($zeroStock->isFound());
+        $this->assertSame(BarcodeScanStatus::OutOfStock, $zeroStock->status);
+        $this->assertNotEmpty($zeroStock->productName());
+        $this->assertSame(0.0, $zeroStock->stock());
+
+        $negativeStock = $this->service->lookup('4444444444444', $this->store->id);
+        $this->assertFalse($negativeStock->isFound());
+        $this->assertSame(BarcodeScanStatus::OutOfStock, $negativeStock->status);
+        $this->assertNotEmpty($negativeStock->productName());
+        $this->assertSame(-1.0, $negativeStock->stock());
+    }
+
+    public function test_active_inactive_matrix_and_precedence_over_out_of_stock(): void
+    {
+        $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => true],
+            variantOverrides: ['is_active' => true, 'quantity' => 5],
+            barcodes: ['5000000000001'],
+        );
+        $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => true],
+            variantOverrides: ['is_active' => false, 'quantity' => 5],
+            barcodes: ['5000000000002'],
+        );
+        $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => false],
+            variantOverrides: ['is_active' => true, 'quantity' => 5],
+            barcodes: ['5000000000003'],
+        );
+        $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => false],
+            variantOverrides: ['is_active' => false, 'quantity' => 5],
+            barcodes: ['5000000000004'],
+        );
+        $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => true],
+            variantOverrides: ['is_active' => false, 'quantity' => 0],
+            barcodes: ['5000000000005'],
+        );
+
+        $this->assertSame(BarcodeScanStatus::Found, $this->service->lookup('5000000000001', $this->store->id)->status);
+        $this->assertSame(BarcodeScanStatus::Inactive, $this->service->lookup('5000000000002', $this->store->id)->status);
+        $this->assertSame(BarcodeScanStatus::Inactive, $this->service->lookup('5000000000003', $this->store->id)->status);
+        $this->assertSame(BarcodeScanStatus::Inactive, $this->service->lookup('5000000000004', $this->store->id)->status);
+
+        $inactiveAndZero = $this->service->lookup('5000000000005', $this->store->id);
+        $this->assertSame(BarcodeScanStatus::Inactive, $inactiveAndZero->status);
+        $this->assertSame(0.0, $inactiveAndZero->stock());
+    }
+
+    public function test_localization_parity_between_english_and_arabic(): void
+    {
+        $this->createVariantWithBarcodes(barcodes: ['6281009988776']);
+
+        App::setLocale('en');
+        $enLookup = $this->service->lookup('6281009988776', $this->store->id);
+        $this->assertSame('Almarai Fresh Milk - 1 Liter', $enLookup->productName());
+
+        App::setLocale('ar');
+        $arLookup = $this->service->lookup('6281009988776', $this->store->id);
+        $this->assertSame('حليب المراعي طازج - 1 لتر', $arLookup->productName());
+    }
+
+    public function test_security_exact_match_and_multi_tenant_isolation(): void
+    {
+        $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
+        $otherCompany = Company::factory()->create();
+        $otherCompanyStore = Store::factory()->create(['company_id' => $otherCompany->id]);
+
+        $this->createVariantWithBarcodes(barcodes: ['6281001234567']);
+        $this->createVariantWithBarcodes(barcodes: ['6281002222222'], store: $otherStore);
+        $this->createVariantWithBarcodes(
+            barcodes: ['6281003333333'],
+            company: $otherCompany,
+            store: $otherCompanyStore,
+        );
+
+        // Same company, different store -> NotFound
+        $otherStoreResult = $this->service->lookup('6281002222222', $this->store->id);
+        $this->assertSame(BarcodeScanStatus::NotFound, $otherStoreResult->status);
+        $this->assertNull($otherStoreResult->variant);
+
+        // Different company -> NotFound
+        $otherCompanyResult = $this->service->lookup('6281003333333', $this->store->id);
+        $this->assertSame(BarcodeScanStatus::NotFound, $otherCompanyResult->status);
+        $this->assertNull($otherCompanyResult->variant);
+
+        // Unknown barcode -> NotFound
+        $this->assertSame(
+            BarcodeScanStatus::NotFound,
+            $this->service->lookup('9999999999999', $this->store->id)->status
+        );
+
+        // Blank / control-only input -> NotFound with zero DB queries
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $blankResult = $this->service->lookup("  \r\n\t ", $this->store->id);
+        $blankQueryCount = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $this->assertSame(BarcodeScanStatus::NotFound, $blankResult->status);
+        $this->assertSame('', $blankResult->barcode);
+        $this->assertSame(0, $blankQueryCount);
+
+        // Partial prefix of existing barcode -> NotFound (exact match only)
+        $this->assertSame(
+            BarcodeScanStatus::NotFound,
+            $this->service->lookup('6281001', $this->store->id)->status
+        );
+    }
+
+    public function test_lookup_executes_bounded_queries_without_n_plus_one(): void
+    {
+        $barcodes = array_map(
+            static fn (int $i): string => sprintf('62890000000%02d', $i),
+            range(1, 10)
+        );
+        $this->createVariantWithBarcodes(barcodes: $barcodes);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $result = $this->service->lookup($barcodes[9], $this->store->id);
+
+        $queryCount = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $this->assertTrue($result->isFound());
+        $this->assertCount(10, $result->variant?->getAllBarcodesAsArray());
+        $this->assertLessThanOrEqual(6, $queryCount, "Expected bounded eager-loaded queries, got {$queryCount}.");
+    }
+
+    public function test_belongs_to_company_global_scope_blocks_cross_tenant_store_id_for_authenticated_user(): void
+    {
+        $companyB = Company::factory()->create();
+        $storeB = Store::factory()->create(['company_id' => $companyB->id]);
+        $this->createVariantWithBarcodes(
+            barcodes: ['6281009999991'],
+            company: $companyB,
+            store: $storeB,
+        );
+
+        $companyAUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+
+        $this->actingAs($companyAUser);
+
+        // Even if a foreign store_id is passed directly, BelongsToCompany blocks it at SQL level
+        $result = $this->service->lookup('6281009999991', $storeB->id);
+
+        $this->assertSame(BarcodeScanStatus::NotFound, $result->status);
+        $this->assertNull($result->variant);
+    }
+}

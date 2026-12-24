@@ -103,8 +103,26 @@ class VariantsRelationManager extends RelationManager
                     ->compact()
                     ->schema([
                         TextInput::make('quantity')
-                            ->label(__('product.quantity'))
-                            ->helperText(__('product.quantity_helper'))
+                            ->label(fn (string $operation): string => $operation === 'edit'
+                                ? __('product.current_quantity')
+                                : __('product.opening_stock_quantity'))
+                            ->hint(fn (string $operation): ?string => $operation === 'edit'
+                                ? __('product.quantity_locked_hint')
+                                : null)
+                            ->hintIcon(
+                                fn (string $operation): ?Heroicon => $operation === 'edit' ? Heroicon::LockClosed : null,
+                                tooltip: fn (string $operation): ?string => $operation === 'edit' ? __('product.quantity_locked_tooltip') : null,
+                            )
+                            ->hintColor(fn (string $operation): ?string => $operation === 'edit' ? 'warning' : null)
+                            ->helperText(function (string $operation) use ($user): string {
+                                if ($operation !== 'edit') {
+                                    return __('product.quantity_create_helper');
+                                }
+
+                                return $user->can('adjust_stock')
+                                    ? __('product.quantity_edit_helper')
+                                    : __('product.quantity_edit_no_permission_helper');
+                            })
                             ->numeric()
                             ->minValue(0)
                             ->default(0)

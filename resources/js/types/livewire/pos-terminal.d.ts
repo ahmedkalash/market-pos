@@ -17,6 +17,9 @@ interface PosTerminalWire {
     /** The current product/barcode search query string. */
     search: string;
 
+    /** Minimum digit length required to trigger the numeric barcode prefix fast-path. */
+    minBarcodeSearchLength: number;
+
     /** The currently selected product category ID filter (null = all categories). */
     categoryId: number | null;
 
@@ -243,6 +246,41 @@ interface PosTerminalWire {
         amount: number;
         notes: string | null;
     }>>;
+
+    /**
+     * Look up an exact barcode for immediate cart addition from a USB scanner or keyboard Enter.
+     * Returns an RpcResponse envelope with status metadata and POS variant payload when found.
+     */
+    scanBarcode(barcode: string): Promise<{
+        success: boolean;
+        data: {
+            status: 'found' | 'not_found' | 'inactive' | 'out_of_stock';
+            barcode?: string;
+            product?: {
+                id: number;
+                product_id: number;
+                category_id: number | null;
+                name: string;
+                price: number;
+                wholesale_price: number;
+                wholesale_enabled: boolean;
+                retail_is_price_negotiable: boolean;
+                min_retail_price: number;
+                wholesale_is_price_negotiable: boolean;
+                min_wholesale_price: number;
+                wholesale_qty_threshold: number;
+                uom_name: string;
+                stock: number;
+                barcodes: string[];
+                image: string | null;
+                is_active: boolean;
+            } | null;
+            product_name?: string | null;
+            stock?: number | null;
+        } | null;
+        message: string | null;
+        errors: Record<string, string[]>;
+    }>;
 
     /**
      * Switch the active POS interface language and reload the terminal in the chosen locale.

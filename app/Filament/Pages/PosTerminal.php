@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
+use App\DTOs\Pos\PosProductVariantDTO;
+use App\Enums\BarcodeScanStatus;
 use App\Enums\CashMovementType;
 use App\Enums\DiscountType;
 use App\Enums\ExtraItemActionType;
@@ -22,6 +24,7 @@ use App\Models\SaleInvoice;
 use App\Models\ShippingDestination;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\BarcodeLookupService;
 use App\Services\CashShiftService;
 use App\Services\LocaleService;
 use App\Services\PosCheckoutService;
@@ -313,30 +316,88 @@ class PosTerminal extends Page
         $paginatedVariants = $this->paginatedVariants();
 
         // Transform the collection items while keeping the paginator intact
-        $paginatedVariants->getCollection()->transform(function (ProductVariant $variant) {
-            return [
-                'id' => $variant->id,
-                'product_id' => $variant->product_id,
-                'category_id' => $variant->product?->category_id,
-                'name' => $variant->full_qualified_name,
-                'price' => (float) $variant->retail_price,
-                'wholesale_price' => (float) $variant->wholesale_price,
-                'wholesale_enabled' => (bool) $variant->wholesale_enabled,
-                'retail_is_price_negotiable' => (bool) $variant->retail_is_price_negotiable,
-                'min_retail_price' => $variant->getMinimumAllowedPrice(PriceType::Retail),
-                'wholesale_is_price_negotiable' => (bool) $variant->wholesale_is_price_negotiable,
-                'min_wholesale_price' => $variant->getMinimumAllowedPrice(PriceType::Wholesale),
-                'wholesale_qty_threshold' => (float) $variant->wholesale_qty_threshold,
-                'uom_name' => $variant->unitOfMeasure?->name ?? '',
-                'stock' => (float) $variant->quantity,
-                'barcodes' => $variant->getAllBarcodesAsArray(),
-                'image' => ($variant->product && method_exists($variant->product, 'getFirstMediaUrl') ? $variant->product->getFirstMediaUrl('image', 'thumb') : null) ?: null,
-            ];
-        });
+        $paginatedVariants->getCollection()->transform(
+            static fn (ProductVariant $variant): array => PosProductVariantDTO::fromModel($variant)->toArray()
+        );
 
         return [
             'products' => $paginatedVariants,
         ];
+    }
+
+    /**
+     * Look up an exact barcode for immediate cart addition from a USB scanner or keyboard Enter.
+     *
+     * ### Transaction Boundary: None (Read-Only)
+     * - **Manages Transaction:** No. Executes an exact B-Tree lookup on `product_barcodes.barcode`.
+     * - **Notifications:** Intentionally omits Filament toast spam so high-speed consecutive scans
+     *   render through the inline `aria-live` status strip and audio engine.
+     * - **Return:** Standardized RpcResponse envelope.
+     *
+     * @return array<string, mixed>
+     */
+    public function scanBarcode(string $barcode): array
+    {
+        if (! $this->authorizeAction(['access_pos'], sendNotification: false)) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
+        if (! $this->storeId) {
+            return RpcResponse::error(message: __('pos.select_store_first'));
+        }
+
+        $service = BarcodeLookupService::make();
+        $normalized = $service->normalize($barcode);
+
+        $validator = validator(
+            ['barcode' => $normalized],
+            ['barcode' => ['required', 'string', 'max:255']],
+            ['barcode.required' => __('pos.barcode_empty')]
+        );
+
+        if ($validator->fails()) {
+            return RpcResponse::fromValidator($validator);
+        }
+
+        try {
+            $result = $service->lookup($normalized, (int) $this->storeId);
+
+            return match ($result->status) {
+                BarcodeScanStatus::Found => RpcResponse::success(data: [
+                    'status' => BarcodeScanStatus::Found->value,
+                    'barcode' => $result->barcode,
+                    'product' => PosProductVariantDTO::fromModel($result->variant)->toArray(),
+                ]),
+                BarcodeScanStatus::OutOfStock => RpcResponse::error(
+                    message: __('pos.barcode_out_of_stock', ['name' => $result->productName()]),
+                    data: [
+                        'status' => BarcodeScanStatus::OutOfStock->value,
+                        'barcode' => $result->barcode,
+                        'product_name' => $result->productName(),
+                        'stock' => $result->stock(),
+                    ]
+                ),
+                BarcodeScanStatus::Inactive => RpcResponse::error(
+                    message: __('pos.barcode_product_inactive', ['name' => $result->productName()]),
+                    data: [
+                        'status' => BarcodeScanStatus::Inactive->value,
+                        'barcode' => $result->barcode,
+                        'product_name' => $result->productName(),
+                    ]
+                ),
+                BarcodeScanStatus::NotFound => RpcResponse::error(
+                    message: __('pos.barcode_not_found', ['barcode' => $result->barcode]),
+                    data: [
+                        'status' => BarcodeScanStatus::NotFound->value,
+                        'barcode' => $result->barcode,
+                    ]
+                ),
+            };
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Scan Barcode Failed', $e, ['barcode' => $normalized]);
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
+        }
     }
 
     /**
@@ -1790,9 +1851,19 @@ class PosTerminal extends Page
     private function paginatedVariants()
     {
         // Fetch Products (Variants) with Server-Side Pagination
+        $isSearching = filled($this->search);
+
         $variantsQuery = ProductVariant::query()
-            ->active()
             ->with(['product.category', 'barcodes', 'unitOfMeasure']);
+
+        // Keep default catalog browsing clean (active only), but surface inactive
+        // variants/products when actively searching so cashiers see an Inactive card
+        // instead of an unexplained empty result.
+        if (! $isSearching) {
+            $variantsQuery->active()
+                ->whereHas('product', fn ($q) => $q->active());
+        }
+
         if ($this->storeId) {
             $variantsQuery->filterByStore($this->storeId);
         } else {
@@ -1811,14 +1882,15 @@ class PosTerminal extends Page
         // 2. Hardware Scanner Interceptor: In Alpine, detect <30ms keypress bursts + Enter to dispatch
         //    instant addToCartByBarcode() without filtering catalog pagination.
         // 3. UI Mode Toggle: Add an explicit [Name | Barcode] filter toggle to isolate index usage.
-        if (filled($this->search)) {
+        if ($isSearching) {
             $term = trim($this->search);
+            $normalizedTerm = BarcodeLookupService::make()->normalize($term);
             $barcodeVariantIds = collect();
 
             // Fast-Path: Retail barcodes are strictly numeric digits (EAN-13, UPC, EAN-8, in-store codes)
-            if (ctype_digit($term) && strlen($term) >= $this->minBarcodeSearchLength) {
+            if (ctype_digit($normalizedTerm) && strlen($normalizedTerm) >= $this->minBarcodeSearchLength) {
                 $barcodeVariantIds = ProductBarcode::query()
-                    ->where('barcode', 'like', "$term%")
+                    ->where('barcode', 'like', "{$normalizedTerm}%")
                     ->whereHas('productVariant', function ($q) {
                         $q->filterByStore($this->storeId ?: 0);
                     })
