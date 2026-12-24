@@ -285,6 +285,9 @@ return [
     'loading' => 'Loading...',
 
     // Barcode Scanner
+    'scan_barcode_placeholder' => 'Scan or type barcode (F2)...',
+    'search_by_name_placeholder' => 'Search by product name (F3)...',
+    'clear_barcode' => 'Clear barcode',
     'scanner_ready' => 'Scanner Ready',
     'scanning_barcode' => 'Scanning...',
     'scan_button_tooltip' => 'Scan or look up barcode (Enter)',

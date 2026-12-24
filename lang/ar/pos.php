@@ -285,6 +285,9 @@ return [
     'loading' => 'جارٍ التحميل...',
 
     // ماسح الباركود
+    'scan_barcode_placeholder' => 'امسح أو أدخل الباركود (F2)...',
+    'search_by_name_placeholder' => 'ابحث باسم المنتج (F3)...',
+    'clear_barcode' => 'مسح الباركود',
     'scanner_ready' => 'الماسح جاهز',
     'scanning_barcode' => 'جارٍ المسح...',
     'scan_button_tooltip' => 'مسح أو البحث عن باركود (Enter)',

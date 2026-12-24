@@ -351,8 +351,10 @@ class DemoDevelopmentDataSeeder extends Seeder
             ]);
 
             ProductBarcode::firstOrCreate([
+                'store_id' => $store->id,
                 'barcode' => $def['barcode'],
             ], [
+                'company_id' => $company->id,
                 'product_variant_id' => $variant->id,
             ]);
         }

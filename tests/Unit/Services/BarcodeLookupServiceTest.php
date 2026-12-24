@@ -14,6 +14,7 @@ use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Services\BarcodeLookupService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -379,5 +380,75 @@ class BarcodeLookupServiceTest extends TestCase
 
         $this->assertSame(BarcodeScanStatus::NotFound, $adminResult->status);
         $this->assertNull($adminResult->variant);
+    }
+
+    public function test_shared_barcode_across_stores_and_companies_resolves_per_store_without_collisions(): void
+    {
+        $storeB = Store::factory()->create(['company_id' => $this->company->id]);
+        $companyB = Company::factory()->create();
+        $storeC = Store::factory()->create(['company_id' => $companyB->id]);
+
+        $sharedCode = '6281001234567';
+
+        $variantA = $this->createVariantWithBarcodes(
+            productOverrides: ['name_en' => 'Pepsi Store A'],
+            variantOverrides: ['retail_price' => 10.00],
+            barcodes: [$sharedCode],
+        );
+        $variantB = $this->createVariantWithBarcodes(
+            productOverrides: ['name_en' => 'Pepsi Store B'],
+            variantOverrides: ['retail_price' => 12.00],
+            barcodes: [$sharedCode],
+            store: $storeB,
+        );
+        $variantC = $this->createVariantWithBarcodes(
+            productOverrides: ['name_en' => 'Pepsi Company B'],
+            variantOverrides: ['retail_price' => 15.00],
+            barcodes: [$sharedCode],
+            company: $companyB,
+            store: $storeC,
+        );
+
+        // Tenant IDs are populated automatically on ProductBarcode from parent variant
+        $this->assertDatabaseHas('product_barcodes', [
+            'product_variant_id' => $variantA->id,
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'barcode' => $sharedCode,
+        ]);
+        $this->assertDatabaseHas('product_barcodes', [
+            'product_variant_id' => $variantB->id,
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+            'barcode' => $sharedCode,
+        ]);
+        $this->assertDatabaseHas('product_barcodes', [
+            'product_variant_id' => $variantC->id,
+            'company_id' => $companyB->id,
+            'store_id' => $storeC->id,
+            'barcode' => $sharedCode,
+        ]);
+
+        // Unauthenticated per-store lookup resolves each store's own variant
+        $resA = $this->service->lookup($sharedCode, $this->store->id);
+        $resB = $this->service->lookup($sharedCode, $storeB->id);
+        $resC = $this->service->lookup($sharedCode, $storeC->id);
+
+        $this->assertSame($variantA->id, $resA->variant?->id);
+        $this->assertSame($variantB->id, $resB->variant?->id);
+        $this->assertSame($variantC->id, $resC->variant?->id);
+
+        // Duplicate barcode inside the SAME store is blocked by the composite unique constraint
+        $secondVariantInStoreA = $this->createVariantWithBarcodes(
+            productOverrides: ['name_en' => 'Cola Store A'],
+            barcodes: [],
+        );
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        ProductBarcode::create([
+            'product_variant_id' => $secondVariantInStoreA->id,
+            'barcode' => $sharedCode,
+        ]);
     }
 }

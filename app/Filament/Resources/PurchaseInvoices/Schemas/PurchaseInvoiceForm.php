@@ -116,6 +116,10 @@ class PurchaseInvoiceForm
                                     $set('barcode_scanner', null);
 
                                     $variant = ProductVariant::with(['product.taxClass', 'barcodes'])
+                                        ->when(
+                                            filled($get('store_id')),
+                                            fn (Builder $query): Builder => $query->filterByStore((int) $get('store_id'))
+                                        )
                                         ->whereHas('barcodes', fn ($q) => $q->where('barcode', $state))
                                         ->first();
 

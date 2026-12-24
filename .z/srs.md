@@ -418,8 +418,6 @@ settings
 
 
 ### Phase 3 — POS Terminal (Weeks 8–11)
-- [ ] Barcode scanning
-
 - [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md` and `.z\POS Core Architecture & Code Review Audit`
 
 

@@ -10,8 +10,10 @@ use App\Filament\Resources\Products\RelationManagers\VariantsRelationManager;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductBarcode;
+use App\Models\ProductCategory;
 use App\Models\ProductVariant;
 use App\Models\Store;
+use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -319,5 +321,188 @@ class VariantQuantityUxTest extends TestCase
             'id' => $directBarcode->id,
             'barcode' => 'SKU-628-A',
         ]);
+    }
+
+    public function test_store_scoped_barcode_uniqueness_allows_cross_store_and_cross_company_sharing_while_blocking_same_store_duplicates(): void
+    {
+        app()->setLocale('en');
+        setPermissionsTeamId($this->company->id);
+
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $companyAdmin->givePermissionTo(['create_product', 'update_product']);
+
+        $storeB = Store::factory()->create([
+            'company_id' => $this->company->id,
+            'is_active' => true,
+        ]);
+        $uomB = UnitOfMeasure::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+        ]);
+        $productB = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $storeB->id,
+            'category_id' => ProductCategory::factory()->create([
+                'company_id' => $this->company->id,
+                'store_id' => $storeB->id,
+            ])->id,
+            'tax_class_id' => $this->product->tax_class_id,
+        ]);
+
+        $companyB = Company::factory()->create(['is_active' => true]);
+        $storeC = Store::factory()->create(['company_id' => $companyB->id, 'is_active' => true]);
+        $uomC = UnitOfMeasure::factory()->create(['company_id' => $companyB->id, 'store_id' => $storeC->id]);
+        $productC = Product::factory()->create([
+            'company_id' => $companyB->id,
+            'store_id' => $storeC->id,
+            'category_id' => ProductCategory::factory()->create([
+                'company_id' => $companyB->id,
+                'store_id' => $storeC->id,
+            ])->id,
+            'tax_class_id' => TaxClass::factory()->create(['company_id' => $companyB->id])->id,
+        ]);
+        setPermissionsTeamId($companyB->id);
+        $companyBAdmin = User::factory()->create([
+            'company_id' => $companyB->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $companyBAdmin->givePermissionTo(['create_product', 'update_product']);
+
+        $sharedBarcode = '6281007777777';
+        $undoRepeaterFake = Repeater::fake();
+
+        try {
+            // 1. Company Admin saves barcode in Store A (store_id auto-populated from parent product/variant)
+            setPermissionsTeamId($this->company->id);
+            Livewire::actingAs($companyAdmin)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $this->product,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Store A Shared Variant',
+                    'name_ar' => 'متغير فرع أ',
+                    'uom_id' => $this->uom->id,
+                    'quantity' => 5,
+                    'purchase_price' => 10,
+                    'retail_price' => 20,
+                    'barcodes' => [['barcode' => $sharedBarcode]],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasNoActionErrors();
+
+            $this->assertDatabaseHas('product_barcodes', [
+                'company_id' => $this->company->id,
+                'store_id' => $this->store->id,
+                'barcode' => $sharedBarcode,
+            ]);
+
+            // 2. Same Company Admin saves the SAME barcode (with Arabic digits) in Store B
+            Livewire::actingAs($companyAdmin)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $productB,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Store B Shared Variant',
+                    'name_ar' => 'متغير فرع ب',
+                    'uom_id' => $uomB->id,
+                    'quantity' => 8,
+                    'purchase_price' => 10,
+                    'retail_price' => 22,
+                    'barcodes' => [['barcode' => '٦٢٨١٠٠٧٧٧٧٧٧٧']],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasNoActionErrors();
+
+            $this->assertDatabaseHas('product_barcodes', [
+                'company_id' => $this->company->id,
+                'store_id' => $storeB->id,
+                'barcode' => $sharedBarcode,
+            ]);
+
+            // 3. Company B saves the SAME barcode in Store C
+            setPermissionsTeamId($companyB->id);
+            Livewire::actingAs($companyBAdmin)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $productC,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Company B Shared Variant',
+                    'name_ar' => 'متغير شركة ب',
+                    'uom_id' => $uomC->id,
+                    'quantity' => 12,
+                    'purchase_price' => 10,
+                    'retail_price' => 25,
+                    'barcodes' => [['barcode' => $sharedBarcode]],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasNoActionErrors();
+
+            $this->assertDatabaseHas('product_barcodes', [
+                'company_id' => $companyB->id,
+                'store_id' => $storeC->id,
+                'barcode' => $sharedBarcode,
+            ]);
+
+            // 4. Attempting to reuse the same barcode on another variant inside Store A fails unique validation
+            setPermissionsTeamId($this->company->id);
+            Livewire::actingAs($companyAdmin)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $this->product,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Store A Duplicate Variant',
+                    'name_ar' => 'متغير مكرر فرع أ',
+                    'uom_id' => $this->uom->id,
+                    'quantity' => 5,
+                    'purchase_price' => 10,
+                    'retail_price' => 20,
+                    'barcodes' => [['barcode' => $sharedBarcode]],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasActionErrors(['barcodes.0.barcode' => 'unique']);
+
+            // 5. Duplicate normalized barcode inside the same Repeater fails distinct validation
+            Livewire::actingAs($companyAdmin)
+                ->test(VariantsRelationManager::class, [
+                    'ownerRecord' => $this->product,
+                    'pageClass' => EditProduct::class,
+                ])
+                ->mountAction(TestAction::make('create')->table())
+                ->fillForm([
+                    'name_en' => 'Same Repeater Duplicate',
+                    'name_ar' => 'تكرار نفس النموذج',
+                    'uom_id' => $this->uom->id,
+                    'quantity' => 5,
+                    'purchase_price' => 10,
+                    'retail_price' => 20,
+                    'barcodes' => [
+                        ['barcode' => '6281008888881'],
+                        ['barcode' => '٦٢٨١٠٠٨٨٨٨٨٨١'],
+                    ],
+                    'variant_attributes' => [],
+                ])
+                ->callMountedAction()
+                ->assertHasActionErrors(['barcodes.0.barcode', 'barcodes.1.barcode']);
+        } finally {
+            $undoRepeaterFake();
+        }
     }
 }

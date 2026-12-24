@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\BarcodeLookupService;
 use App\Services\InventoryService;
 use Auth;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -42,6 +43,8 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
+use Illuminate\Validation\Rules\Unique;
 
 class VariantsRelationManager extends RelationManager
 {
@@ -269,7 +272,37 @@ class VariantsRelationManager extends RelationManager
                                     )
                                     ->required()
                                     ->maxLength(255)
-                                    ->unique('product_barcodes', 'barcode', ignoreRecord: true),
+                                    ->rule(static function (TextInput $component): Closure {
+                                        return static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+                                            $normalizedValue = is_string($value) ? BarcodeLookupService::make()->normalize($value) : $value;
+                                            $repeater = $component->getParentRepeater();
+
+                                            if (blank($normalizedValue) || ! $repeater) {
+                                                return;
+                                            }
+
+                                            $itemPath = (string) str($component->getStatePath())->after("{$repeater->getStatePath()}.");
+                                            $itemKey = (string) str($itemPath)->beforeLast('.barcode');
+                                            $siblings = Arr::except($repeater->getRawState(), [$itemKey]);
+
+                                            foreach ($siblings as $sibling) {
+                                                $siblingCode = data_get($sibling, 'barcode');
+                                                if (is_string($siblingCode) && BarcodeLookupService::make()->normalize($siblingCode) === $normalizedValue) {
+                                                    $fail(__('validation.distinct', ['attribute' => $component->getValidationAttribute()]));
+
+                                                    return;
+                                                }
+                                            }
+                                        };
+                                    })
+                                    ->unique(
+                                        table: 'product_barcodes',
+                                        column: 'barcode',
+                                        ignoreRecord: true,
+                                        modifyRuleUsing: fn (Unique $rule): Unique => $rule
+                                            ->where('company_id', $this->getOwnerRecord()->company_id)
+                                            ->where('store_id', $this->getOwnerRecord()->store_id),
+                                    ),
                             ])
                             ->grid(2)
                             ->addActionLabel(__('product.add_barcode'))

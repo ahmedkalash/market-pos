@@ -93,6 +93,7 @@
 - [x] Receipt printing
 - [x] sound playing
 - [x] Cash management open/close shift/register
+- [x] Barcode scanning
 
 
 ### Phase 4 — Purchasing & Vendors (Weeks 12–13)

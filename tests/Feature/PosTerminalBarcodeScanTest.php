@@ -442,16 +442,13 @@ class PosTerminalBarcodeScanTest extends TestCase
         $this->assertSame($catalogCard, $scanPayload);
         $this->assertTrue($scanPayload['is_active']);
 
-        // Searching by barcode prefix surfaces inactive variant and inactive parent product with Inactive badge
-        $component->set('search', '777111');
-        $prefixProducts = $component->viewData('products')->getCollection();
-        $prefixIds = $prefixProducts->pluck('id')->all();
+        // Searching by variant name surfaces inactive variant with Inactive badge
+        $component->set('search', 'Discontinued');
+        $variantNameProducts = $component->viewData('products')->getCollection();
+        $variantNameIds = $variantNameProducts->pluck('id')->all();
 
-        $this->assertContains($activeVariant->id, $prefixIds);
-        $this->assertContains($inactiveVariant->id, $prefixIds);
-        $this->assertContains($inactiveParentVariant->id, $prefixIds);
-        $this->assertFalse($prefixProducts->firstWhere('id', $inactiveVariant->id)['is_active']);
-        $this->assertFalse($prefixProducts->firstWhere('id', $inactiveParentVariant->id)['is_active']);
+        $this->assertContains($inactiveVariant->id, $variantNameIds);
+        $this->assertFalse($variantNameProducts->firstWhere('id', $inactiveVariant->id)['is_active']);
         $component->assertSee(__('pos.inactive'));
 
         // Searching by product name also surfaces inactive parent product
@@ -476,8 +473,16 @@ class PosTerminalBarcodeScanTest extends TestCase
         $this->actingAs($this->user);
 
         $component = Livewire::test(PosTerminal::class)
+            ->assertSee('for="barcodeInput"', false)
+            ->assertSee('id="barcodeInput"', false)
             ->assertSee('for="searchInput"', false)
             ->assertSee('id="searchInput"', false)
+            ->assertSee('handleBarcodeEnter', false)
+            ->assertSee('handleBarcodeEscape', false)
+            ->assertSee('clearBarcodeInput', false)
+            ->assertSee('flushSearchImmediately', false)
+            ->assertSee('focusBarcode()', false)
+            ->assertSee('focusSearch()', false)
             ->assertSee('window.PosBarcodeScanner', false)
             ->assertSee('e.isComposing || e.keyCode === 229', false)
             ->assertSee('scanQueue', false)
@@ -495,10 +500,19 @@ class PosTerminalBarcodeScanTest extends TestCase
             ->assertSee('<span x-show="!isScanning"', false)
             ->assertSee('dir="auto" x-text="$wire.search"', false)
             ->assertSee('item.is_active === false', false)
+            ->assertSee(__('pos.scan_barcode_placeholder'))
+            ->assertSee(__('pos.search_by_name_placeholder'))
+            ->assertSee(__('pos.clear_barcode'))
             ->assertSee(__('pos.filtering_by'))
             ->assertSee(__('pos.scanner_ready'))
             ->assertSee(__('pos.clear_search'))
-            ->assertSee(__('pos.scan_button_tooltip'));
+            ->assertSee(__('pos.scan_button_tooltip'))
+            ->assertDontSee('trackSearchInputKeydown', false)
+            ->assertDontSee('isLikelyBarcode', false)
+            ->assertDontSee('_searchFastKeyCount', false);
+
+        $this->assertSame('F2', PosTerminal::SHORTCUTS['barcode']);
+        $this->assertSame('F3', PosTerminal::SHORTCUTS['search']);
 
         // Empty-state reset button renders when search returns zero results
         $component->set('search', 'DEFINITELY_MISSING_PRODUCT_XYZ_999')
@@ -550,5 +564,70 @@ class PosTerminalBarcodeScanTest extends TestCase
             ->assertSet('storeId', $storeB->id)
             ->assertSet('search', '')
             ->assertSet('categoryId', null);
+    }
+
+    public function test_company_admin_and_cashiers_scan_shared_barcode_for_their_active_store_only(): void
+    {
+        $storeB = Store::factory()->create(['company_id' => $this->company->id]);
+        $otherCompany = Company::factory()->create();
+        $otherCompanyStore = Store::factory()->create(['company_id' => $otherCompany->id]);
+
+        $sharedCode = '6281001234567';
+
+        $variantA = $this->createVariant(
+            productOverrides: ['name_en' => 'Pepsi Store A'],
+            variantOverrides: ['retail_price' => 15.00],
+            barcodes: [$sharedCode],
+            store: $this->store,
+        );
+        $variantB = $this->createVariant(
+            productOverrides: ['name_en' => 'Pepsi Store B'],
+            variantOverrides: ['retail_price' => 18.00],
+            barcodes: [$sharedCode],
+            store: $storeB,
+        );
+        $this->createVariant(
+            productOverrides: ['name_en' => 'Pepsi Other Company'],
+            variantOverrides: ['retail_price' => 25.00],
+            barcodes: [$sharedCode],
+            company: $otherCompany,
+            store: $otherCompanyStore,
+        );
+
+        // Cashier in Store A resolves Store A's variant
+        $this->actingAs($this->user);
+        Livewire::test(PosTerminal::class)
+            ->call('scanBarcode', $sharedCode)
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && ($res['data']['product']['id'] ?? null) === $variantA->id
+                && (float) ($res['data']['product']['price'] ?? 0) === 15.0);
+
+        // Company Admin resolves Store A when Store A is active, then Store B after switching
+        auth()->logout();
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $this->assertTrue($companyAdmin->isCompanyLevel());
+        $this->grantPosPermissions($companyAdmin);
+        $this->actingAs($companyAdmin);
+
+        Livewire::test(PosTerminal::class)
+            ->call('changeStore', $this->store->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->call('scanBarcode', $sharedCode)
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && ($res['data']['product']['id'] ?? null) === $variantA->id)
+            ->call('changeStore', $storeB->id)
+            ->assertRedirect(PosTerminal::getUrl());
+
+        Livewire::test(PosTerminal::class)
+            ->call('scanBarcode', $sharedCode)
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && ($res['data']['product']['id'] ?? null) === $variantB->id
+                && (float) ($res['data']['product']['price'] ?? 0) === 18.0);
     }
 }

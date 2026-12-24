@@ -9,12 +9,14 @@ use App\Enums\Roles;
 use App\Enums\SaleInvoiceStatus;
 use App\Exceptions\CashShiftException;
 use App\Filament\Resources\CashShifts\CashShiftResource;
+use App\Filament\Resources\PurchaseInvoices\Pages\CreatePurchaseInvoice;
 use App\Filament\Resources\SaleInvoices\Pages\CreateSaleInvoice;
 use App\Filament\Resources\SaleInvoices\Pages\EditSaleInvoice;
 use App\Filament\Resources\SaleInvoices\Pages\ListSaleInvoices;
 use App\Filament\Resources\SaleInvoices\Pages\ViewSaleInvoice;
 use App\Models\Company;
 use App\Models\Product;
+use App\Models\ProductBarcode;
 use App\Models\ProductCategory;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -386,5 +388,76 @@ class SaleInvoiceResourceTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_company_admin_scanning_shared_barcode_in_sale_and_purchase_forms_resolves_selected_store_variant(): void
+    {
+        $company = $this->store->company;
+
+        auth()->logout();
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $company->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $this->assertTrue($companyAdmin->isCompanyLevel());
+        app(PermissionRegistrar::class)->setPermissionsTeamId($company->id);
+        $companyAdmin->assignRole(Roles::COMPANY_ADMIN->value);
+
+        $this->actingAs($companyAdmin);
+
+        $storeB = Store::factory()->create(['company_id' => $company->id, 'is_active' => true]);
+        $categoryB = ProductCategory::factory()->create(['company_id' => $company->id, 'store_id' => $storeB->id]);
+        $uomB = UnitOfMeasure::factory()->create(['company_id' => $company->id, 'store_id' => $storeB->id]);
+        $productB = Product::factory()->create([
+            'company_id' => $company->id,
+            'store_id' => $storeB->id,
+            'category_id' => $categoryB->id,
+            'tax_class_id' => $this->variant->product->tax_class_id,
+            'name_en' => 'Shared Pepsi B',
+            'name_ar' => 'بيبسي فرع ب',
+        ]);
+        $variantB = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $company->id,
+            'store_id' => $storeB->id,
+            'product_id' => $productB->id,
+            'uom_id' => $uomB->id,
+            'retail_price' => 25.00,
+        ]);
+
+        $sharedBarcode = '6281005555551';
+        ProductBarcode::create([
+            'product_variant_id' => $this->variant->id,
+            'barcode' => $sharedBarcode,
+        ]);
+        ProductBarcode::create([
+            'product_variant_id' => $variantB->id,
+            'barcode' => $sharedBarcode,
+        ]);
+
+        // SaleInvoiceForm: selecting Store B and scanning the shared barcode adds Store B's variant
+        $saleComponent = Livewire::test(CreateSaleInvoice::class)
+            ->fillForm([
+                'store_id' => $storeB->id,
+                'barcode_scanner' => $sharedBarcode,
+            ])
+            ->assertNotified(__('sale_invoice.item_added'));
+
+        $saleItems = $saleComponent->get('data.items');
+        $this->assertCount(1, $saleItems);
+        $this->assertSame($variantB->id, (int) array_values($saleItems)[0]['product_variant_id']);
+
+        // PurchaseInvoiceForm: selecting Store B and scanning the shared barcode adds Store B's variant
+        $purchaseComponent = Livewire::test(CreatePurchaseInvoice::class)
+            ->fillForm([
+                'store_id' => $storeB->id,
+                'barcode_scanner' => $sharedBarcode,
+            ])
+            ->assertNotified(__('purchase_invoice.item_added'));
+
+        $purchaseItems = $purchaseComponent->get('data.items');
+        $this->assertCount(1, $purchaseItems);
+        $this->assertSame($variantB->id, (int) array_values($purchaseItems)[0]['product_variant_id']);
     }
 }

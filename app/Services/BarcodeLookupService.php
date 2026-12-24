@@ -75,15 +75,12 @@ class BarcodeLookupService
         }
 
         $barcodeRecord = ProductBarcode::query()
+            ->filterByStore($storeId)
             ->where('barcode', $normalized)
-            ->whereHas('productVariant', static function ($query) use ($storeId): void {
-                $query->filterByStore($storeId);
-            })
             ->with([
-                'productVariant' => static function ($query) use ($storeId): void {
-                    $query->filterByStore($storeId)
-                        ->with(['product', 'unitOfMeasure', 'barcodes']);
-                },
+                'productVariant.product',
+                'productVariant.unitOfMeasure',
+                'productVariant.barcodes',
             ])
             ->first();
 

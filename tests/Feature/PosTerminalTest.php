@@ -1370,7 +1370,7 @@ class PosTerminalTest extends TestCase
         $this->assertNull($component->get('storeId'));
     }
 
-    public function test_search_by_exact_barcode_returns_matching_variant_via_fast_path(): void
+    public function test_search_filters_strictly_by_name_and_does_not_match_barcodes(): void
     {
         $this->actingAs($this->user);
 
@@ -1396,8 +1396,9 @@ class PosTerminalTest extends TestCase
             'barcode' => '6281007654321',
         ]);
 
+        // Name search finds matching variant by name
         $component = Livewire::test(PosTerminal::class)
-            ->set('search', '6281001234567');
+            ->set('search', 'Cola');
 
         $products = $component->viewData('products');
         $productIds = collect($products->items())->pluck('id')->all();
@@ -1405,54 +1406,16 @@ class PosTerminalTest extends TestCase
         $this->assertContains($variant1->id, $productIds);
         $this->assertNotContains($variant2->id, $productIds);
         $this->assertNotContains($this->variant->id, $productIds);
-    }
 
-    public function test_search_by_barcode_prefix_returns_all_matching_variants(): void
-    {
-        $this->actingAs($this->user);
+        // Catalog name search does NOT match barcodes (barcodes belong exclusively to #barcodeInput / scanBarcode())
+        $component->set('search', '6281001234567');
+        $barcodeSearchIds = collect($component->viewData('products')->items())->pluck('id')->all();
+        $this->assertEmpty($barcodeSearchIds);
 
-        $variant1 = ProductVariant::factory()->create([
-            'company_id' => $this->company->id,
-            'store_id' => $this->store->id,
-            'product_id' => $this->variant->product_id,
-            'name_en' => 'Milk 1L',
-        ]);
-        ProductBarcode::create([
-            'product_variant_id' => $variant1->id,
-            'barcode' => '888111222',
-        ]);
-
-        $variant2 = ProductVariant::factory()->create([
-            'company_id' => $this->company->id,
-            'store_id' => $this->store->id,
-            'product_id' => $this->variant->product_id,
-            'name_en' => 'Milk 2L',
-        ]);
-        ProductBarcode::create([
-            'product_variant_id' => $variant2->id,
-            'barcode' => '888111333',
-        ]);
-
-        $variant3 = ProductVariant::factory()->create([
-            'company_id' => $this->company->id,
-            'store_id' => $this->store->id,
-            'product_id' => $this->variant->product_id,
-            'name_en' => 'Water 500ml',
-        ]);
-        ProductBarcode::create([
-            'product_variant_id' => $variant3->id,
-            'barcode' => '999555444',
-        ]);
-
-        $component = Livewire::test(PosTerminal::class)
-            ->set('search', '888111');
-
-        $products = $component->viewData('products');
-        $productIds = collect($products->items())->pluck('id')->all();
-
-        $this->assertContains($variant1->id, $productIds);
-        $this->assertContains($variant2->id, $productIds);
-        $this->assertNotContains($variant3->id, $productIds);
+        // Dedicated barcode scanner RPC resolves the barcode cleanly
+        $scanResponse = $component->instance()->scanBarcode('6281001234567');
+        $this->assertTrue($scanResponse['success']);
+        $this->assertSame($variant1->id, $scanResponse['data']['product']['id']);
     }
 
     public function test_search_by_product_name_falls_back_when_no_barcode_matches(): void
@@ -1566,7 +1529,7 @@ class PosTerminalTest extends TestCase
         $this->assertContains($variant->id, $productIds);
     }
 
-    public function test_search_by_numeric_barcode_respects_configurable_min_barcode_search_length(): void
+    public function test_search_by_numeric_model_number_searches_names_without_barcode_fast_path(): void
     {
         $this->actingAs($this->user);
 
@@ -1588,22 +1551,13 @@ class PosTerminalTest extends TestCase
             'name_en' => 'Model 777 Gizmo',
         ]);
 
-        // When searching "777" (3 digits, which is < default minBarcodeSearchLength of 4):
-        // It bypasses the barcode fast-path and searches names directly, finding "Model 777 Gizmo"
+        // Catalog search searches product/variant names directly even for numeric tokens
         $component = Livewire::test(PosTerminal::class)
             ->set('search', '777');
 
         $productIds = collect($component->viewData('products')->items())->pluck('id')->all();
         $this->assertContains($variantWithName->id, $productIds);
         $this->assertNotContains($variantWithBarcode->id, $productIds);
-
-        // When configuring minBarcodeSearchLength to 3:
-        // Searching "777" triggers the barcode fast-path, finding the variant with barcode "777123"
-        $component->set('minBarcodeSearchLength', 3)
-            ->set('search', '777');
-
-        $productIds = collect($component->viewData('products')->items())->pluck('id')->all();
-        $this->assertContains($variantWithBarcode->id, $productIds);
     }
 
     public function test_search_with_unmatched_term_returns_empty_results(): void

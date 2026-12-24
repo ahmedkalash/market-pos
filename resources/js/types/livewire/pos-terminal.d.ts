@@ -14,11 +14,8 @@ interface PosTerminalWire {
     /** Whether a checkout or hold operation is currently being processed. */
     isProcessing: boolean;
 
-    /** The current product/barcode search query string. */
+    /** The current product name search query string. */
     search: string;
-
-    /** Minimum digit length required to trigger the numeric barcode prefix fast-path. */
-    minBarcodeSearchLength: number;
 
     /** The currently selected product category ID filter (null = all categories). */
     categoryId: number | null;

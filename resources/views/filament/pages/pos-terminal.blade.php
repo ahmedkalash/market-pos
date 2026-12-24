@@ -544,30 +544,64 @@
             <!-- ================= RIGHT PANEL (Products - 60%) ================= -->
             <section class="w-3/5 flex flex-col bg-gray-50 relative z-10">
 
-                <!-- Top Search & Barcode Scan Bar -->
+                <!-- Top Barcode Scan & Product Name Search Bar -->
                 <div class="p-4 bg-white border-b border-gray-200 shrink-0 z-10">
-                    <div class="flex items-center gap-2.5">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <!-- Dedicated Barcode Scanner Input (F2) -->
                         <div class="relative flex-1">
-                            <label for="searchInput" class="sr-only">{{ __('pos.search_product_barcode') }}</label>
-                            <div class="absolute inset-y-0 start-0 ps-4 flex items-center pointer-events-none text-gray-400">
+                            <label for="barcodeInput" class="sr-only">{{ __('pos.scan_barcode_placeholder') }}</label>
+                            <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none text-gray-400">
                                 <span x-show="!isScanning" class="flex items-center">
-                                    <i class="ph ph-scan text-xl" wire:loading.remove wire:target="search"></i>
-                                    <i class="ph ph-spinner animate-spin text-xl text-primary-600" wire:loading wire:target="search"></i>
+                                    <i class="ph ph-barcode text-xl"></i>
                                 </span>
                                 <i class="ph ph-spinner animate-spin text-xl text-primary-600" x-show="isScanning" x-cloak></i>
                             </div>
-                            <!-- Decoupled Alpine search input: manual typing debounces to Livewire; Enter scans immediately without wasting a catalog query -->
+                            <input type="text"
+                                   id="barcodeInput"
+                                   x-model="barcodeQuery"
+                                   @keydown.enter="handleBarcodeEnter($event)"
+                                   @keydown.escape="handleBarcodeEscape($event)"
+                                   autocomplete="off"
+                                   class="block w-full ps-11 pe-24 py-3 border border-gray-200 rounded-xl bg-gray-50/50 placeholder-gray-400 focus:outline-none focus:bg-white focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all text-sm font-mono font-medium shadow-inner"
+                                   placeholder="{{ __('pos.scan_barcode_placeholder') }}">
+                            <div class="absolute inset-y-0 end-0 pe-2 flex items-center gap-1">
+                                <button type="button"
+                                        x-show="barcodeQuery.length > 0"
+                                        @click="clearBarcodeInput()"
+                                        x-cloak
+                                        aria-label="{{ __('pos.clear_barcode') }}"
+                                        title="{{ __('pos.clear_barcode') }}"
+                                        class="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition-colors">
+                                    <i class="ph ph-x text-sm font-bold"></i>
+                                </button>
+                                <button type="button"
+                                        @click="triggerManualScanButton()"
+                                        :disabled="!storeId || !barcodeQuery.trim()"
+                                        title="{{ __('pos.scan_button_tooltip') }}"
+                                        class="h-8 px-3 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold flex items-center gap-1 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                                    <i class="ph ph-barcode text-sm"></i>
+                                    <span>{{ __('pos.scan') }}</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Dedicated Product Name Search Input (F3) -->
+                        <div class="relative flex-1">
+                            <label for="searchInput" class="sr-only">{{ __('pos.search_by_name_placeholder') }}</label>
+                            <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none text-gray-400">
+                                <i class="ph ph-magnifying-glass text-xl" wire:loading.remove wire:target="search"></i>
+                                <i class="ph ph-spinner animate-spin text-xl text-primary-600" wire:loading wire:target="search"></i>
+                            </div>
                             <input type="text"
                                    id="searchInput"
                                    x-model="searchQuery"
-                                   @input="handleSearchInput($event)"
-                                   @keydown="trackSearchInputKeydown($event)"
-                                   @keydown.enter="handleSearchEnter($event)"
+                                   @input="handleSearchInput()"
+                                   @keydown.enter.prevent="flushSearchImmediately()"
                                    @keydown.escape="handleSearchEscape($event)"
                                    autocomplete="off"
-                                   class="block w-full ps-12 pe-28 py-3 border border-gray-200 rounded-xl bg-gray-50/50 placeholder-gray-400 focus:outline-none focus:bg-white focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all text-sm font-medium shadow-inner"
-                                   placeholder="{{ __('pos.search_product_barcode') }}">
-                            <div class="absolute inset-y-0 end-0 pe-2 flex items-center gap-1">
+                                   class="block w-full ps-11 pe-10 py-3 border border-gray-200 rounded-xl bg-gray-50/50 placeholder-gray-400 focus:outline-none focus:bg-white focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all text-sm font-medium shadow-inner"
+                                   placeholder="{{ __('pos.search_by_name_placeholder') }}">
+                            <div class="absolute inset-y-0 end-0 pe-2 flex items-center">
                                 <button type="button"
                                         x-show="searchQuery.length > 0 || Boolean($wire.search)"
                                         @click="clearSearchInput()"
@@ -576,14 +610,6 @@
                                         title="{{ __('pos.clear_search') }}"
                                         class="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition-colors">
                                     <i class="ph ph-x text-sm font-bold"></i>
-                                </button>
-                                <button type="button"
-                                        @click="triggerManualScanButton()"
-                                        :disabled="!storeId || !searchQuery.trim()"
-                                        title="{{ __('pos.scan_button_tooltip') }}"
-                                        class="h-8 px-3 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold flex items-center gap-1 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
-                                    <i class="ph ph-barcode text-sm"></i>
-                                    <span>{{ __('pos.scan') }}</span>
                                 </button>
                             </div>
                         </div>
@@ -663,7 +689,7 @@
                                             ? 'handleUnavailableCardClick(\'inactive\', '.Js::from($product['name']).')'
                                             : ($isOutOfStock
                                                 ? 'handleUnavailableCardClick(\'out_of_stock\', '.Js::from($product['name']).')'
-                                                : 'addToCart('.Js::from($product).')');
+                                                : 'addToCart('.Js::from($product).'); focusBarcode()');
                                     @endphp
                                     <div class="bg-white rounded-2xl border border-gray-200 p-3 flex flex-col shadow-sm transition-all h-full {{ $isUnavailable ? 'opacity-60 cursor-not-allowed' : 'hover:shadow-md hover:border-primary-200 cursor-pointer group' }}"
                                          @click="{{ $cardClickHandler }}">
@@ -2566,10 +2592,6 @@
                 return asciiDigits.trim();
             },
 
-            isLikelyBarcode(value, minLength = 5) {
-                return Boolean(value) && !/\s/.test(value) && /^\d+$/.test(value) && value.length >= minLength;
-            },
-
             isEditableTarget(el) {
                 if (!el || typeof el !== 'object') return false;
                 const tag = (el.tagName || '').toUpperCase();
@@ -2646,8 +2668,8 @@
                 // Local processing & Modal state
                 shortcuts: @js($shortcuts),
                 enabledPaymentMethods: @js(array_column(\App\Enums\PaymentMethod::cases(), 'value')),
+                barcodeQuery: '',
                 searchQuery: @js($this->search),
-                minBarcodeSearchLength: @js($this->minBarcodeSearchLength),
                 scanQueue: [],
                 isScanning: false,
                 scanFeedback: null,
@@ -2661,8 +2683,6 @@
                 _wedgeBuffer: '',
                 _wedgeLastKeyTs: 0,
                 _wedgeResetTimer: null,
-                _searchLastKeyTs: 0,
-                _searchFastKeyCount: 0,
                 isProcessing: false,
                 isSavingCustomer: false,
                 isSavingShift: false,
@@ -2760,6 +2780,12 @@
                         // Don't intercept shortcuts if a modal is open
                         if (this.activeModal || this.showSuccessModal) return;
 
+                        if (e.key === this.shortcuts.barcode) {
+                            e.preventDefault();
+                            this.resetWedgeBuffer();
+                            this.focusBarcode();
+                            return;
+                        }
                         if (e.key === this.shortcuts.search) {
                             e.preventDefault();
                             this.resetWedgeBuffer();
@@ -3166,21 +3192,56 @@
                     return { added: true, qty: 1, stock: product.stock };
                 },
 
-                trackSearchInputKeydown(e) {
-                    if (e.key === 'Backspace' || e.key === 'Delete') {
-                        this._searchFastKeyCount = 0;
-                        this._searchLastKeyTs = 0;
+                handleBarcodeEnter(e) {
+                    if (e.isComposing || e.keyCode === 229) {
                         return;
                     }
-                    if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                        const delta = this._searchLastKeyTs ? (e.timeStamp - this._searchLastKeyTs) : 0;
-                        if (this._searchLastKeyTs > 0 && delta <= 80) {
-                            this._searchFastKeyCount++;
-                        } else {
-                            this._searchFastKeyCount = 1;
-                        }
-                        this._searchLastKeyTs = e.timeStamp;
+                    e.preventDefault();
+
+                    const normalized = window.PosBarcodeScanner.normalize(this.barcodeQuery);
+                    this.barcodeQuery = '';
+                    if (!normalized) {
+                        return;
                     }
+
+                    this.enqueueBarcodeScan(normalized, {
+                        source: 'barcode_input',
+                    });
+                },
+
+                handleBarcodeEscape(e) {
+                    if (this.activeModal || this.showSuccessModal) {
+                        return;
+                    }
+                    if (this.barcodeQuery.length > 0) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        this.clearBarcodeInput();
+                    }
+                },
+
+                clearBarcodeInput() {
+                    this.barcodeQuery = '';
+                    this.focusBarcode();
+                },
+
+                triggerManualScanButton() {
+                    if (!this.storeId) {
+                        this.showScanFeedback('error', @js(__('pos.select_store_first')));
+                        this.playSound('error');
+                        return;
+                    }
+
+                    const normalized = window.PosBarcodeScanner.normalize(this.barcodeQuery);
+                    this.barcodeQuery = '';
+                    if (!normalized) {
+                        this.showScanFeedback('error', @js(__('pos.barcode_empty')));
+                        this.playSound('error');
+                        this.focusBarcode();
+                        return;
+                    }
+
+                    this.enqueueBarcodeScan(normalized, { source: 'barcode_button' });
                 },
 
                 handleSearchInput() {
@@ -3193,62 +3254,12 @@
                     }, 500);
                 },
 
-                handleSearchEnter(e) {
-                    if (e.isComposing || e.keyCode === 229) {
-                        return;
-                    }
-                    e.preventDefault();
-
+                flushSearchImmediately() {
                     if (this._searchDebounceTimer) {
                         clearTimeout(this._searchDebounceTimer);
                         this._searchDebounceTimer = null;
                     }
-
-                    const isBurst = this._searchFastKeyCount >= 3;
-                    this._searchFastKeyCount = 0;
-                    this._searchLastKeyTs = 0;
-
-                    const rawInput = this.searchQuery;
-                    const normalized = window.PosBarcodeScanner.normalize(rawInput);
-                    if (!normalized) {
-                        return;
-                    }
-
-                    const clearSynchronously = isBurst || window.PosBarcodeScanner.isLikelyBarcode(normalized, this.minBarcodeSearchLength);
-                    if (clearSynchronously) {
-                        this.searchQuery = '';
-                    }
-
-                    this.enqueueBarcodeScan(normalized, {
-                        source: 'search_input',
-                        isBurst,
-                        rawInput: clearSynchronously ? null : rawInput,
-                    });
-                },
-
-                triggerManualScanButton() {
-                    if (!this.storeId) {
-                        this.showScanFeedback('error', @js(__('pos.select_store_first')));
-                        this.playSound('error');
-                        return;
-                    }
-
-                    if (this._searchDebounceTimer) {
-                        clearTimeout(this._searchDebounceTimer);
-                        this._searchDebounceTimer = null;
-                    }
-
-                    const rawInput = this.searchQuery;
-                    const normalized = window.PosBarcodeScanner.normalize(rawInput);
-                    if (!normalized) {
-                        this.showScanFeedback('error', @js(__('pos.barcode_empty')));
-                        this.playSound('error');
-                        this.focusSearch();
-                        return;
-                    }
-
-                    this.searchQuery = '';
-                    this.enqueueBarcodeScan(normalized, { source: 'search_button', isBurst: true, rawInput: null });
+                    this.$wire.set('search', this.searchQuery);
                 },
 
                 clearSearchInput() {
@@ -3257,12 +3268,10 @@
                         this._searchDebounceTimer = null;
                     }
                     this.searchQuery = '';
-                    this._searchFastKeyCount = 0;
-                    this._searchLastKeyTs = 0;
                     if (this.$wire.search) {
                         this.$wire.set('search', '');
                     }
-                    this.focusSearch();
+                    this.focusBarcode();
                 },
 
                 handleSearchEscape(e) {
@@ -3307,9 +3316,7 @@
 
                     this.scanQueue.push({
                         code: normalized,
-                        source: meta.source || 'search_input',
-                        isBurst: Boolean(meta.isBurst),
-                        rawInput: meta.rawInput ?? null,
+                        source: meta.source || 'barcode_input',
                     });
 
                     this.processScanQueue();
@@ -3331,20 +3338,8 @@
                     }
                 },
 
-                finishScanInputCleanup(isSearchOrigin, clearServerSearch = false, expectedRawInput = null) {
-                    if (isSearchOrigin) {
-                        if (expectedRawInput !== null && this.searchQuery === expectedRawInput) {
-                            this.searchQuery = '';
-                        }
-                        this.focusSearch();
-                    }
-                    if (clearServerSearch && this.$wire.search) {
-                        this.$wire.set('search', '');
-                    }
-                },
-
-                async executeBarcodeLookup({ code, source, isBurst, rawInput }) {
-                    const isSearchOrigin = source !== 'global_wedge';
+                async executeBarcodeLookup({ code, source }) {
+                    const isBarcodeInputOrigin = source !== 'global_wedge';
 
                     try {
                         const response = await this.$wire.scanBarcode(code);
@@ -3352,8 +3347,9 @@
                         if (response?.success && response?.data?.product) {
                             const product = response.data.product;
                             const result = this.addToCart(product);
-
-                            this.finishScanInputCleanup(isSearchOrigin, true, rawInput);
+                            if (isBarcodeInputOrigin) {
+                                this.focusBarcode();
+                            }
 
                             if (result.added) {
                                 this.highlightScannedCartItem(product.id);
@@ -3377,49 +3373,26 @@
                         const status = response?.data?.status;
                         const message = response?.message || @js(__('pos.unexpected_error'));
 
-                        if (status === 'not_found') {
-                            const treatAsBarcode = source === 'global_wedge'
-                                || source === 'search_button'
-                                || isBurst
-                                || window.PosBarcodeScanner.isLikelyBarcode(code, this.minBarcodeSearchLength);
-
-                            if (treatAsBarcode) {
-                                this.playSound('error');
-                                this.showScanFeedback('error', message);
-                                // Restore normal paginated catalog grid when a non-existent barcode is scanned
-                                this.finishScanInputCleanup(isSearchOrigin, true, rawInput);
-                            } else {
-                                // Manual non-barcode text + Enter falls back immediately to catalog name search
-                                this.$wire.set('search', code);
-                            }
-                            return;
-                        }
-
                         if (status === 'out_of_stock') {
-                            // Keep $wire.search intact so the out-of-stock card remains visible until cleared
                             this.playSound('warning');
                             this.showScanFeedback('warning', message);
-                            this.finishScanInputCleanup(isSearchOrigin, false, rawInput);
-                            return;
-                        }
-
-                        if (status === 'inactive') {
-                            // Keep $wire.search intact so the inactive card remains visible until cleared
-                            this.playSound('error');
-                            this.showScanFeedback('error', message);
-                            this.finishScanInputCleanup(isSearchOrigin, false, rawInput);
+                            if (isBarcodeInputOrigin) {
+                                this.focusBarcode();
+                            }
                             return;
                         }
 
                         this.playSound('error');
                         this.showScanFeedback('error', message);
-                        this.finishScanInputCleanup(isSearchOrigin, true, rawInput);
+                        if (isBarcodeInputOrigin) {
+                            this.focusBarcode();
+                        }
                     } catch (e) {
                         console.error('POS Barcode Scan Failed', e);
                         this.playSound('error');
                         this.showScanFeedback('error', e?.message || @js(__('pos.network_error')));
-                        if (isSearchOrigin) {
-                            this.focusSearch();
+                        if (isBarcodeInputOrigin) {
+                            this.focusBarcode();
                         }
                     }
                 },
@@ -3512,9 +3485,8 @@
                     this.resetWedgeBuffer();
                     this.scanQueue = [];
                     this.lastScannedVariantId = null;
+                    this.barcodeQuery = '';
                     this.searchQuery = '';
-                    this._searchFastKeyCount = 0;
-                    this._searchLastKeyTs = 0;
                     if (syncWire && this.$wire?.search) {
                         this.$wire.set('search', '');
                     }
@@ -3919,6 +3891,10 @@
                     this.closeModal();
                 },
 
+                focusBarcode() {
+                    document.getElementById('barcodeInput')?.focus();
+                },
+
                 focusSearch() {
                     document.getElementById('searchInput')?.focus();
                 },
@@ -4100,7 +4076,7 @@
 
                 closeSuccessModal() {
                     this.showSuccessModal = false;
-                    this.focusSearch();
+                    this.focusBarcode();
                 },
 
                 handleCartHeld(detail) {
@@ -4112,7 +4088,7 @@
                         this.clearCart();
                     }
                     this.playSound('action_success');
-                    this.focusSearch();
+                    this.focusBarcode();
                 },
 
                 async openHeldInvoicesModal() {
@@ -4232,7 +4208,7 @@
                     this.closeModal();
                     this.pendingResumeDraftId = null;
                     this.playSound('action_success');
-                    this.focusSearch();
+                    this.focusBarcode();
                 },
 
                 async executeResumeDraft(invoiceId) {

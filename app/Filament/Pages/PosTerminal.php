@@ -17,7 +17,6 @@ use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\InvoiceExtraItemPreset;
-use App\Models\ProductBarcode;
 use App\Models\ProductCategory;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -60,7 +59,8 @@ class PosTerminal extends Page
      * @var array<string, string>
      */
     public const SHORTCUTS = [
-        'search' => 'F2',
+        'barcode' => 'F2',
+        'search' => 'F3',
         'clear_cart' => 'F4',
         'held_carts' => 'F6',
         'held_carts_alt' => 'Alt+H',
@@ -108,8 +108,6 @@ class PosTerminal extends Page
     public array $activeShiftMovements = [];
 
     public ?int $perPage = 10;
-
-    public int $minBarcodeSearchLength = 5;
 
     protected static ?string $slug = 'pos';
 
@@ -1865,46 +1863,15 @@ class PosTerminal extends Page
                 ->whereHas('product', fn ($q) => $q->active());
         }
 
-        if ($this->storeId) {
-            $variantsQuery->filterByStore($this->storeId);
-        } else {
-            // Force empty results if no store is selected (Company Level admin hasn't picked yet)
-            $variantsQuery->filterByStore(0);
-        }
+        // Force empty results if no store is selected (Company Level admin hasn't picked yet)
+        $variantsQuery->filterByStore($this->storeId ?? 0);
+
         if ($this->categoryId) {
             $variantsQuery->filterByCategory($this->categoryId);
         }
 
-        // TODO (Performance Optimization - Future Version):
-        // The combined `OR` condition between fullNameSearch and barcodes forces MySQL into full-table scans.
-        // Consider:
-        // 1. Fast-Path Barcode Check: If ctype_alnum($this->search), query ProductBarcode index first;
-        //    only fallback to fullNameSearch if no barcode is found.
-        // 2. Hardware Scanner Interceptor: In Alpine, detect <30ms keypress bursts + Enter to dispatch
-        //    instant addToCartByBarcode() without filtering catalog pagination.
-        // 3. UI Mode Toggle: Add an explicit [Name | Barcode] filter toggle to isolate index usage.
         if ($isSearching) {
-            $term = trim($this->search);
-            $normalizedTerm = BarcodeLookupService::make()->normalize($term);
-            $barcodeVariantIds = collect();
-
-            // Fast-Path: Retail barcodes are strictly numeric digits (EAN-13, UPC, EAN-8, in-store codes)
-            if (ctype_digit($normalizedTerm) && strlen($normalizedTerm) >= $this->minBarcodeSearchLength) {
-                $barcodeVariantIds = ProductBarcode::query()
-                    ->where('barcode', 'like', "{$normalizedTerm}%")
-                    ->whereHas('productVariant', function ($q) {
-                        $q->filterByStore($this->storeId ?: 0);
-                    })
-                    ->limit(100)
-                    ->pluck('product_variant_id');
-            }
-
-            if ($barcodeVariantIds->isNotEmpty()) {
-                $variantsQuery->whereIn('id', $barcodeVariantIds);
-            } else {
-                // Graceful fallback to full-name search across variants and parent products
-                $variantsQuery->fullNameSearch($term);
-            }
+            $variantsQuery->fullNameSearch(trim($this->search));
         }
 
         return $variantsQuery->paginate($this->perPage ?? 10);
