@@ -123,3 +123,17 @@ Feature
           - [ ] **`SaleInvoicesTable` `Cash Shift` Column:** Add a clickable `Cash Shift` (`#ID`) badge column (`toggleable(isToggledHiddenByDefault: true)`, visible only to users with `view_cash_shift`) linking directly to `CashShiftResource::getUrl('view', ['record' => $record->cash_shift_id])`.
           - [ ] **`ViewCashShift` Shift Invoices Section / RelationManager:** Add a read-only table/tab on `ViewCashShift` listing finalized `SaleInvoice` records linked via `sale_invoices.cash_shift_id` so managers investigating a variance can drill straight into individual invoices.
 
+
+### Phase 5 — CRM & Promotions (Weeks 14–15)
+- [ ] Customer profiles
+- [ ] Store credit
+- [ ] Basic promotions engine
+
+### Phase 3.2 — interactions between stores/branches
+- [ ] Transfer products across branches feature
+
+
+### Phase 6 — Reports & Tax (Weeks 16–17)
+  - [ ] VAT report
+  - [ ] Historical Tax Snapshotting on Orders (For later, but important)
+  When a government changes a tax rate (e.g., KSA changing from 5% to 15% a few years ago), merchants simply update their tax_classes rate. However, past orders must not change. Recommendation: When we design the orders and order_items tables (later in the plan), we must ensure we save the exact tax_rate and tax_amount as static numbers on the order row at the moment of sale. We cannot just calculate it on the fly using the current product's tax class.

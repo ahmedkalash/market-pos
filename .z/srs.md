@@ -419,7 +419,6 @@ settings
 
 ### Phase 3 — POS Terminal (Weeks 8–11)
 - [ ] Barcode scanning
-  - note: barcode scanners for later: you also don't need to buy a physical scanner to build/test Barcode Scanning — USB scanners just act as a fast keyboard that types digits + presses Enter, so you can test 100% of it with your regular keyboard!
 
 - [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md` and `.z\POS Core Architecture & Code Review Audit`
 
@@ -440,28 +439,20 @@ settings
 - [ ] Bulk import products via Excel
 - [ ] Export product list to Excel
 
-### Phase 3.2 — interactions between stores/branches
-- [ ] Transfer products across branches feature
 
 ### Phase 4.2 — Advanced Procurement (V2 / Later)
 - [ ] Discrepancy flagging: ordered qty vs. received qty variance report
 - [ ] PDF export of Purchase Invoice
 - [ ] Vendor performance reporting (delivery accuracy, price consistency)
 
-### Phase 5 — CRM & Promotions (Weeks 14–15)
-- [ ] Customer profiles
-- [ ] Store credit
-- [ ] Basic promotions engine
 
 ### Phase 6 — Reports & Tax (Weeks 16–17)
 - [ ] Sales reports
 - [ ] Stock reports
-- [ ] VAT report
 - [ ] Z/X reports
 - [ ] PDF + Excel export
 - [ ] Export invoices to Excel
-- [ ] Historical Tax Snapshotting on Orders (For later, but important)
-When a government changes a tax rate (e.g., KSA changing from 5% to 15% a few years ago), merchants simply update their tax_classes rate. However, past orders must not change. Recommendation: When we design the orders and order_items tables (later in the plan), we must ensure we save the exact tax_rate and tax_amount as static numbers on the order row at the moment of sale. We cannot just calculate it on the fly using the current product's tax class.
+
 
 ### Phase 7 — Polish & Launch (Week 18)
 - [ ] Arabic RTL testing
@@ -472,16 +463,12 @@ When a government changes a tax rate (e.g., KSA changing from 5% to 15% a few ye
 
 
 
-
-
 ### Phase 8 - todo
 - [ ] **Purchase Returns Unit Cost Override:** Allow users with a specific custom permission to override the `unit_cost` when returning items in a Purchase Return.
       - Add this custom permission to the company permissions.
       - Handle any side effects (e.g., recalculating totals, accounting for discrepancies) and further required actions.
 - [ ] Low Stock Alerts — Dashboard widget + in-app notifications for items hitting their threshold. Quick win once the ledger exists.
 - [ ] Concurrency control(prices, stock qty,...etc)
-- [ ] Future POS Integration:
-    - [ ] When we build the Point of Sale (POS) checkout and the Purchasing/Receiving flows, they will hook directly into InventoryService::recordMovement(MovementType::Sale) and MovementType::StockIn.
 - [ ] COGS (Cost of Goods Sold) Tracking (Later):
     - [ ] Link movements to purchase prices so the system can calculate accurate profit margins over time based on inventory flow (FIFO/LIFO).
 - [ ] Visual Inventory Trends (Charts) — The "Wow" Factor
@@ -499,6 +486,15 @@ When a government changes a tax rate (e.g., KSA changing from 5% to 15% a few ye
 - [ ] **Optimize Repeater Grid Space & UI in all Invoice Forms:**
 - [ ] - use field set and disable all form on wire load event to prevent overwriting
         the form data in the browser by the one coming back from the server in all invoices forms
+
+- [ ] **Variant Stock Adjustment UX & Architecture Enhancements:** see: **.z\variant_stock_adjustment_enhancements.md**
+      - Add inline `Adjust Stock` hint action on the variant edit `quantity` field (gated by `adjust_stock`) + optional "Set Exact Quantity" mode with optimistic concurrency guard, or evaluate setting/permission-gated ledger-backed inline edit.
+      - Clean up `adjustStock` action (`Halt` on `InsufficientStockException`, exclude `OpeningStock` from manual reasons, native `HasLabel` enums).
+
+
+
+
+
 
 - --------------------------------
 - [ ] **Hide Tax-Related UI Elements (Temporary):**
