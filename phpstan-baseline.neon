@@ -1,0 +1,1915 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/DTOs/BarcodeLookupResultDTO.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between NAN\|float\<0\.0, max\> and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/DTOs/Checkout/CartItemDTO.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/DTOs/Pos/PosProductVariantDTO.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\UnitOfMeasure\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/DTOs/Pos/PosProductVariantDTO.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>allow_decimals" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/DTOs/Pos/PosProductVariantDTO.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/DTOs/Pos/PosProductVariantDTO.php
+
+		-
+			message: '#^Method App\\Enums\\CashSource\:\:getColor\(\) never returns array\<string\> so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/CashSource.php
+
+		-
+			message: '#^Method App\\Enums\\CashSource\:\:getColor\(\) never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/CashSource.php
+
+		-
+			message: '#^Method App\\Enums\\DiscountType\:\:getLabel\(\) never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/DiscountType.php
+
+		-
+			message: '#^Method App\\Enums\\InvoiceType\:\:getColor\(\) never returns array\<string\> so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/InvoiceType.php
+
+		-
+			message: '#^Method App\\Enums\\InvoiceType\:\:getColor\(\) never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/InvoiceType.php
+
+		-
+			message: '#^Method App\\Enums\\InvoiceType\:\:getLabel\(\) never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/InvoiceType.php
+
+		-
+			message: '#^Method App\\Enums\\PriceType\:\:getColor\(\) never returns array\<string\> so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/PriceType.php
+
+		-
+			message: '#^Method App\\Enums\\PriceType\:\:getColor\(\) never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Enums/PriceType.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Exceptions/InsufficientStockException.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Contracts\\Auth\\Authenticatable&Illuminate\\Database\\Eloquent\\Model\:\:\$email\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Filament/Pages/Auth/EditProfile.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Contracts\\Auth\\Authenticatable&Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Auth/EditProfile.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$email\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Auth/EditProfile.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$email_verified_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Auth/EditProfile.php
+
+		-
+			message: '#^Call to an undefined method Filament\\Schemas\\Components\\Component\:\:required\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/Auth/EditProfile.php
+
+		-
+			message: '#^Call to an undefined method Filament\\Schemas\\Components\\Component\:\:suffixAction\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/Auth/EditProfile.php
+
+		-
+			message: '#^Call to an undefined method Filament\\Schemas\\Components\\Component\:\:validationAttribute\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/Auth/ForgotPassword.php
+
+		-
+			message: '#^Negated boolean expression is always false\.$#'
+			identifier: booleanNot.alwaysFalse
+			count: 1
+			path: app/Filament/Pages/Auth/ForgotPassword.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\CompanySettingsPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/CompanySettingsPage.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 1
+			path: app/Filament/Pages/CompanySettingsPage.php
+
+		-
+			message: '#^Property App\\Filament\\Pages\\CompanySettingsPage\:\:\$company \(App\\Models\\Company\|null\) does not accept Illuminate\\Database\\Eloquent\\Model\|null\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: app/Filament/Pages/CompanySettingsPage.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\PosTerminal\:\:\$canViewShiftSummary\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Store\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\UnitOfMeasure\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Customer\>\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\InvoiceExtraItemPreset\>\:\:forSaleInvoice\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductVariant\>\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductVariant\>\:\:filterByCategory\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductVariant\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleInvoice\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 8
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ShippingDestination\>\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Call to an undefined method Staudenmeir\\LaravelAdjacencyList\\Eloquent\\Builder\<App\\Models\\ProductCategory\>\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 4
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,App\\Models\\Store\>\:\:map\(\) contains unresolvable type\.$#'
+			identifier: argument.unresolvableType
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type App\\Enums\\SaleInvoiceReturnStatus\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type Carbon\\Carbon\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 3
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>allow_decimals" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>back_office_require_open_shift" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 4
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>pos_require_open_shift" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe property access on non\-nullable type App\\Enums\\SaleInvoiceReturnStatus\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Using nullsafe property access on non\-nullable type App\\Models\\CashShift\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Filament/Pages/PosTerminal.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\StoreSettingsPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/StoreSettingsPage.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type App\\Models\\User\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Pages/StoreSettingsPage.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/Attributes/AttributeResource.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/Brands/BrandResource.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:balanced\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Pages/ListCashShifts.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:open\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Pages/ListCashShifts.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:withDiscrepancy\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Pages/ListCashShifts.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CashShift\>\:\:open\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Pages/ListCashShifts.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CashShift\>\:\:withDiscrepancy\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Pages/ListCashShifts.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/RelationManagers/CashMovementsRelationManager.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/CashShifts/RelationManagers/CashMovementsRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/RelationManagers/SaleInvoicesRelationManager.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/CashShifts/RelationManagers/SaleInvoicesRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/RelationManagers/SaleReturnInvoicesRelationManager.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/CashShifts/RelationManagers/SaleReturnInvoicesRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Schemas/CashShiftInfolist.php
+
+		-
+			message: '#^Negated boolean expression is always false\.$#'
+			identifier: booleanNot.alwaysFalse
+			count: 1
+			path: app/Filament/Resources/CashShifts/Schemas/CashShiftInfolist.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/CashShifts/Schemas/CashShiftInfolist.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:varianceState\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$invoice_number\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/InventoryMovements/InventoryMovementResource.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$return_number\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/InventoryMovements/InventoryMovementResource.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/InvoiceExtraItemPresets/Tables/InvoiceExtraItemPresetsTable.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 1
+			path: app/Filament/Resources/InvoiceExtraItemPresets/Tables/InvoiceExtraItemPresetsTable.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/ProductCategories/ProductCategoryResource.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/ProductCategories/Schemas/ProductCategoryForm.php
+
+		-
+			message: '#^Cannot access property \$id on array\<string, mixed\>\|Illuminate\\Database\\Eloquent\\Model\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Filament/Resources/ProductCategories/Schemas/ProductCategoryForm.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/Products/ProductResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$attributeValues\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 16
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:attributeValues\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Parameter \$variant of method App\\Services\\InventoryService\:\:setOpeningStock\(\) expects App\\Models\\ProductVariant, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>\(Expression\)" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Products/RelationManagers/VariantsRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$brand_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Products/Schemas/ProductForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$category_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Products/Schemas/ProductForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Products/Schemas/ProductForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: app/Filament/Resources/Products/Schemas/ProductForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 9
+			path: app/Filament/Resources/Products/Tables/ProductsTable.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>\(Expression\)" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Products/Tables/ProductsTable.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 2
+			path: app/Filament/Resources/PurchaseInvoices/Pages/CreatePurchaseInvoice.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 2
+			path: app/Filament/Resources/PurchaseInvoices/Pages/EditPurchaseInvoice.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/PurchaseInvoices/PurchaseInvoiceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\|Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\ProductVariant\>\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$vendor_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Anonymous function never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\InvoiceExtraItemPreset\>\:\:forPurchaseInvoice\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductVariant\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Parameter \#1 \$variant of static method App\\Filament\\Resources\\PurchaseInvoices\\Schemas\\PurchaseInvoiceForm\:\:addVariantToInvoice\(\) expects App\\Models\\ProductVariant, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\PurchaseInvoices\\Schemas\\PurchaseInvoiceForm\:\:getStoreIDInput\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 1
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\PurchaseInvoices\\Schemas\\PurchaseInvoiceForm\:\:recalculateTotals\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 7
+			path: app/Filament/Resources/PurchaseInvoices/Schemas/PurchaseInvoiceForm.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Pages/CreatePurchaseReturn.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Pages/EditPurchaseReturn.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/PurchaseReturns/PurchaseReturnResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\|Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\ProductVariant\>\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\PurchaseInvoiceItem\:\:\$monetary_unit_discount_amount\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$vendor_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Anonymous function never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\InvoiceExtraItemPreset\>\:\:forPurchaseReturn\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PurchaseInvoice\>\:\:returnable\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\PurchaseReturns\\Schemas\\PurchaseReturnForm\:\:calcTotalAmount\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 11
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\PurchaseReturns\\Schemas\\PurchaseReturnForm\:\:getStoreIDInput\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type App\\Models\\User\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:syncPermissions\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/Roles/Pages/CreateRole.php
+
+		-
+			message: '#^Cannot access property \$permissions on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Filament/Resources/Roles/Pages/EditRole.php
+
+		-
+			message: '#^Cannot call method syncPermissions\(\) on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Filament/Resources/Roles/Pages/EditRole.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/Roles/RoleResource.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Roles/RoleResource.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\Roles\\Schemas\\RoleForm\:\:getPermissionCheckboxes\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 1
+			path: app/Filament/Resources/Roles/Schemas/RoleForm.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Pages/EditSaleInvoice.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/SaleInvoices/SaleInvoiceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\|Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\ProductVariant\>\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\UnitOfMeasure\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$customer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$shipping_destination_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Anonymous function never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\InvoiceExtraItemPreset\>\:\:forSaleInvoice\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductVariant\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isFinalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Parameter \#1 \$variant of static method App\\Filament\\Resources\\SaleInvoices\\Schemas\\SaleInvoiceForm\:\:addVariantToInvoice\(\) expects App\\Models\\ProductVariant, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\SaleInvoices\\Schemas\\SaleInvoiceForm\:\:itemsLinesTotalsSum\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 2
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\SaleInvoices\\Schemas\\SaleInvoiceForm\:\:itemsSubtotalsSum\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Unsafe call to private method App\\Filament\\Resources\\SaleInvoices\\Schemas\\SaleInvoiceForm\:\:recalculateTotals\(\) through static\:\:\.$#'
+			identifier: staticClassAccess.privateMethod
+			count: 9
+			path: app/Filament/Resources/SaleInvoices/Schemas/SaleInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:hasNotes\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Tables/SaleInvoicesTable.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:withoutNotes\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/SaleInvoices/Tables/SaleInvoicesTable.php
+
+		-
+			message: '#^Cannot access property \$refund_cash_source on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Pages/EditSaleReturnInvoice.php
+
+		-
+			message: '#^Cannot access property \$refund_method on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Pages/EditSaleReturnInvoice.php
+
+		-
+			message: '#^Cannot access property \$store_id on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Filament/Resources/SaleReturnInvoices/Pages/EditSaleReturnInvoice.php
+
+		-
+			message: '#^Cannot call method isFinalized\(\) on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Pages/EditSaleReturnInvoice.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>store_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Pages/EditSaleReturnInvoice.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/SaleReturnInvoices/SaleReturnInvoiceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\|Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\ProductVariant\>\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\SaleInvoiceItem\:\:\$monetary_unit_discount_amount\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$customer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Anonymous function never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\InvoiceExtraItemPreset\>\:\:forSaleReturn\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleInvoice\>\:\:returnable\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type App\\Models\\User\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>store_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>value" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 3
+			path: app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Tables/SaleReturnInvoicesTable.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/SaleReturnInvoices/Tables/SaleReturnInvoicesTable.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/ShippingDestinations/ShippingDestinationResource.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/ShippingDestinations/ShippingDestinationResource.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 1
+			path: app/Filament/Resources/ShippingDestinations/ShippingDestinationResource.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type App\\Models\\User\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 3
+			path: app/Filament/Resources/ShippingDestinations/ShippingDestinationResource.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>company" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Stores/Schemas/StoreSchema.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/UnitOfMeasures/Schemas/UnitOfMeasureForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/UnitOfMeasures/Schemas/UnitOfMeasureForm.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/UnitOfMeasures/UnitOfMeasureResource.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Users/Pages/EditUser.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/Users/Schemas/UserForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/Users/Schemas/UserForm.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isManageableBy\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/Users/Tables/UsersTable.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isManageableBy\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Filament/Resources/Users/UserResource.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 5
+			path: app/Filament/Resources/Vendors/VendorResource.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: string$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Http/Controllers/PrintInvoiceController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Middleware/ApplyTenantScopes.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isActive\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Middleware/ApplyTenantScopes.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isSubscriptionValid\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Middleware/ApplyTenantScopes.php
+
+		-
+			message: '#^Access to an undefined property App\\Livewire\\HeaderCashShiftSwitcher\:\:\$currencySymbol\.$#'
+			identifier: property.notFound
+			count: 4
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Access to an undefined property App\\Livewire\\HeaderCashShiftSwitcher\:\:\$openShifts\.$#'
+			identifier: property.notFound
+			count: 9
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Store\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$currency_symbol\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CashShift\>\:\:forUser\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Store\>\:\:active\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency_symbol" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Livewire/HeaderCashShiftSwitcher.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Attribute.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Attribute.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/Attribute.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Brand.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/Brand.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/CashMovement.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/CashMovement.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/CashMovement.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:balanced\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:overVariance\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:shortVariance\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:withDiscrepancy\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\<App\\Models\\SaleInvoice, \$this\(App\\Models\\CashShift\)\>\:\:finalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\<App\\Models\\SaleReturnInvoice, \$this\(App\\Models\\CashShift\)\>\:\:finalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Instanceof between App\\Enums\\CashShiftStatus and App\\Enums\\CashShiftStatus will always evaluate to true\.$#'
+			identifier: instanceof.alwaysTrue
+			count: 2
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>timestamp" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Models/CashShift.php
+
+		-
+			message: '#^Call to an undefined method Spatie\\Image\\Drivers\\ImageDriver\:\:nonQueued\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/Company.php
+
+		-
+			message: '#^Call to function property_exists\(\) with \$this\(App\\Models\\Company\) and ''fileAttributes'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: app/Models/Concerns/HandlesFileStorage.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Customer.php
+
+		-
+			message: '#^Generic type Illuminate\\Database\\Eloquent\\Relations\\HasMany\<App\\Models\\SaleInvoice\> in PHPDoc tag @return does not specify all template types of class Illuminate\\Database\\Eloquent\\Relations\\HasMany\: TRelatedModel, TDeclaringModel$#'
+			identifier: generics.lessTypes
+			count: 1
+			path: app/Models/Customer.php
+
+		-
+			message: '#^Method App\\Models\\Customer\:\:saleInvoices\(\) should return Illuminate\\Database\\Eloquent\\Relations\\HasMany\<App\\Models\\SaleInvoice\> but returns Illuminate\\Database\\Eloquent\\Relations\\HasMany\<App\\Models\\SaleInvoice, \$this\(App\\Models\\Customer\)\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Models/Customer.php
+
+		-
+			message: '#^PHPDoc type array\<int, string\> of property App\\Models\\Customer\:\:\$fillable is not covariant with PHPDoc type list\<string\> of overridden property Illuminate\\Database\\Eloquent\\Model\:\:\$fillable\.$#'
+			identifier: property.phpDocType
+			count: 1
+			path: app/Models/Customer.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/Customer.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/InventoryMovement.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/InventoryMovement.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/InvoiceExtraItemPreset.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/InvoiceExtraItemPreset.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/InvoiceExtraItemPreset.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Product.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Product.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/Product.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ProductBarcode.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ProductBarcode.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/ProductBarcode.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ProductCategory.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ProductCategory.php
+
+		-
+			message: '#^Call to an undefined method Spatie\\Image\\Drivers\\ImageDriver\:\:nonQueued\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/ProductCategory.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/ProductCategory.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ProductVariant.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ProductVariant.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/ProductVariant.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>is_active" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Models/ProductVariant.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Models/ProductVariant.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/PurchaseInvoice.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/PurchaseInvoice.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:finalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/PurchaseInvoice.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/PurchaseInvoice.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\PurchaseInvoiceItem\:\:\$monetary_unit_discount_amount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/PurchaseInvoiceItem.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PurchaseReturn\>\:\:finalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/PurchaseInvoiceItem.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between App\\Enums\\DiscountType\:\:Percentage and App\\Enums\\DiscountType\:\:Percentage will always evaluate to true\.$#'
+			identifier: identical.alwaysTrue
+			count: 1
+			path: app/Models/PurchaseInvoiceItem.php
+
+		-
+			message: '#^Unreachable statement \- code above always terminates\.$#'
+			identifier: deadCode.unreachable
+			count: 1
+			path: app/Models/PurchaseInvoiceItem.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>quantity" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Models/PurchaseInvoiceItem.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/PurchaseReturn.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/PurchaseReturn.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/PurchaseReturn.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\PurchaseReturnItem\:\:\$line_total_discount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/PurchaseReturnItem.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/SaleInvoice.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/SaleInvoice.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:draft\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/SaleInvoice.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:finalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/SaleInvoice.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/SaleInvoice.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\SaleInvoiceItem\:\:\$monetary_unit_discount_amount\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Models/SaleInvoiceItem.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\SaleInvoiceItem\:\:\$subtotalBeforeItemDiscount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/SaleInvoiceItem.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleReturnInvoice\>\:\:finalized\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/SaleInvoiceItem.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between App\\Enums\\DiscountType\:\:Percentage and App\\Enums\\DiscountType\:\:Percentage will always evaluate to true\.$#'
+			identifier: identical.alwaysTrue
+			count: 1
+			path: app/Models/SaleInvoiceItem.php
+
+		-
+			message: '#^Unreachable statement \- code above always terminates\.$#'
+			identifier: deadCode.unreachable
+			count: 1
+			path: app/Models/SaleInvoiceItem.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/SaleReturnInvoice.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/SaleReturnInvoice.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/SaleReturnInvoice.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Sequence.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/Sequence.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ShippingDestination.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/ShippingDestination.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/ShippingDestination.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Store.php
+
+		-
+			message: '#^Call to an undefined method Spatie\\Image\\Drivers\\ImageDriver\:\:nonQueued\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/Store.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/Store.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/TaxClass.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/TaxClass.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/UnitOfMeasure.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/UnitOfMeasure.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/UnitOfMeasure.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/User.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$store_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/User.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isActive\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/User.php
+
+		-
+			message: '#^Call to an undefined method Spatie\\Image\\Drivers\\ImageDriver\:\:nonQueued\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Models/User.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: app/Models/User.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$company_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/Vendor.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Models/Vendor.php
+
+		-
+			message: '#^Parameter \#1 \$num of function number_format expects float, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Notifications/NotifyLowStock.php
+
+		-
+			message: '#^Parameter \#1 \$num of function number_format expects float, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Notifications/NotifyLowStock.php
+
+		-
+			message: '#^Parameter \#1 \$directory of method Illuminate\\Filesystem\\FilesystemAdapter\:\:allFiles\(\) expects string\|null, int\<0, max\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Providers/StorageCleanupServiceProvider.php
+
+		-
+			message: '#^Parameter \#1 \$directory of method Illuminate\\Filesystem\\FilesystemAdapter\:\:deleteDirectory\(\) expects string, int\<0, max\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Providers/StorageCleanupServiceProvider.php
+
+		-
+			message: '#^Parameter \#1 \$path of method Illuminate\\Filesystem\\FilesystemAdapter\:\:exists\(\) expects string, int\<0, max\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Providers/StorageCleanupServiceProvider.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductBarcode\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/BarcodeLookupService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\CashMovement\:\:\$movement_count\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\CashMovement\:\:\$total_sum\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CashShift\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleInvoice\>\:\:filterByCashShift\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleReturnInvoice\>\:\:filterByCashShift\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Method App\\Services\\CashShiftService\:\:getActiveShift\(\) should return App\\Models\\CashShift\|null but returns Illuminate\\Database\\Eloquent\\Model\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Offset ''card''\|''cash''\|''instapay''\|''mobile_wallet'' on array\{cash\: float, card\: float, mobile_wallet\: float, instapay\: float\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Offset ''cash_drop''\|''cash_in''\|''cash_refund''\|''petty_cash_out'' on array\{cash_in\: float, cash_drop\: float, petty_cash_out\: float, cash_refund\: float\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/CashShiftService.php
+
+		-
+			message: '#^Method App\\Services\\LocaleService\:\:parseAcceptLanguage\(\) is unused\.$#'
+			identifier: method.unused
+			count: 1
+			path: app/Services/LocaleService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 4
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\UnitOfMeasure\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\ProductVariant\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleInvoice\>\:\:draft\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleInvoice\>\:\:filterByCompany\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SaleInvoice\>\:\:filterByStore\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>allow_decimals" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>full_qualified_name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 4
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>value" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 3
+			path: app/Services/PosCheckoutService.php
+
+		-
+			message: '#^PHPDoc tag @throws with type App\\Services\\Throwable is not subtype of Throwable$#'
+			identifier: throws.notThrowable
+			count: 2
+			path: app/Services/PurchaseInvoiceService.php
+
+		-
+			message: '#^PHPDoc tag @throws with type App\\Services\\Throwable\|RuntimeException is not subtype of Throwable$#'
+			identifier: throws.notThrowable
+			count: 2
+			path: app/Services/PurchaseInvoiceService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Services/SaleInvoiceService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\SaleInvoiceItem\:\:\$monetary_unit_discount_amount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/SaleInvoiceService.php
+
+		-
+			message: '#^Negated boolean expression is always false\.$#'
+			identifier: booleanNot.alwaysFalse
+			count: 1
+			path: app/Services/SaleInvoiceService.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>full_qualified_name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Services/SaleInvoiceService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\ProductVariant\:\:\$full_qualified_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/UnitOfMeasureService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\UnitOfMeasure\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/UnitOfMeasureService.php
+
+		-
+			message: '#^Method App\\Support\\RpcResponse\:\:error\(\) should return array\{success\: false, data\: mixed, message\: string\|null, errors\: array\<string, array\<int, string\>\>\} but returns array\{success\: bool, data\: mixed, message\: string\|null, errors\: array\<string, array\<int, string\>\>\}\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Support/RpcResponse.php
+
+		-
+			message: '#^Method App\\Support\\RpcResponse\:\:success\(\) should return array\{success\: true, data\: mixed, message\: string\|null, errors\: array\<string, array\<int, string\>\>\} but returns array\{success\: bool, data\: mixed, message\: string\|null, errors\: array\<string, array\<int, string\>\>\}\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Support/RpcResponse.php

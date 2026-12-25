@@ -1,4 +1,5 @@
 includes:
+    - phpstan-baseline.neon
     - vendor/larastan/larastan/extension.neon
     - vendor/nesbot/carbon/extension.neon
 
@@ -9,3 +10,12 @@ parameters:
 
     # Level 10 is the highest level
     level: 5
+
+    # Laravel 12 models define casts() methods instead of $casts properties
+    parseModelCastsMethod: true
+
+    # Enforce statelessness for Laravel Octane compatibility
+    checkOctaneCompatibility: true
+
+    # Allow fixing/editing legacy files without failing on stale baseline entries
+    reportUnmatchedIgnoredErrors: false
