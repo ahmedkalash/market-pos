@@ -53,6 +53,9 @@
 - [x] Inventory tracking
 - [x] Stock adjustments
 - [x] Low stock alerts
+- [x] **Unit of Measurement Enhancements:**
+      - [x] **Decimal Support (`allow_decimals` & `allowed_decimals`):** Added an `allow_decimals` toggle and `allowed_decimals` (`1`–`3`) configuration on `UnitOfMeasure` (defaulting `Kilogram` & `Liter` to `3`, `Meter` to `2`, and whole units like `Piece`, `Gram`, & `Milliliter` to `0`), backed by a fail-loudly `saving()` model invariant guard.
+      - [x] **Unified POS & Back-Office Quantity Validation (`UnitOfMeasureService`):** Synced UOM decimal precision rules, HTML input `step` attributes, editable POS fractional cart quantities (`0 < stock < 1` clamping & integer-unit guards), checkout/hold validation, and all Back-Office invoice/return/variant forms (`SaleInvoiceForm`, `PurchaseInvoiceForm`, `SaleReturnInvoiceForm`, `PurchaseReturnForm`, `VariantsRelationManager`).
 
 ### Phase 3 — POS Terminal (Weeks 8–11)
 - [x] Full-screen POS Terminal UI (Livewire + Alpine.js client-side cart with server-owned reference data)

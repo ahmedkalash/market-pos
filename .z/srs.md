@@ -427,12 +427,6 @@ settings
   - POS Math
   - front end validations
 
-- [ ] **Unit of Measurement Enhancements:**
-      - [ ]**Decimal Support:** Add an `allow_decimals` toggle. If enabled, allow the user to specify the `allowed_decimals` count (e.g., 2 for Meters, 3 for Grams). This ensures a clean UX (preventing cashiers from selling "1.5 Pieces") while cleanly handling weight/length measurements.
-
-
-
-
 
 ### Phase 3.1 — imports and Exports
 - [ ] Export other items like "inventory movement", ...etc
