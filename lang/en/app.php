@@ -243,4 +243,15 @@ return [
     'draft_invoice_disclaimer' => 'DRAFT / NOT A FINAL RECEIPT',
     'operation_failed' => 'Operation Failed',
     'validation_error' => 'Please fix the highlighted errors',
+
+    // Shared Back-Office Barcode Scanner
+    'barcode_scanner' => 'Barcode Scanner',
+    'scan_barcode' => 'Scan item barcode...',
+    'barcode_scanner_helper' => 'Scan a product barcode to quickly add it to the list.',
+    'search' => 'Search',
+    'select_store_first' => 'Please select a store first.',
+    'product_not_found' => 'Product Not Found',
+    'product_inactive' => ':name is inactive and cannot be added.',
+    'product_out_of_stock' => ':name is out of stock.',
+    'item_added' => 'Item Added',
 ];

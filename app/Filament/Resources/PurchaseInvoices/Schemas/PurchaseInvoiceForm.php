@@ -5,6 +5,7 @@ namespace App\Filament\Resources\PurchaseInvoices\Schemas;
 use App\Enums\DiscountType;
 use App\Enums\ExtraItemActionType;
 use App\Enums\SoundType;
+use App\Filament\Helpers\BarcodeScannerInput;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -94,53 +95,16 @@ class PurchaseInvoiceForm
                         ->columnSpanFull()
                         ->columns(2)
                         ->schema([
-                            TextInput::make('barcode_scanner')
-                                ->columnSpan(1)
-                                ->label(__('purchase_invoice.barcode_scanner'))
-                                ->placeholder(__('purchase_invoice.scan_barcode'))
+                            BarcodeScannerInput::make()
                                 ->helperText(__('purchase_invoice.barcode_scanner_helper'))
-                                ->hiddenOn('view')
-                                ->autofocus()
-                                ->extraInputAttributes([
-                                    'x-on:focus-barcode.window' => 'setTimeout(() => $el.focus(), 10)',
-                                ])
-                                ->live(onBlur: true)
-                                ->prefixAction(
-                                    Action::make('search')
-                                        ->icon('heroicon-m-magnifying-glass')
-                                        ->label(__('purchase_invoice.search'))
-                                )
-                                ->afterStateUpdated(function ($state, Set $set, Get $get, $livewire) {
-                                    if (! $state) {
-                                        return;
-                                    }
-                                    $set('barcode_scanner', null);
-
-                                    $variant = ProductVariant::with(['product.taxClass', 'barcodes'])
-                                        ->when(
-                                            filled($get('store_id')),
-                                            fn (Builder $query): Builder => $query->filterByStore((int) $get('store_id'))
-                                        )
-                                        ->whereHas('barcodes', fn ($q) => $q->where('barcode', $state))
-                                        ->first();
-
-                                    if (! $variant) {
-                                        Notification::make()->warning()->title(__('purchase_invoice.product_not_found'))->send();
-                                        SoundType::Error->dispatch($livewire);
-                                        $livewire->dispatch('focus-barcode');
-
-                                        return;
-                                    }
-
-                                    self::addVariantToInvoice($variant, $get, $set, $livewire);
-
-                                }),
+                                ->requireStock(false)
+                                ->requireActive()
+                                ->onFound(static fn (ProductVariant $variant, Get $get, Set $set, mixed $livewire) => self::addVariantToInvoice($variant, $get, $set, $livewire)),
 
                             Select::make('product_search')
                                 ->columnSpan(1)
                                 ->label(__('purchase_invoice.search_by_name'))
                                 ->placeholder(__('purchase_invoice.search_by_name_placeholder'))
-                                ->helperText(__('purchase_invoice.search_by_name_helper'))
                                 ->helperText(__('purchase_invoice.search_by_name_helper', ['max' => 30]))
                                 ->hiddenOn('view')
                                 ->searchable()

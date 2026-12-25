@@ -244,4 +244,15 @@ return [
     'draft_invoice_disclaimer' => 'مسودة / ليست فاتورة نهائية',
     'operation_failed' => 'فشلت العملية',
     'validation_error' => 'يرجى تصحيح الحقول المطلوبة أولاً',
+
+    // Shared Back-Office Barcode Scanner
+    'barcode_scanner' => 'قارئ الباركود',
+    'scan_barcode' => 'امسح باركود المنتج...',
+    'barcode_scanner_helper' => 'امسح باركود المنتج لإضافته سريعاً إلى القائمة.',
+    'search' => 'بحث',
+    'select_store_first' => 'يرجى اختيار الفرع أولاً.',
+    'product_not_found' => 'المنتج غير موجود',
+    'product_inactive' => 'المنتج :name غير نشط ولا يمكن إضافته.',
+    'product_out_of_stock' => 'المنتج :name غير متوفر في المخزون.',
+    'item_added' => 'تمت إضافة الصنف',
 ];

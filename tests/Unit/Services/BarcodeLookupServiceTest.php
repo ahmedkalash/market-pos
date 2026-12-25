@@ -451,4 +451,66 @@ class BarcodeLookupServiceTest extends TestCase
             'barcode' => $sharedCode,
         ]);
     }
+
+    public function test_lookup_allows_zero_stock_when_require_stock_is_false_while_still_enforcing_active_and_store(): void
+    {
+        $zeroStockVariant = $this->createVariantWithBarcodes(
+            variantOverrides: ['quantity' => 0.000],
+            barcodes: ['6281009900001'],
+        );
+        $inactiveZeroStockVariant = $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => false],
+            variantOverrides: ['quantity' => 0.000],
+            barcodes: ['6281009900002'],
+        );
+
+        $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
+        $this->createVariantWithBarcodes(
+            variantOverrides: ['quantity' => 0.000],
+            barcodes: ['6281009900003'],
+            store: $otherStore,
+        );
+
+        // Default (requireStock: true) rejects 0-stock item
+        $defaultResult = $this->service->lookup('6281009900001', $this->store->id);
+        $this->assertSame(BarcodeScanStatus::OutOfStock, $defaultResult->status);
+
+        // requireStock: false allows 0-stock active item in same store
+        $purchaseResult = $this->service->lookup('6281009900001', $this->store->id, requireStock: false);
+        $this->assertSame(BarcodeScanStatus::Found, $purchaseResult->status);
+        $this->assertTrue($purchaseResult->isFound());
+        $this->assertSame($zeroStockVariant->id, $purchaseResult->variant?->id);
+
+        // Still rejects inactive product when requireActive stays true
+        $inactiveResult = $this->service->lookup('6281009900002', $this->store->id, requireStock: false, requireActive: true);
+        $this->assertSame(BarcodeScanStatus::Inactive, $inactiveResult->status);
+        $this->assertSame($inactiveZeroStockVariant->id, $inactiveResult->variant?->id);
+
+        // Still rejects foreign store barcode
+        $wrongStoreResult = $this->service->lookup('6281009900003', $this->store->id, requireStock: false, requireActive: false);
+        $this->assertSame(BarcodeScanStatus::NotFound, $wrongStoreResult->status);
+    }
+
+    public function test_lookup_allows_inactive_variants_when_require_active_is_false(): void
+    {
+        $inactiveProductVariant = $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => false],
+            variantOverrides: ['quantity' => 0.000, 'is_active' => true],
+            barcodes: ['6281009900004'],
+        );
+        $inactiveVariant = $this->createVariantWithBarcodes(
+            productOverrides: ['is_active' => true],
+            variantOverrides: ['quantity' => 5.000, 'is_active' => false],
+            barcodes: ['6281009900005'],
+        );
+
+        // With requireActive: false and requireStock: false (e.g. historical return forms), both resolve Found
+        $resProductInactive = $this->service->lookup('  ٦٢٨١٠٠٩٩٠٠٠٠٤ ', $this->store->id, requireStock: false, requireActive: false);
+        $this->assertSame(BarcodeScanStatus::Found, $resProductInactive->status);
+        $this->assertSame($inactiveProductVariant->id, $resProductInactive->variant?->id);
+
+        $resVariantInactive = $this->service->lookup('6281009900005', $this->store->id, requireStock: true, requireActive: false);
+        $this->assertSame(BarcodeScanStatus::Found, $resVariantInactive->status);
+        $this->assertSame($inactiveVariant->id, $resVariantInactive->variant?->id);
+    }
 }

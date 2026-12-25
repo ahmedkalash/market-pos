@@ -4,6 +4,7 @@ namespace App\Filament\Resources\PurchaseReturns\Schemas;
 
 use App\Enums\ExtraItemActionType;
 use App\Enums\SoundType;
+use App\Filament\Helpers\BarcodeScannerInput;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
@@ -141,6 +142,7 @@ class PurchaseReturnForm
                         ->compact()
                         ->icon('heroicon-o-arrow-uturn-left')
                         ->columnSpanFull()
+                        ->columns(2)
                         ->headerActions([
                             Action::make('add_all_items')
                                 ->label(__('purchase_return.return_all_items'))
@@ -167,8 +169,19 @@ class PurchaseReturnForm
                                 ),
                         ])
                         ->schema([
+                            BarcodeScannerInput::make()
+                                ->helperText(__('purchase_return.barcode_scanner_helper'))
+                                ->requireStock(false)
+                                ->requireActive(false)
+                                ->visible(
+                                    fn (Get $get, $livewire): bool => filled($get('original_invoice_id')) &&
+                                        ! ($livewire instanceof ViewRecord)
+                                )
+                                ->onFound(static fn (ProductVariant $variant, Get $get, Set $set, mixed $livewire) => static::addScannedVariantToReturn($variant, $get, $set, $livewire)),
+
                             Select::make('product_search')
                                 ->allowHtml()
+                                ->columnSpan(1)
                                 ->label(__('purchase_return.search_by_product'))
                                 ->placeholder(__('purchase_return.search_by_product_placeholder'))
                                 ->helperText(__('purchase_return.search_by_product_helper'))
@@ -176,25 +189,34 @@ class PurchaseReturnForm
                                     fn (Get $get, $livewire) => filled($get('original_invoice_id')) &&
                                         ! ($livewire instanceof ViewRecord)
                                 )
-                                ->options(function (Get $get) {
+                                ->options(function (Get $get): array {
                                     $invoiceId = $get('original_invoice_id');
                                     if (! $invoiceId) {
                                         return [];
                                     }
 
-                                    $items = PurchaseInvoiceItem::with(['variant.product', 'variant.barcodes'])
+                                    return PurchaseInvoiceItem::with(['variant.product', 'variant.barcodes'])
                                         ->where('purchase_invoice_id', $invoiceId)
-                                        ->get();
+                                        ->get()
+                                        ->mapWithKeys(static fn (PurchaseInvoiceItem $item): array => [
+                                            $item->id => static::formatProductSearchOptionLabel($item),
+                                        ])
+                                        ->toArray();
+                                })
+                                ->getSearchResultsUsing(function (string $search, Get $get): array {
+                                    $invoiceId = $get('original_invoice_id');
+                                    if (! $invoiceId || blank($search)) {
+                                        return [];
+                                    }
 
-                                    return $items->mapWithKeys(function (PurchaseInvoiceItem $item) {
-                                        $fullName = badge($item->variant->full_qualified_name);
-                                        $barcodes = $item->variant->getAllBarcodesAsString();
-                                        $barcodeText = $barcodes ? badge($barcodes) : '';
-                                        $max = $item->getRemainingReturnableQuantity();
-                                        $maxLabel = badge(__('purchase_return.max_suffix').$max);
-
-                                        return [$item->id => "<div class='flex flex-wrap items-center gap-2' dir='auto'>$fullName $barcodeText $maxLabel</div>"];
-                                    })->toArray();
+                                    return PurchaseInvoiceItem::with(['variant.product', 'variant.barcodes'])
+                                        ->where('purchase_invoice_id', $invoiceId)
+                                        ->whereHas('variant', static fn (Builder $query) => $query->fullNameSearch($search))
+                                        ->get()
+                                        ->mapWithKeys(static fn (PurchaseInvoiceItem $item): array => [
+                                            $item->id => static::formatProductSearchOptionLabel($item),
+                                        ])
+                                        ->toArray();
                                 })
                                 ->searchable()
                                 ->live()
@@ -214,6 +236,7 @@ class PurchaseReturnForm
                                 }),
 
                             Repeater::make('items')
+                                ->columnSpanFull()
                                 ->relationship('items')
                                 ->mutateRelationshipDataBeforeFillUsing(function (array $data, Model $record): array {
                                     $variant = ProductVariant::with(['product', 'barcodes'])->find($data['product_variant_id'] ?? null);
@@ -479,6 +502,65 @@ class PurchaseReturnForm
         return $items;
     }
 
+    /**
+     * Format a name-search dropdown option label for an original purchase invoice line item.
+     */
+    protected static function formatProductSearchOptionLabel(PurchaseInvoiceItem $item): string
+    {
+        $fullName = badge($item->variant->full_qualified_name);
+        $barcodes = $item->variant->getAllBarcodesAsString();
+        $barcodeText = $barcodes ? badge($barcodes) : '';
+        $max = $item->getRemainingReturnableQuantity();
+        $maxLabel = badge(__('purchase_return.max_suffix').$max);
+
+        return "<div class='flex flex-wrap items-center gap-2' dir='auto'>$fullName $barcodeText $maxLabel</div>";
+    }
+
+    /**
+     * Resolve a scanned product variant against the selected original purchase invoice items and add it to the return.
+     */
+    protected static function addScannedVariantToReturn(ProductVariant $variant, Get $get, Set $set, mixed $livewire): void
+    {
+        $invoiceId = $get('original_invoice_id');
+        if (blank($invoiceId)) {
+            Notification::make()->warning()->title(__('purchase_return.select_original_invoice_first'))->send();
+            SoundType::Error->dispatch($livewire);
+            $livewire->dispatch('focus-barcode');
+
+            return;
+        }
+
+        $matchingItems = PurchaseInvoiceItem::with(['variant.product', 'variant.barcodes'])
+            ->where('purchase_invoice_id', $invoiceId)
+            ->where('product_variant_id', $variant->id)
+            ->get();
+
+        if ($matchingItems->isEmpty()) {
+            Notification::make()->warning()->title(__('purchase_return.product_not_in_invoice'))->send();
+            SoundType::Error->dispatch($livewire);
+            $livewire->dispatch('focus-barcode');
+
+            return;
+        }
+
+        $existingOriginalItemIds = collect($get('items') ?? [])
+            ->pluck('original_item_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $candidate = $matchingItems->first(
+            static fn (PurchaseInvoiceItem $item): bool => ! in_array((int) $item->id, $existingOriginalItemIds, true)
+                && $item->getRemainingReturnableQuantity() > 0
+        )
+            ?? $matchingItems->first(
+                static fn (PurchaseInvoiceItem $item): bool => ! in_array((int) $item->id, $existingOriginalItemIds, true)
+            )
+            ?? $matchingItems->first();
+
+        static::addOriginalItemToReturn($candidate, $get, $set, $livewire);
+    }
+
     protected static function addOriginalItemToReturn(PurchaseInvoiceItem $originalItem, Get $get, Set $set, $livewire): void
     {
         $maxReturnable = $originalItem->getRemainingReturnableQuantity();
@@ -511,13 +593,14 @@ class PurchaseReturnForm
         }
 
         $barcodes = $originalItem->variant->barcodes->pluck('barcode')->toArray();
+        $fullName = $originalItem->variant->full_qualified_name;
         $refundBreakdown = PurchaseInvoiceService::make()->calculateRefundBreakdown($originalItem);
 
         $items[$key] = [
             'original_item_id' => $originalItem->id,
             'product_variant_id' => $originalItem->product_variant_id,
             'barcodes' => $barcodes,
-            'product_name' => $originalItem->variant->full_qualified_name,
+            'product_name' => $fullName,
             'quantity' => 1,
             'unit_cost' => (float) $originalItem->unit_cost,
             'unit_discount_amount' => (float) $originalItem->monetary_unit_discount_amount,
@@ -530,6 +613,13 @@ class PurchaseReturnForm
 
         $set('items', $items);
         static::calcTotalAmount($get, $set);
+
+        Notification::make()
+            ->title(__('app.item_added'))
+            ->body($fullName)
+            ->success()
+            ->send();
+
         SoundType::ScanAdd->dispatch($livewire);
         $livewire->dispatch('focus-barcode');
     }

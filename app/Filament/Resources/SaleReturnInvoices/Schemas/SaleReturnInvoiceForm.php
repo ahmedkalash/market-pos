@@ -6,6 +6,7 @@ use App\Enums\CashSource;
 use App\Enums\ExtraItemActionType;
 use App\Enums\PaymentMethod;
 use App\Enums\SoundType;
+use App\Filament\Helpers\BarcodeScannerInput;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
@@ -276,6 +277,7 @@ class SaleReturnInvoiceForm
                             ->compact()
                             ->icon('heroicon-o-shopping-cart')
                             ->columnSpanFull()
+                            ->columns(2)
                             ->visible(fn (Get $get) => filled($get('original_invoice_id')))
                             ->headerActions([
                                 Action::make('add_all_items')
@@ -303,8 +305,19 @@ class SaleReturnInvoiceForm
                                     ),
                             ])
                             ->schema([
+                                BarcodeScannerInput::make()
+                                    ->helperText(__('sale_return.barcode_scanner_helper'))
+                                    ->requireStock(false)
+                                    ->requireActive(false)
+                                    ->visible(
+                                        fn (Get $get, $livewire): bool => filled($get('original_invoice_id')) &&
+                                            ! ($livewire instanceof ViewRecord)
+                                    )
+                                    ->onFound(static fn (ProductVariant $variant, Get $get, Set $set, mixed $livewire) => static::addScannedVariantToReturn($variant, $get, $set, $livewire)),
+
                                 Select::make('product_search')
                                     ->allowHtml()
+                                    ->columnSpan(1)
                                     ->label(__('sale_return.search_by_product'))
                                     ->placeholder(__('sale_return.search_by_product_placeholder'))
                                     ->helperText(__('sale_return.search_by_product_helper'))
@@ -312,26 +325,37 @@ class SaleReturnInvoiceForm
                                         fn (Get $get, $livewire) => filled($get('original_invoice_id')) &&
                                             ! ($livewire instanceof ViewRecord)
                                     )
-                                    ->options(function (Get $get) {
+                                    ->options(function (Get $get): array {
                                         $invoiceId = $get('original_invoice_id');
                                         if (! $invoiceId) {
                                             return [];
                                         }
 
-                                        $items = SaleInvoiceItem::with(['variant.product', 'variant.barcodes'])
+                                        return SaleInvoiceItem::with(['variant.product', 'variant.barcodes'])
                                             ->where('sale_invoice_id', $invoiceId)
-                                            ->get();
+                                            ->get()
+                                            ->mapWithKeys(static fn (SaleInvoiceItem $item): array => [
+                                                $item->id => static::formatProductSearchOptionLabel($item),
+                                            ])
+                                            ->toArray();
+                                    })
+                                    ->getSearchResultsUsing(function (string $search, Get $get): array {
+                                        $invoiceId = $get('original_invoice_id');
+                                        if (! $invoiceId || blank($search)) {
+                                            return [];
+                                        }
 
-                                        return $items->mapWithKeys(function (SaleInvoiceItem $item) {
-                                            $fullName = badge($item->variant->full_qualified_name);
-                                            $barcodeText = ($barcodes = $item->variant->getAllBarcodesAsString()) ? badge($barcodes) : '';
-                                            $max = $item->getRemainingReturnableQuantity();
-                                            $maxLabel = badge(__('sale_return.max_suffix').$max);
-
-                                            return [$item->id => "<div class='flex flex-wrap items-center gap-2' dir='auto'>$fullName $barcodeText $maxLabel</div>"];
-                                        })->toArray();
+                                        return SaleInvoiceItem::with(['variant.product', 'variant.barcodes'])
+                                            ->where('sale_invoice_id', $invoiceId)
+                                            ->whereHas('variant', static fn (Builder $query) => $query->fullNameSearch($search))
+                                            ->get()
+                                            ->mapWithKeys(static fn (SaleInvoiceItem $item): array => [
+                                                $item->id => static::formatProductSearchOptionLabel($item),
+                                            ])
+                                            ->toArray();
                                     })
                                     ->searchable()
+                                    ->preload()
                                     ->live()
                                     ->afterStateUpdated(function ($state, Get $get, Set $set, $livewire) {
                                         if (! $state) {
@@ -580,6 +604,65 @@ class SaleReturnInvoiceForm
     }
 
     /**
+     * Format a name-search dropdown option label for an original sale invoice line item.
+     */
+    protected static function formatProductSearchOptionLabel(SaleInvoiceItem $item): string
+    {
+        $fullName = badge($item->variant->full_qualified_name);
+        $barcodes = $item->variant->getAllBarcodesAsString();
+        $barcodeText = $barcodes ? badge($barcodes) : '';
+        $max = $item->getRemainingReturnableQuantity();
+        $maxLabel = badge(__('sale_return.max_suffix').$max);
+
+        return "<div class='flex flex-wrap items-center gap-2' dir='auto'>$fullName $barcodeText $maxLabel</div>";
+    }
+
+    /**
+     * Resolve a scanned product variant against the selected original sale invoice items and add it to the return.
+     */
+    protected static function addScannedVariantToReturn(ProductVariant $variant, Get $get, Set $set, mixed $livewire): void
+    {
+        $invoiceId = $get('original_invoice_id');
+        if (blank($invoiceId)) {
+            Notification::make()->warning()->title(__('sale_return.select_original_invoice_first'))->send();
+            SoundType::Error->dispatch($livewire);
+            $livewire->dispatch('focus-barcode');
+
+            return;
+        }
+
+        $matchingItems = SaleInvoiceItem::with(['variant.product', 'variant.barcodes'])
+            ->where('sale_invoice_id', $invoiceId)
+            ->where('product_variant_id', $variant->id)
+            ->get();
+
+        if ($matchingItems->isEmpty()) {
+            Notification::make()->warning()->title(__('sale_return.product_not_in_invoice'))->send();
+            SoundType::Error->dispatch($livewire);
+            $livewire->dispatch('focus-barcode');
+
+            return;
+        }
+
+        $existingOriginalItemIds = collect($get('items') ?? [])
+            ->pluck('original_item_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $candidate = $matchingItems->first(
+            static fn (SaleInvoiceItem $item): bool => ! in_array((int) $item->id, $existingOriginalItemIds, true)
+                && $item->getRemainingReturnableQuantity() > 0
+        )
+            ?? $matchingItems->first(
+                static fn (SaleInvoiceItem $item): bool => ! in_array((int) $item->id, $existingOriginalItemIds, true)
+            )
+            ?? $matchingItems->first();
+
+        static::addOriginalItemToReturn($candidate, $get, $set, $livewire);
+    }
+
+    /**
      * Add an item from the original sale invoice to the return form repeater.
      *
      * This method calculates the maximum returnable quantity for the selected original item.
@@ -641,6 +724,13 @@ class SaleReturnInvoiceForm
 
         $set('items', $items);
         self::calcTotalAmount($get, $set, $livewire);
+
+        Notification::make()
+            ->title(__('app.item_added'))
+            ->body($fullName)
+            ->success()
+            ->send();
+
         SoundType::ScanAdd->dispatch($livewire);
         $livewire->dispatch('focus-barcode');
     }

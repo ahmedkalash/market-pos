@@ -61,10 +61,16 @@ class BarcodeLookupService
      *
      * Relies on active BelongsToCompany/BelongsToStore global scopes for tenant
      * isolation, layers filterByStore() for explicit store scoping (company-level admins,
-     * CLI, and unauthenticated unit tests), and enforces dual active checks and live stock verification.
+     * CLI, and unauthenticated unit tests), and optionally enforces dual active checks
+     * and live stock verification depending on the caller context (e.g. POS/sales vs.
+     * restocking purchases or returns against historical invoices).
      */
-    public function lookup(string $rawBarcode, int $storeId): BarcodeLookupResultDTO
-    {
+    public function lookup(
+        string $rawBarcode,
+        int $storeId,
+        bool $requireStock = true,
+        bool $requireActive = true,
+    ): BarcodeLookupResultDTO {
         $normalized = $this->normalize($rawBarcode);
 
         if ($normalized === '') {
@@ -93,7 +99,7 @@ class BarcodeLookupService
             );
         }
 
-        if (! $variant->isFullyActive()) {
+        if ($requireActive && ! $variant->isFullyActive()) {
             return new BarcodeLookupResultDTO(
                 status: BarcodeScanStatus::Inactive,
                 barcode: $normalized,
@@ -101,7 +107,7 @@ class BarcodeLookupService
             );
         }
 
-        if ((float) $variant->quantity <= 0) {
+        if ($requireStock && (float) $variant->quantity <= 0) {
             return new BarcodeLookupResultDTO(
                 status: BarcodeScanStatus::OutOfStock,
                 barcode: $normalized,
