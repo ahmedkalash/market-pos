@@ -119,4 +119,34 @@ final readonly class PosProductVariantDTO implements Arrayable
             'is_active' => $this->isActive,
         ];
     }
+
+    /**
+     * Format this variant DTO as a POS cart line-item payload for draft rehydration.
+     *
+     * Maps product-card keys (`id`, `price`) to cart-line keys (`variant_id`, `retail_price`)
+     * and merges draft line metadata without duplicating shared variant presentation fields.
+     *
+     * @return array<string, mixed>
+     */
+    public function toCartItemArray(
+        float $qty,
+        string $priceType,
+        string $discountType,
+        float $discountAmount,
+        bool $stockWarning,
+    ): array {
+        $fields = $this->toArray();
+        unset($fields['id'], $fields['price']);
+
+        return [
+            'variant_id' => $this->id,
+            'retail_price' => $this->price,
+            ...$fields,
+            'qty' => $qty,
+            'priceType' => $priceType,
+            'discountType' => $discountType,
+            'discountAmount' => $discountAmount,
+            'stock_warning' => $stockWarning,
+        ];
+    }
 }

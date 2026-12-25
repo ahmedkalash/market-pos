@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
-use App\Enums\PriceType;
+use App\DTOs\Pos\PosProductVariantDTO;
 use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SequenceType;
@@ -376,45 +376,25 @@ class PosCheckoutService
                 continue;
             }
 
-            $availableStock = (float) $variant->quantity;
+            $variantDto = PosProductVariantDTO::fromModel($variant);
             $requestedQty = (float) $item->quantity;
-            $stockViolated = $requestedQty > $availableStock;
-            $isActive = $variant->isFullyActive();
+            $stockViolated = $requestedQty > $variantDto->stock;
 
             if ($stockViolated) {
                 $hasStockWarning = true;
             }
 
-            if (! $isActive) {
+            if (! $variantDto->isActive) {
                 $hasInactiveWarning = true;
             }
 
-            $cartItems[] = [
-                'variant_id' => $variant->id,
-                'product_id' => $variant->product_id,
-                'category_id' => $variant->product?->category_id,
-                'name' => $variant->full_qualified_name,
-                'barcodes' => $variant->getAllBarcodesAsArray(),
-                'image' => ($variant->product && method_exists($variant->product, 'getFirstMediaUrl') ? $variant->product->getFirstMediaUrl('image', 'thumb') : null) ?: null,
-                'retail_price' => (float) $variant->retail_price,
-                'wholesale_price' => (float) $variant->wholesale_price,
-                'wholesale_enabled' => (bool) $variant->wholesale_enabled,
-                'retail_is_price_negotiable' => (bool) $variant->retail_is_price_negotiable,
-                'min_retail_price' => $variant->getMinimumAllowedPrice(PriceType::Retail),
-                'wholesale_is_price_negotiable' => (bool) $variant->wholesale_is_price_negotiable,
-                'min_wholesale_price' => $variant->getMinimumAllowedPrice(PriceType::Wholesale),
-                'wholesale_qty_threshold' => (float) $variant->wholesale_qty_threshold,
-                'uom_name' => $variant->unitOfMeasure?->name ?? '',
-                'allow_decimals' => (bool) ($variant->unitOfMeasure?->allow_decimals ?? false),
-                'allowed_decimals' => $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
-                'stock' => $availableStock,
-                'qty' => $requestedQty,
-                'priceType' => $item->price_type->value,
-                'discountType' => $item->discount_type?->value ?? 'fixed',
-                'discountAmount' => (float) ($item->unit_discount_amount ?? 0),
-                'stock_warning' => $stockViolated,
-                'is_active' => $isActive,
-            ];
+            $cartItems[] = $variantDto->toCartItemArray(
+                qty: $requestedQty,
+                priceType: $item->price_type->value,
+                discountType: $item->discount_type?->value ?? 'fixed',
+                discountAmount: (float) ($item->unit_discount_amount ?? 0),
+                stockWarning: $stockViolated,
+            );
         }
 
         $extraItems = $invoice->extraItems->map(fn ($extra) => [

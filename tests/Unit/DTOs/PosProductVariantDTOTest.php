@@ -123,6 +123,8 @@ class PosProductVariantDTOTest extends TestCase
             'min_wholesale_price',
             'wholesale_qty_threshold',
             'uom_name',
+            'allow_decimals',
+            'allowed_decimals',
             'stock',
             'barcodes',
             'image',
@@ -142,6 +144,8 @@ class PosProductVariantDTOTest extends TestCase
         $this->assertSame(35.0, $array['min_wholesale_price']);
         $this->assertSame(12.0, $array['wholesale_qty_threshold']);
         $this->assertSame('Bottle', $array['uom_name']);
+        $this->assertFalse($array['allow_decimals']);
+        $this->assertSame(0, $array['allowed_decimals']);
         $this->assertSame(25.0, $array['stock']);
         $this->assertEqualsCanonicalizing(['6281001234567', 'SKU-MILK-1L'], $array['barcodes']);
         $this->assertNull($array['image']);
@@ -174,5 +178,77 @@ class PosProductVariantDTOTest extends TestCase
         $ar = PosProductVariantDTO::fromModel($variant->fresh(['product.category', 'unitOfMeasure', 'barcodes']))->toArray();
         $this->assertSame('حليب المراعي طازج - 1 لتر', $ar['name']);
         $this->assertSame('زجاجة', $ar['uom_name']);
+    }
+
+    public function test_to_cart_item_array_maps_variant_keys_and_merges_line_metadata(): void
+    {
+        App::setLocale('en');
+        $decimalUom = UnitOfMeasure::factory()->allowingDecimals(3)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'name_en' => 'Kilogram',
+            'name_ar' => 'كيلوجرام',
+        ]);
+        $variant = $this->createVariant(
+            variantOverrides: [
+                'uom_id' => $decimalUom->id,
+                'quantity' => 2.500,
+                'is_active' => false,
+            ],
+            barcodes: ['8000000000010'],
+        );
+
+        $dto = PosProductVariantDTO::fromModel($variant);
+        $cartItem = $dto->toCartItemArray(
+            qty: 3.25,
+            priceType: 'wholesale',
+            discountType: 'percentage',
+            discountAmount: 10.5,
+            stockWarning: true,
+        );
+
+        $this->assertArrayNotHasKey('id', $cartItem);
+        $this->assertArrayNotHasKey('price', $cartItem);
+
+        $this->assertSame([
+            'variant_id',
+            'retail_price',
+            'product_id',
+            'category_id',
+            'name',
+            'wholesale_price',
+            'wholesale_enabled',
+            'retail_is_price_negotiable',
+            'min_retail_price',
+            'wholesale_is_price_negotiable',
+            'min_wholesale_price',
+            'wholesale_qty_threshold',
+            'uom_name',
+            'allow_decimals',
+            'allowed_decimals',
+            'stock',
+            'barcodes',
+            'image',
+            'is_active',
+            'qty',
+            'priceType',
+            'discountType',
+            'discountAmount',
+            'stock_warning',
+        ], array_keys($cartItem));
+
+        $this->assertSame($variant->id, $cartItem['variant_id']);
+        $this->assertSame(45.5, $cartItem['retail_price']);
+        $this->assertSame(38.0, $cartItem['wholesale_price']);
+        $this->assertSame('Kilogram', $cartItem['uom_name']);
+        $this->assertTrue($cartItem['allow_decimals']);
+        $this->assertSame(3, $cartItem['allowed_decimals']);
+        $this->assertSame(2.5, $cartItem['stock']);
+        $this->assertFalse($cartItem['is_active']);
+        $this->assertSame(3.25, $cartItem['qty']);
+        $this->assertSame('wholesale', $cartItem['priceType']);
+        $this->assertSame('percentage', $cartItem['discountType']);
+        $this->assertSame(10.5, $cartItem['discountAmount']);
+        $this->assertTrue($cartItem['stock_warning']);
     }
 }
