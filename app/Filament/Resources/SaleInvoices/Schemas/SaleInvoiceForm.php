@@ -173,7 +173,7 @@ class SaleInvoiceForm
 
                                     return ProductVariant::query()
                                         ->filterByStore($get('store_id'))
-                                        ->with('product')
+                                        ->with(['product', 'barcodes'])
                                         ->fullNameSearch($search)
                                         ->limit(30)
                                         ->get()

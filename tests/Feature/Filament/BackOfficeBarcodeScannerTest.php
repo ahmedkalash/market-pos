@@ -29,6 +29,7 @@ use App\Models\Vendor;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Forms\Components\Select;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -435,5 +436,48 @@ class BackOfficeBarcodeScannerTest extends TestCase
 
         $barcodeResults = $productSearch->getSearchResults('6281004444441');
         $this->assertSame([], $barcodeResults);
+    }
+
+    public function test_sale_and_purchase_product_search_eager_loads_barcodes_without_n_plus_one(): void
+    {
+        $this->createVariantWithBarcode('6281005555551', ['name_en' => 'Searchable Alpha One']);
+        $this->createVariantWithBarcode('6281005555552', ['name_en' => 'Searchable Alpha Two']);
+        $this->createVariantWithBarcode('6281005555553', ['name_en' => 'Searchable Alpha Three']);
+
+        $saleComponent = Livewire::test(CreateSaleInvoice::class)
+            ->fillForm(['store_id' => $this->store->id]);
+
+        /** @var Select $saleProductSearch */
+        $saleProductSearch = $saleComponent->instance()->form->getComponent('product_search');
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $saleResults = $saleProductSearch->getSearchResults('Searchable Alpha');
+        $saleBarcodeQueries = collect(DB::getQueryLog())
+            ->filter(static fn (array $entry): bool => str_contains($entry['query'], 'product_barcodes'))
+            ->count();
+        DB::disableQueryLog();
+
+        $this->assertCount(3, $saleResults);
+        $this->assertSame(1, $saleBarcodeQueries);
+        $this->assertSame([], $saleProductSearch->getSearchResults('6281005555551'));
+
+        $purchaseComponent = Livewire::test(CreatePurchaseInvoice::class)
+            ->fillForm(['store_id' => $this->store->id]);
+
+        /** @var Select $purchaseProductSearch */
+        $purchaseProductSearch = $purchaseComponent->instance()->form->getComponent('product_search');
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $purchaseResults = $purchaseProductSearch->getSearchResults('Searchable Alpha');
+        $purchaseBarcodeQueries = collect(DB::getQueryLog())
+            ->filter(static fn (array $entry): bool => str_contains($entry['query'], 'product_barcodes'))
+            ->count();
+        DB::disableQueryLog();
+
+        $this->assertCount(3, $purchaseResults);
+        $this->assertSame(1, $purchaseBarcodeQueries);
+        $this->assertSame([], $purchaseProductSearch->getSearchResults('6281005555551'));
     }
 }

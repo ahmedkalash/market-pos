@@ -24,6 +24,87 @@ Feature
   - **Optimize `max_returnable` Calculation in Returns (N+1 Prevention):**
         - In `SaleReturnInvoiceForm`, the `max_returnable` is currently calculated dynamically by querying the database for the original `SaleInvoiceItem` inside a repeater loop, causing N+1 queries.
         - **Solution:** Instead of saving `max_returnable` to the database (which risks stale data and race conditions if multiple returns are made), implement a static array cache inside the form to eager-load and store the original items in memory during request execution
+  - **Optimize Per-Item `SUM(quantity)` Returnable Quantity N+1 Queries on Return Forms (`SaleReturnInvoiceForm` & `PurchaseReturnForm`):**
+        - **Deferred Decision (from F.5 review):** Normal v1 invoices usually have <= 50–100 items, returns happen less frequently than POS sales, and current live `SUM` queries are 100% financially accurate and battle-tested. Keep Return form `product_search` unlimited (scoped by `original_invoice_id`) and defer this N+1 optimization to v2.0+ so v1 ships fast and safely.
+        - **Files Affected:** `app/Models/SaleInvoiceItem.php` (`L81-L110`), `app/Models/PurchaseInvoiceItem.php` (`L110-L146`), `app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php`, `app/Filament/Resources/PurchaseReturns/Schemas/PurchaseReturnForm.php`.
+        - **What is happening today (in simple language):**
+          - Suppose an original invoice has **50 items**, and the user opens a Sale Return or Purchase Return for that invoice.
+          - For every single item, the Return form needs to show **`Max: X`** (*how many units are still left to return*).
+          - The original line already knows its sold/purchased `quantity` (e.g., `10`), **but** to find how many units were already returned in previous finalized returns, `getFinalizedReturnedQuantity()` runs a **brand-new SQL query for that single row**:
+            ```sql
+            SELECT SUM(quantity)
+            FROM sale_return_invoice_items
+            WHERE original_item_id = ?
+              AND EXISTS (SELECT 1 FROM sale_return_invoices WHERE id = sale_return_invoice_id AND status = 'finalized')
+            ```
+          - Because nothing preloads those sums in bulk:
+            1. Loading `product_search` `options()` (and re-evaluating it on Livewire updates) on a 50-item invoice runs **1 query + 50 separate `SUM` queries (51 queries)**.
+            2. Searching in `product_search` (`getSearchResultsUsing()`) runs 1 `SUM` query per matched item.
+            3. Clicking **"Return All Remaining Items"** (`getAllInvoiceItemsForReturn()`) loops over all 50 items and also fires **50 separate `SUM` queries**.
+        - **Options Evaluated:**
+          - **Option A — Store a cached `returned_quantity` column on `sale_invoice_items` / `purchase_invoice_items` *(Rejected — Over-Engineered)*:**
+            - Requires migrations and keeping a denormalized counter synced across every finalize, cancel, and reversal path. Any missed path causes silent financial/return drift.
+          - **Option B — Ad-hoc `GROUP BY` `SUM` map inside Filament Form closures *(Rejected — Fragile & Duplicated)*:**
+            - Duplicates the `"where finalized return"` business rule inside UI forms, forces passing `$returnedMap` arrays into formatting helpers, and leaves `getAllInvoiceItemsForReturn()` unoptimized.
+          - **Option C — Laravel-Native `withFinalizedReturnedQuantity()` Scope + Automatic Reuse *(Recommended — Clean, Realistic, Maintainable)*:**
+            - Let Eloquent load all item sums in **the exact same 1 SQL query** using Laravel's native `withSum()`, and teach `getFinalizedReturnedQuantity()` to automatically read that preloaded attribute when present.
+            - **Why it is safe & fast:**
+              - **Existing DB indexes already cover it:** `sale_return_invoice_items.original_item_id`, `sale_return_invoice_items.sale_return_invoice_id`, `purchase_return_items.original_item_id`, and `purchase_return_items.purchase_return_id` are all already FK-indexed in MySQL (**zero migrations required**).
+              - **Global scopes match 100%:** `SaleReturnInvoice` and `PurchaseReturn` both use `BelongsToCompany` + `BelongsToStore`, and `withSum()` uses the exact same `whereHas(...)->finalized()` constraint as the existing live query.
+              - **Zero drift / 100% live accuracy during Finalization:** `SaleInvoiceService` and `PurchaseInvoiceService` lock and query inside `DB::transaction()` **without** the UI scope, so finalization always runs the live `SUM` query under locks.
+              - **Zero breaking changes:** Any caller that does not apply the scope, or passes `$excludeReturnItemId !== null`, transparently falls back to the existing live SQL query.
+              - **Clean SQL `NULL` handling:** When an item has zero returns, MySQL `withSum()` sets the attribute to `null` in `$this->attributes`. Checking `array_key_exists(self::FINALIZED_RETURNED_QUANTITY_SUM, $this->attributes)` catches `null` and returns `0.0` without triggering a fallback query.
+        - **Code Design & 4 Concrete Refinements Caught During Skeptical Audit:**
+          1. **Model Constant + Scope + Smart Reuse (`SaleInvoiceItem` & `PurchaseInvoiceItem`):**
+             - **Refinement #1 (No magic alias string):** Define `private const string FINALIZED_RETURNED_QUANTITY_SUM = 'finalized_returned_quantity_sum';` on both models so the `withSum()` alias and `array_key_exists(...)` check can never silently drift out of sync due to a typo.
+             - **Refinement #2 (Document in-memory staleness & transaction boundary clearly in PHPDoc):** Explicitly document on both `withFinalizedReturnedQuantity()` and `getFinalizedReturnedQuantity()` that:
+               - The scope is for **read-only UI / listing queries** (`product_search`, `Return All`).
+               - It **must NOT** be applied inside write/finalization transactions where live locked sums are required.
+               - If an in-memory preloaded model is reused after mutating returns in the same request, call `$item->refresh()` to wipe the preloaded attribute (which reloads `SELECT *` and restores live queries).
+               - Passing `$excludeReturnItemId !== null` automatically bypasses the preloaded attribute and executes a live query.
+             - **Refinement #3 (Fractional UOM float-drift safeguard):** Wrap `getInvoiceReturnableQuantity()` subtraction with `round(max(0.0, (float) $this->quantity - $returned), 3)` so 3-decimal UOM quantities (e.g., `0.300 - 0.100 - 0.200`) never leave IEEE-754 ghost remainders like `2.77e-17`.
+             ```php
+             private const string FINALIZED_RETURNED_QUANTITY_SUM = 'finalized_returned_quantity_sum';
+             #[Scope]
+             protected function withFinalizedReturnedQuantity(Builder $query): Builder
+             {
+                 return $query->withSum(
+                     [
+                         'returnItems as '.self::FINALIZED_RETURNED_QUANTITY_SUM => static fn (Builder $q) => $q->whereHas(
+                             'saleReturnInvoice', // 'purchaseReturn' on PurchaseInvoiceItem
+                             static fn (Builder $returnQuery) => $returnQuery->finalized()
+                         ),
+                     ],
+                     'quantity'
+                 );
+             }
+             public function getFinalizedReturnedQuantity(?int $excludeReturnItemId = null): float
+             {
+                 if ($excludeReturnItemId === null && array_key_exists(self::FINALIZED_RETURNED_QUANTITY_SUM, $this->attributes)) {
+                     return (float) ($this->attributes[self::FINALIZED_RETURNED_QUANTITY_SUM] ?? 0);
+                 }
+                 $query = $this->returnItems()
+                     ->whereHas('saleReturnInvoice', fn ($q) => $q->finalized());
+                 if ($excludeReturnItemId) {
+                     $query->where('id', '!=', $excludeReturnItemId);
+                 }
+                 return (float) $query->sum('quantity');
+             }
+             ```
+          2. **Refinement #4 (Prevent Hidden N+1 Inside `getAllInvoiceItemsForReturn()` → `calculateRefundBreakdown()`):**
+             - Both `SaleInvoiceService::calculateRefundBreakdown(SaleInvoiceItem $originalItem)` (`L368-L382`) and `PurchaseInvoiceService::calculateRefundBreakdown(PurchaseInvoiceItem $originalItem)` (`L227-L241`) access `$originalItem->invoice` and call `$originalInvoice->loadMissing('items')` inside the loop.
+             - If `getAllInvoiceItemsForReturn()` fetches items separately without linking the parent relation, `calculateRefundBreakdown()` lazy-loads `$originalItem->invoice` once per row (turning one N+1 into another).
+             - **Fix:**
+               - Add a shared `protected static function originalInvoiceItemsQuery(int|string $invoiceId): Builder` helper on both `SaleReturnInvoiceForm` and `PurchaseReturnForm` applying `with(['variant.product', 'variant.barcodes'])->withFinalizedReturnedQuantity()->where('<fk>', $invoiceId)`, reused by `options()`, `getSearchResultsUsing()`, and `addScannedVariantToReturn()`.
+               - Inside `getAllInvoiceItemsForReturn(SaleInvoice|PurchaseInvoice $invoice)`: load items via `$invoice->load(['items' => static fn ($q) => $q->with(['variant.product', 'variant.barcodes'])->withFinalizedReturnedQuantity()])` **and** bind `$originalItem->setRelation('invoice', $invoice)` on each item before calling `calculateRefundBreakdown($originalItem)`.
+        - **Verification Checklist for v2.0 Implementation:**
+          1. Add `FINALIZED_RETURNED_QUANTITY_SUM`, `#[Scope] withFinalizedReturnedQuantity()`, documented reuse in `getFinalizedReturnedQuantity()`, and `round(..., 3)` in `getInvoiceReturnableQuantity()` on both `SaleInvoiceItem` and `PurchaseInvoiceItem`.
+          2. Add `originalInvoiceItemsQuery()` and wire `withFinalizedReturnedQuantity()` + `setRelation('invoice', $invoice)` into `SaleReturnInvoiceForm` and `PurchaseReturnForm`.
+          3. Write PHPUnit tests proving:
+             - Exact parity between preloaded (`withFinalizedReturnedQuantity()`) and live `getFinalizedReturnedQuantity()` across: zero returns (SQL `NULL` -> `0.0`), partial returns, multiple finalized returns summed together, draft returns ignored, fractional 3-decimal returns (`0.300 - 0.100 - 0.200 === 0.0`), `$excludeReturnItemId` live fallback, and `$item->refresh()` clearing the preloaded attribute.
+             - Constant SQL query count (no N+1) across a multi-item invoice when rendering `product_search` options and calling `getAllInvoiceItemsForReturn()`.
+          4. Run `vendor/bin/pint --dirty --format agent` and all related PHPUnit suites.
+
 - Non-Inventory / Service Products
       - Add support for service-based businesses by allowing the creation of non-inventory products or service products (e.g., labor fees, repair fees, delivery services).
       - These items will bypass inventory deduction logic in the `InventoryService` while still acting as standard invoice line items with proper taxation and pricing support.
