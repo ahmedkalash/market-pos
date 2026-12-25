@@ -16,6 +16,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\CashShiftService;
 use App\Services\SaleInvoiceService;
+use App\Services\UnitOfMeasureService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -405,7 +406,8 @@ class SaleReturnInvoiceForm
                                             ->numeric()
                                             ->required()
                                             ->rules(['min:0.001'])
-                                            ->step('any')
+                                            ->rule(static fn (Get $get): \Closure => UnitOfMeasureService::make()->quantityRuleForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
+                                            ->step(static fn (Get $get): string => UnitOfMeasureService::make()->quantityStepForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
                                             ->maxValue(fn (Get $get) => (float) $get('max_returnable'))
                                             ->extraInputAttributes(fn (Get $get) => [
                                                 'oninvalid' => "this.setCustomValidity('".__('sale_return.exceeds_returnable_quantity', ['max' => $get('max_returnable')])."')",

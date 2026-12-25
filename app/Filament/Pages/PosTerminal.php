@@ -27,6 +27,7 @@ use App\Services\BarcodeLookupService;
 use App\Services\CashShiftService;
 use App\Services\LocaleService;
 use App\Services\PosCheckoutService;
+use App\Services\UnitOfMeasureService;
 use App\Support\RpcResponse;
 use BackedEnum;
 use BezhanSalleh\LanguageSwitch\LanguageSwitch;
@@ -801,6 +802,34 @@ class PosTerminal extends Page
                 'meta.draft_invoice_id.exists' => __('pos.draft_not_found'),
             ]
         )->validate();
+
+        $variantIds = array_values(array_unique(array_map(
+            static fn (array $item): int => (int) $item['variant_id'],
+            $cartData
+        )));
+
+        $variantsById = ProductVariant::query()
+            ->filterByStore($storeId)
+            ->whereIn('id', $variantIds)
+            ->with(['product', 'unitOfMeasure'])
+            ->get()
+            ->keyBy('id');
+
+        $uomService = UnitOfMeasureService::make();
+
+        foreach ($cartData as $index => $item) {
+            /** @var ProductVariant|null $variant */
+            $variant = $variantsById->get((int) $item['variant_id']);
+            if (! $variant || ! $variant->unitOfMeasure) {
+                continue;
+            }
+
+            if ($error = $uomService->validateQuantity($variant->unitOfMeasure, (float) $item['qty'], $variant->full_qualified_name)) {
+                throw ValidationException::withMessages([
+                    "cart.{$index}.qty" => $error,
+                ]);
+            }
+        }
     }
 
     /**
@@ -1181,6 +1210,8 @@ class PosTerminal extends Page
                     $variant->id => [
                         'name' => $variant->full_qualified_name,
                         'uom_name' => $variant->unitOfMeasure?->name ?? '',
+                        'allow_decimals' => (bool) ($variant->unitOfMeasure?->allow_decimals ?? false),
+                        'allowed_decimals' => $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
                         'is_active' => $variant->isFullyActive(),
                     ],
                 ])

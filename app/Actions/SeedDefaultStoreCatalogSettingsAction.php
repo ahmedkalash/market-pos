@@ -31,6 +31,8 @@ class SeedDefaultStoreCatalogSettingsAction
                 'name_ar' => $uom['name_ar'],
                 'abbreviation_en' => $uom['abbreviation_en'],
                 'abbreviation_ar' => $uom['abbreviation_ar'],
+                'allow_decimals' => $uom['allow_decimals'] ?? false,
+                'allowed_decimals' => $uom['allowed_decimals'] ?? 0,
             ]);
         }
     }

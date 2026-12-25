@@ -9,9 +9,11 @@ use App\Filament\Resources\InventoryMovements\InventoryMovementResource;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\ProductVariant;
+use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Services\BarcodeLookupService;
 use App\Services\InventoryService;
+use App\Services\UnitOfMeasureService;
 use Auth;
 use Closure;
 use Filament\Actions\Action;
@@ -131,6 +133,21 @@ class VariantsRelationManager extends RelationManager
                             ->minValue(0)
                             ->default(0)
                             ->required()
+                            ->rule(static fn (Get $get): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                $uomId = $get('uom_id');
+                                if (! $uomId || ! is_numeric($value)) {
+                                    return;
+                                }
+
+                                $uom = UnitOfMeasure::find((int) $uomId);
+                                if (! $uom) {
+                                    return;
+                                }
+
+                                if ($error = UnitOfMeasureService::make()->validateQuantity($uom, (float) $value, (string) ($get('name') ?: __('product.variant')))) {
+                                    $fail($error);
+                                }
+                            })
                             ->disabled(fn (string $operation): bool => $operation !== 'create')
                             ->dehydrated(fn (string $operation): bool => $operation === 'create'),
 
@@ -499,7 +516,7 @@ class VariantsRelationManager extends RelationManager
 
                 TextColumn::make('quantity')
                     ->label(__('product.stock'))
-                    ->numeric(2)
+                    ->formatStateUsing(static fn (mixed $state, ProductVariant $record): string => number_format((float) $state, $record->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0))
                     ->sortable()
                     ->color(fn (ProductVariant $record): ?string => $record->isLowStock() ? 'danger' : null),
 
@@ -839,8 +856,19 @@ class VariantsRelationManager extends RelationManager
                                 ->label(__('inventory.quantity'))
                                 ->numeric()
                                 ->required()
-                                ->step('any')
-                                ->rules(['min:0.001']),
+                                ->step(static fn (ProductVariant $record): string => $record->unitOfMeasure
+                                    ? UnitOfMeasureService::make()->getQuantityStep($record->unitOfMeasure)
+                                    : '1')
+                                ->rules(['min:0.001'])
+                                ->rule(static fn (ProductVariant $record): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                                    if (! is_numeric($value) || ! $record->unitOfMeasure) {
+                                        return;
+                                    }
+
+                                    if ($error = UnitOfMeasureService::make()->validateQuantity($record->unitOfMeasure, (float) $value, $record->full_qualified_name)) {
+                                        $fail($error);
+                                    }
+                                }),
 
                             Select::make('reason')
                                 ->label(__('inventory.reason'))

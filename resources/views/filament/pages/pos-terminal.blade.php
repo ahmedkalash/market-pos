@@ -400,7 +400,20 @@
                             <div class="flex items-center justify-between mt-auto">
                                 <div class="flex items-center bg-gray-50 border border-gray-200 rounded-lg p-0.5">
                                     <button @click="updateQty(index, -1)" class="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-danger-600 hover:bg-danger-50 rounded-md transition-colors" title="{{ __('pos.decrease_qty') }}"><i class="ph ph-minus font-bold text-xs"></i></button>
-                                    <div class="w-auto min-w-[2.5rem] px-1 text-center font-bold text-sm text-gray-800" x-text="item.qty + (item.uom_name ? ' ' + item.uom_name : '')"></div>
+                                    <div class="flex items-center gap-1 px-1">
+                                        <input type="number"
+                                               :value="item.qty"
+                                               :step="item.allow_decimals ? (1 / Math.pow(10, item.allowed_decimals || 1)) : 1"
+                                               :min="item.allow_decimals ? (1 / Math.pow(10, item.allowed_decimals || 1)) : 1"
+                                               :inputmode="item.allow_decimals ? 'decimal' : 'numeric'"
+                                               @change="setItemQty(index, $event.target.value, $event.target)"
+                                               @keydown.enter.prevent="$event.target.blur()"
+                                               @keydown.stop
+                                               @click="$event.target.select()"
+                                               class="w-16 text-center font-bold text-sm text-gray-800 bg-transparent border-0 focus:ring-1 focus:ring-primary-500 rounded px-1 py-0.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                               aria-label="{{ __('app.quantity') }}">
+                                        <span x-show="item.uom_name" class="text-xs font-medium text-gray-500 shrink-0" x-text="item.uom_name"></span>
+                                    </div>
                                     <button @click="updateQty(index, 1)"
                                             :disabled="item.stock !== undefined && item.qty >= item.stock"
                                             :class="(item.stock !== undefined && item.qty >= item.stock) ? 'opacity-30 cursor-not-allowed text-gray-300' : 'text-gray-500 hover:text-primary-600 hover:bg-primary-50'"
@@ -3052,7 +3065,8 @@
                 },
 
                 get cartItemCount() {
-                    return this.cart.reduce((sum, item) => sum + item.qty, 0);
+                    const total = this.cart.reduce((sum, item) => sum + (parseFloat(item.qty) || 0), 0);
+                    return Math.round(total * 1000) / 1000;
                 },
 
                 get hasInvalidCartItems() {
@@ -3144,15 +3158,30 @@
                     this.$wire.set('categoryId', id);
                 },
 
+                roundQty(value, allowedDecimals = 0) {
+                    const num = Number(value);
+                    if (!Number.isFinite(num)) {
+                        return 0;
+                    }
+                    const decimals = Math.max(0, Math.min(3, parseInt(allowedDecimals, 10) || 0));
+                    const factor = Math.pow(10, decimals);
+                    return Math.round((num + Number.EPSILON) * factor) / factor;
+                },
+
                 addToCart(product) {
                     if (product.is_active === false) {
                         this.playSound('error');
                         return { added: false, reason: 'inactive' };
                     }
 
-                    if (product.stock !== undefined && product.stock <= 0) {
+                    const allowDecimals = !!product.allow_decimals;
+                    const allowedDecimals = allowDecimals
+                        ? Math.max(1, Math.min(3, parseInt(product.allowed_decimals, 10) || 3))
+                        : 0;
+
+                    if (product.stock !== undefined && (product.stock <= 0 || (!allowDecimals && product.stock < 1))) {
                         this.playSound('warning');
-                        return { added: false, reason: 'out_of_stock', stock: 0 };
+                        return { added: false, reason: 'out_of_stock', stock: Math.max(0, product.stock) };
                     }
 
                     const existing = this.cart.find(item => item.variant_id === product.id);
@@ -3160,14 +3189,35 @@
                         if (product.stock !== undefined) {
                             existing.stock = product.stock;
                         }
+                        existing.allow_decimals = allowDecimals;
+                        existing.allowed_decimals = allowedDecimals;
+
                         if (existing.stock !== undefined && existing.qty >= existing.stock) {
                             this.playSound('warning');
                             return { added: false, reason: 'stock_limit', qty: existing.qty, stock: existing.stock };
                         }
-                        existing.qty++;
+
+                        let nextQty = this.roundQty(existing.qty + 1, allowedDecimals);
+                        if (existing.stock !== undefined && nextQty > existing.stock) {
+                            if (!allowDecimals) {
+                                this.playSound('warning');
+                                return { added: false, reason: 'stock_limit', qty: existing.qty, stock: existing.stock };
+                            }
+                            nextQty = this.roundQty(existing.stock, allowedDecimals);
+                            if (nextQty <= existing.qty) {
+                                this.playSound('warning');
+                                return { added: false, reason: 'stock_limit', qty: existing.qty, stock: existing.stock };
+                            }
+                        }
+
+                        existing.qty = nextQty;
                         this.playSound('scan_add');
                         return { added: true, qty: existing.qty, stock: existing.stock };
                     }
+
+                    const initialQty = (allowDecimals && product.stock !== undefined && product.stock > 0 && product.stock < 1)
+                        ? this.roundQty(product.stock, allowedDecimals)
+                        : 1;
 
                     this.cart.unshift({
                         variant_id: product.id,
@@ -3183,13 +3233,15 @@
                         wholesale_qty_threshold: parseFloat(product.wholesale_qty_threshold) || 0,
                         stock: product.stock !== undefined ? product.stock : 999999,
                         uom_name: product.uom_name || '',
-                        qty: 1,
+                        allow_decimals: allowDecimals,
+                        allowed_decimals: allowedDecimals,
+                        qty: initialQty,
                         discountType: 'fixed',
                         discountAmount: 0,
                         is_active: product.is_active !== false,
                     });
                     this.playSound('scan_add');
-                    return { added: true, qty: 1, stock: product.stock };
+                    return { added: true, qty: initialQty, stock: product.stock };
                 },
 
                 handleBarcodeEnter(e) {
@@ -3494,23 +3546,77 @@
 
                 updateQty(index, delta) {
                     if (!this.cart[index]) return;
-                    let item = this.cart[index];
+                    const item = this.cart[index];
+                    const decimals = item.allow_decimals
+                        ? Math.max(1, Math.min(3, parseInt(item.allowed_decimals, 10) || 3))
+                        : 0;
+                    let nextQty = this.roundQty(item.qty + delta, decimals);
 
-                    if (item.qty + delta <= 0) {
+                    if (nextQty <= 0) {
                         this.removeItem(index);
                         return;
                     }
 
-                    if (delta > 0 && item.stock !== undefined && item.qty >= item.stock) {
-                        this.playSound('warning');
-                        return;
+                    if (delta > 0 && item.stock !== undefined) {
+                        if (item.qty >= item.stock) {
+                            this.playSound('warning');
+                            return;
+                        }
+                        if (nextQty > item.stock) {
+                            if (!item.allow_decimals) {
+                                this.playSound('warning');
+                                return;
+                            }
+                            nextQty = this.roundQty(item.stock, decimals);
+                            if (nextQty <= item.qty) {
+                                this.playSound('warning');
+                                return;
+                            }
+                        }
                     }
 
-                    item.qty += delta;
+                    item.qty = nextQty;
                     this.playSound(delta > 0 ? 'scan_add' : 'item_removed');
 
                     // Note: Do NOT silently switch wholesale to retail if qty < threshold!
                     // An inline warning is displayed and checkout is blocked until resolved.
+                },
+
+                setItemQty(index, rawValue, inputEl = null) {
+                    if (!this.cart[index]) return;
+                    const item = this.cart[index];
+                    const parsed = Number(rawValue);
+
+                    if (!Number.isFinite(parsed) || parsed <= 0) {
+                        if (inputEl) {
+                            inputEl.value = item.qty;
+                        }
+                        this.playSound('warning');
+                        return;
+                    }
+
+                    const decimals = item.allow_decimals
+                        ? Math.max(1, Math.min(3, parseInt(item.allowed_decimals, 10) || 3))
+                        : 0;
+                    let normalized = this.roundQty(parsed, decimals);
+
+                    if (!item.allow_decimals && normalized < 1) {
+                        normalized = 1;
+                    }
+                    if (item.allow_decimals && normalized <= 0) {
+                        normalized = 1 / Math.pow(10, decimals);
+                    }
+
+                    item.qty = normalized;
+                    if (inputEl) {
+                        inputEl.value = normalized;
+                    }
+
+                    if (item.stock !== undefined && normalized > item.stock) {
+                        this.playSound('warning');
+                    } else {
+                        this.playSound('scan_add');
+                    }
                 },
 
                 togglePriceType(index, type) {
@@ -4196,6 +4302,8 @@
                         min_wholesale_price: ci.min_wholesale_price,
                         wholesale_qty_threshold: ci.wholesale_qty_threshold,
                         uom_name: ci.uom_name,
+                        allow_decimals: !!ci.allow_decimals,
+                        allowed_decimals: parseInt(ci.allowed_decimals, 10) || 0,
                         stock: ci.stock,
                         qty: ci.qty,
                         priceType: ci.priceType,
@@ -4387,6 +4495,8 @@
                                             ...item,
                                             name: localized.name ?? item.name,
                                             uom_name: localized.uom_name ?? item.uom_name,
+                                            allow_decimals: localized.allow_decimals ?? item.allow_decimals,
+                                            allowed_decimals: localized.allowed_decimals ?? item.allowed_decimals,
                                             is_active: localized.is_active ?? item.is_active,
                                         };
                                     });

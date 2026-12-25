@@ -8,6 +8,7 @@ use App\Enums\SoundType;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\UnitOfMeasureService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -225,11 +226,12 @@ class PurchaseInvoiceForm
                                         ->numeric()
                                         ->required()
                                         ->default(1)
-                                        ->step('any')
+                                        ->step(static fn (Get $get): string => UnitOfMeasureService::make()->quantityStepForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
                                         ->helperText(__('purchase_invoice.quantity_tooltip'))
                                         ->disabled(fn (Get $get) => ! $get('product_variant_id'))
-                                        ->live()
+                                        ->live(debounce: 1000)
                                         ->rules(['min:0.001'])
+                                        ->rule(static fn (Get $get): \Closure => UnitOfMeasureService::make()->quantityRuleForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
                                         ->afterStateUpdated(function (Get $get, Set $set) {
                                             self::recalculateLine($get, $set);
                                             self::recalculateTotals($get, $set, '../../');

@@ -301,4 +301,6 @@ return [
     'inactive' => 'Inactive',
     'show_all_products' => 'Show All Products',
     'filtering_by' => 'Filtering by:',
+    'uom_decimals_not_allowed' => ':product is sold in :uom and only accepts whole numbers.',
+    'uom_max_decimals_exceeded' => ':product (:uom) allows at most :decimals decimal places.',
 ];

@@ -8,6 +8,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -42,6 +43,16 @@ class UnitOfMeasuresTable
                 TextColumn::make('abbreviation_en')
                     ->label(__('unit_of_measure.abbreviation_en'))
                     ->searchable(),
+                IconColumn::make('allow_decimals')
+                    ->label(__('unit_of_measure.allow_decimals'))
+                    ->boolean()
+                    ->sortable(),
+                TextColumn::make('allowed_decimals')
+                    ->label(__('unit_of_measure.allowed_decimals'))
+                    ->badge()
+                    ->color(static fn ($record): string => $record->allow_decimals ? 'info' : 'gray')
+                    ->formatStateUsing(static fn ($state, $record): string => $record->allow_decimals ? (string) $state : '—')
+                    ->sortable(),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))
                     ->dateTime()

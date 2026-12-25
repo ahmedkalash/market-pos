@@ -71,30 +71,21 @@ class DemoCompanySeeder extends Seeder
             ]
         );
 
-        // Seed default Units of Measure for the demo company
-        $defaultUoms = config('company_unit_of_measurements');
-        foreach ($defaultUoms as $uom) {
-            UnitOfMeasure::firstOrCreate(
-                ['company_id' => $company->id, 'store_id' => $storeMaadi->id, 'name_en' => $uom['name_en']],
-                [
-                    'name_ar' => $uom['name_ar'],
-                    'abbreviation_en' => $uom['abbreviation_en'],
-                    'abbreviation_ar' => $uom['abbreviation_ar'],
-                ]
-            );
-        }
-
-        // Seed default Units of Measure for the demo company
-        $defaultUoms = config('company_unit_of_measurements');
-        foreach ($defaultUoms as $uom) {
-            UnitOfMeasure::firstOrCreate(
-                ['company_id' => $company->id, 'store_id' => $storeNasrCity->id, 'name_en' => $uom['name_en']],
-                [
-                    'name_ar' => $uom['name_ar'],
-                    'abbreviation_en' => $uom['abbreviation_en'],
-                    'abbreviation_ar' => $uom['abbreviation_ar'],
-                ]
-            );
+        // Seed default Units of Measure for the demo company stores
+        $defaultUoms = config('company_unit_of_measurements', []);
+        foreach ([$storeMaadi, $storeNasrCity] as $store) {
+            foreach ($defaultUoms as $uom) {
+                UnitOfMeasure::firstOrCreate(
+                    ['company_id' => $company->id, 'store_id' => $store->id, 'name_en' => $uom['name_en']],
+                    [
+                        'name_ar' => $uom['name_ar'],
+                        'abbreviation_en' => $uom['abbreviation_en'],
+                        'abbreviation_ar' => $uom['abbreviation_ar'],
+                        'allow_decimals' => $uom['allow_decimals'] ?? false,
+                        'allowed_decimals' => $uom['allowed_decimals'] ?? 0,
+                    ]
+                );
+            }
         }
 
         app(CreateDefaultCompanyRolesAction::class)->execute($company);

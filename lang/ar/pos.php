@@ -301,4 +301,6 @@ return [
     'inactive' => 'غير نشط',
     'show_all_products' => 'عرض جميع المنتجات',
     'filtering_by' => 'تصفية حسب:',
+    'uom_decimals_not_allowed' => 'المنتج :product يُباع بوحدة :uom ولا يقبل الكميات العشرية.',
+    'uom_max_decimals_exceeded' => 'المنتج :product (:uom) يسمح بحد أقصى :decimals خانات عشرية.',
 ];

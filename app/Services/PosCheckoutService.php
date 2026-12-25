@@ -405,6 +405,8 @@ class PosCheckoutService
                 'min_wholesale_price' => $variant->getMinimumAllowedPrice(PriceType::Wholesale),
                 'wholesale_qty_threshold' => (float) $variant->wholesale_qty_threshold,
                 'uom_name' => $variant->unitOfMeasure?->name ?? '',
+                'allow_decimals' => (bool) ($variant->unitOfMeasure?->allow_decimals ?? false),
+                'allowed_decimals' => $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
                 'stock' => $availableStock,
                 'qty' => $requestedQty,
                 'priceType' => $item->price_type->value,

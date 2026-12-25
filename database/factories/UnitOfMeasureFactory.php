@@ -32,6 +32,24 @@ class UnitOfMeasureFactory extends Factory
             'name_ar' => 'وحدة '.fake()->unique()->word(),
             'abbreviation_en' => $abbreviations[$index],
             'abbreviation_ar' => $abbreviations[$index],
+            'allow_decimals' => false,
+            'allowed_decimals' => 0,
         ];
+    }
+
+    public function allowingDecimals(int $decimals = UnitOfMeasure::MAX_ALLOWED_DECIMALS): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'allow_decimals' => true,
+            'allowed_decimals' => max(1, min(UnitOfMeasure::MAX_ALLOWED_DECIMALS, $decimals)),
+        ]);
+    }
+
+    public function integerOnly(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'allow_decimals' => false,
+            'allowed_decimals' => 0,
+        ]);
     }
 }

@@ -15,6 +15,7 @@ use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\ShippingDestination;
 use App\Models\User;
+use App\Services\UnitOfMeasureService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -312,7 +313,7 @@ class SaleInvoiceForm
                                         ->numeric()
                                         ->required()
                                         ->default(1)
-                                        ->step('any')
+                                        ->step(static fn (Get $get): string => UnitOfMeasureService::make()->quantityStepForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
                                         ->hint(function (Get $get) {
                                             $priceType = $get('price_type');
                                             $priceTypeValue = PriceType::toString($priceType);
@@ -343,6 +344,7 @@ class SaleInvoiceForm
                                         ->rules([
                                             'min:0.001',
                                         ])
+                                        ->rule(static fn (Get $get): \Closure => UnitOfMeasureService::make()->quantityRuleForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
                                         ->rule(
                                             function (Get $get) {
                                                 return function (string $attribute, $value, \Closure $fail) use ($get) {

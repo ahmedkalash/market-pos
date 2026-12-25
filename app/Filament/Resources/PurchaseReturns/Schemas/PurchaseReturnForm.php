@@ -10,6 +10,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
+use App\Services\UnitOfMeasureService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -272,7 +273,8 @@ class PurchaseReturnForm
                                             'oninput' => "this.setCustomValidity('')", // Clears the error when they start typing again
                                         ])
                                         ->rules(['min:0.001'])
-                                        ->step('any')
+                                        ->rule(static fn (Get $get): \Closure => UnitOfMeasureService::make()->quantityRuleForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
+                                        ->step(static fn (Get $get): string => UnitOfMeasureService::make()->quantityStepForVariant($get('product_variant_id') ? (int) $get('product_variant_id') : null))
                                         ->live(debounce: 1000)
                                         ->afterStateUpdated(function (Get $get, Set $set, $state) {
                                             $max = (float) $get('max_returnable');
