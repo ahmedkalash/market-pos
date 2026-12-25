@@ -223,7 +223,7 @@ class DemoDevelopmentDataSeeder extends Seeder
             }
         }
 
-        if ($nasrCity) {
+        if ($nasrCity && $taxClass && $uomNasr) {
             $this->seedBarcodeEdgeCaseVariants(
                 $company,
                 $nasrCity,
@@ -232,6 +232,8 @@ class DemoDevelopmentDataSeeder extends Seeder
                 $uomNasr,
                 $brands[0] ?? null,
             );
+        } elseif ($nasrCity) {
+            $this->command?->warn('Skipped seeding barcode QA edge-case variants because TaxClass or UnitOfMeasure is missing for Nasr City.');
         }
 
         // 4. Purchase Invoices & Returns
@@ -242,13 +244,16 @@ class DemoDevelopmentDataSeeder extends Seeder
     /**
      * Seed deterministic barcode QA edge-case variants (low stock, zero stock,
      * inactive variant, alphanumeric Code-128, and active variant under inactive parent).
+     *
+     * Requires non-nullable TaxClass and UnitOfMeasure matching DB NOT NULL constraints
+     * on `products.tax_class_id` and `product_variants.uom_id`.
      */
     public function seedBarcodeEdgeCaseVariants(
         Company $company,
         Store $store,
         ProductCategory $category,
-        ?TaxClass $taxClass,
-        ?UnitOfMeasure $uom,
+        TaxClass $taxClass,
+        UnitOfMeasure $uom,
         ?Brand $brand = null,
     ): void {
         $activeQaProduct = Product::updateOrCreate([
@@ -257,7 +262,7 @@ class DemoDevelopmentDataSeeder extends Seeder
             'name_en' => 'Barcode QA Test Pack',
         ], [
             'category_id' => $category->id,
-            'tax_class_id' => $taxClass?->id,
+            'tax_class_id' => $taxClass->id,
             'brand_id' => $brand?->id,
             'name_ar' => 'حزمة اختبار الباركود',
             'is_active' => true,
@@ -269,7 +274,7 @@ class DemoDevelopmentDataSeeder extends Seeder
             'name_en' => 'Inactive Parent QA Product',
         ], [
             'category_id' => $category->id,
-            'tax_class_id' => $taxClass?->id,
+            'tax_class_id' => $taxClass->id,
             'brand_id' => $brand?->id,
             'name_ar' => 'منتج أب غير نشط',
             'is_active' => false,
@@ -335,7 +340,7 @@ class DemoDevelopmentDataSeeder extends Seeder
                 'product_id' => $def['product']->id,
                 'name_en' => $def['name_en'],
             ], [
-                'uom_id' => $uom?->id,
+                'uom_id' => $uom->id,
                 'name_ar' => $def['name_ar'],
                 'retail_price' => $def['retail_price'],
                 'retail_is_price_negotiable' => false,
