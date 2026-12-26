@@ -152,7 +152,7 @@ return [
     'insufficient_stock' => 'Insufficient stock',
     'product_out_of_stock' => 'Product is out of stock',
     'wholesale_min_qty_warning' => 'Min wholesale: :qty',
-    'wholesale_min_qty_error' => 'Quantity for :product is below wholesale minimum (:min)',
+    'wholesale_min_qty_error' => 'Quantity is below wholesale minimum:',
     'fixed_price' => 'Fixed Price',
     'non_negotiable' => 'Price is non-negotiable for this price type',
     'cashier' => 'Cashier',

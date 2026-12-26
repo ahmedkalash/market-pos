@@ -152,7 +152,7 @@ return [
     'insufficient_stock' => 'مخزون غير كافٍ',
     'product_out_of_stock' => 'المنتج غير متوفر في المخزون',
     'wholesale_min_qty_warning' => 'الحد الأدنى للجملة: :qty',
-    'wholesale_min_qty_error' => 'كمية المنتج :product أقل من الحد الأدنى للبيع بالجملة (:min)',
+    'wholesale_min_qty_error' => 'كمية المنتج أقل من الحد الأدنى للبيع بالجملة :',
     'fixed_price' => 'سعر ثابت',
     'non_negotiable' => 'السعر غير قابل للتفاوض لنوع هذا السعر',
     'cashier' => 'الكاشير',
