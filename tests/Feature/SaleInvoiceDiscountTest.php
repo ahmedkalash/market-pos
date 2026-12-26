@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\DiscountType;
 use App\Enums\PriceType;
+use App\Exceptions\SaleInvoiceException;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -127,7 +128,7 @@ class SaleInvoiceDiscountTest extends TestCase
             'unit_discount_amount' => 25,
         ]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.item_below_minimum', ['item' => $this->variantNegotiable->name, 'min' => 80]));
 
         SaleInvoiceService::make()->recalculateTotals($invoice);
@@ -150,7 +151,7 @@ class SaleInvoiceDiscountTest extends TestCase
             'unit_discount_amount' => 1,
         ]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.item_not_negotiable', ['item' => $this->variantNonNegotiable->name]));
 
         SaleInvoiceService::make()->recalculateTotals($invoice);

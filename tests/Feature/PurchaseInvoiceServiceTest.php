@@ -8,6 +8,7 @@ use App\Enums\InvoiceReturnStatus;
 use App\Enums\MovementType;
 use App\Enums\PurchaseInvoiceStatus;
 use App\Enums\PurchaseReturnStatus;
+use App\Exceptions\PurchaseInvoiceException;
 use App\Models\Company;
 use App\Models\InventoryMovement;
 use App\Models\Product;
@@ -108,7 +109,6 @@ class PurchaseInvoiceServiceTest extends TestCase
             'subtotal' => 0,
             'tax_amount' => 0,
             'line_total' => 0,
-            'line_total_discount' => 0,
             'tax_rate' => 0,
         ]);
     }
@@ -412,7 +412,6 @@ class PurchaseInvoiceServiceTest extends TestCase
             'original_invoice_id' => $invoice->id,
             'status' => PurchaseReturnStatus::Draft,
             'return_number' => 'PR-123',
-            'date' => now(),
             'returned_at' => now(),
             'return_reason' => 'defective',
         ]);
@@ -426,7 +425,6 @@ class PurchaseInvoiceServiceTest extends TestCase
             'subtotal' => 0,
             'tax_amount' => 0,
             'line_total' => 0,
-            'line_total_discount' => 0,
             'tax_rate' => 0,
         ]);
 
@@ -462,7 +460,6 @@ class PurchaseInvoiceServiceTest extends TestCase
             'original_invoice_id' => $invoice->id,
             'status' => PurchaseReturnStatus::Draft,
             'return_number' => 'PR-123',
-            'date' => now(),
             'returned_at' => now(),
             'return_reason' => 'defective',
         ]);
@@ -476,11 +473,10 @@ class PurchaseInvoiceServiceTest extends TestCase
             'subtotal' => 0,
             'tax_amount' => 0,
             'line_total' => 0,
-            'line_total_discount' => 0,
             'tax_rate' => 0,
         ]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(PurchaseInvoiceException::class);
         PurchaseInvoiceService::make()->finalizeReturn($return);
     }
 
@@ -570,7 +566,6 @@ class PurchaseInvoiceServiceTest extends TestCase
             'original_invoice_id' => $invoice->id,
             'status' => PurchaseReturnStatus::Draft,
             'return_number' => 'PR-123',
-            'date' => now(),
             'returned_at' => now(),
             'return_reason' => 'defective',
         ]);

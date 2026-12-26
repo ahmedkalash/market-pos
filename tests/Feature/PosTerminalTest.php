@@ -14,6 +14,7 @@ use App\Enums\PriceType;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SoundType;
 use App\Exceptions\DraftInvoiceUnavailableException;
+use App\Exceptions\SaleInvoiceException;
 use App\Filament\Pages\PosTerminal;
 use App\Models\Company;
 use App\Models\Customer;
@@ -1067,7 +1068,6 @@ class PosTerminalTest extends TestCase
             'retail_price' => 25.00,
             'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
-            'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
             'min_wholesale_price' => 15.00,
             'wholesale_qty_threshold' => 10,
@@ -1114,7 +1114,6 @@ class PosTerminalTest extends TestCase
             'retail_price' => 25.00,
             'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
-            'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
             'min_wholesale_price' => 15.00,
             'wholesale_qty_threshold' => 10,
@@ -1128,7 +1127,7 @@ class PosTerminalTest extends TestCase
             ],
         ];
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.wholesale_min_qty_breached', [
             'item' => $wholesaleVariant->name(),
             'min' => 10,
@@ -1160,7 +1159,6 @@ class PosTerminalTest extends TestCase
             'retail_price' => 25.00,
             'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
-            'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
             'min_wholesale_price' => 15.00,
             'wholesale_qty_threshold' => 10,
@@ -2391,7 +2389,6 @@ class PosTerminalTest extends TestCase
             'retail_price' => 25.00,
             'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
-            'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
             'min_wholesale_price' => 15.00,
             'wholesale_qty_threshold' => 10, // Requires min 10

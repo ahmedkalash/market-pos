@@ -28,7 +28,7 @@ use Throwable;
  */
 class PosCheckoutService
 {
-    public static function make(): self
+    public static function make(): static
     {
         return app(static::class);
     }

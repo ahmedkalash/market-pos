@@ -8,6 +8,7 @@ use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SequenceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
@@ -101,40 +102,37 @@ class CreatePurchaseReturn extends CreateRecord
         /** @var PurchaseReturn $return */
         $return = $this->record;
 
-        try {
-            PurchaseInvoiceService::make()->recalculateReturnTotals($return);
-        } catch (\Throwable $e) {
-            Notification::make()
-                ->title(__('purchase_return.recalculate_failed') ?? 'Recalculation Failed')
-                ->body($e->getMessage())
-                ->danger()
-                ->send();
-
+        $clearRecord = function (): void {
             $this->record = null;
-            $this->halt(true);
-        }
+        };
+
+        FinalizeActionRunner::run(
+            callback: static fn () => PurchaseInvoiceService::make()->recalculateReturnTotals($return),
+            record: $return,
+            logContextPrefix: 'Purchase Return Create',
+            failureNotificationTitle: __('purchase_return.recalculate_failed'),
+            operation: 'Recalculate',
+            onRollback: $clearRecord,
+        );
 
         if ($this->shouldFinalize) {
             $this->shouldFinalize = false;
 
             $this->authorize('finalize_purchase_return');
-            try {
-                PurchaseInvoiceService::make()->finalizeReturn($return);
+            FinalizeActionRunner::run(
+                callback: static function () use ($return): void {
+                    PurchaseInvoiceService::make()->finalizeReturn($return);
 
-                Notification::make()
-                    ->success()
-                    ->title(__('purchase_return.finalize_success'))
-                    ->send();
-            } catch (\Throwable $e) {
-                Notification::make()
-                    ->title(__('purchase_return.finalize_failed'))
-                    ->body($e->getMessage())
-                    ->danger()
-                    ->send();
-
-                $this->record = null;
-                $this->halt(true);
-            }
+                    Notification::make()
+                        ->success()
+                        ->title(__('purchase_return.finalize_success'))
+                        ->send();
+                },
+                record: $return,
+                logContextPrefix: 'Purchase Return Create &',
+                failureNotificationTitle: __('purchase_return.finalize_failed'),
+                onRollback: $clearRecord,
+            );
         }
     }
 }

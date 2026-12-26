@@ -3,13 +3,12 @@
 namespace App\Exceptions;
 
 use App\Models\ProductVariant;
-use RuntimeException;
 
 /**
  * Thrown when an inventory operation attempts to withdraw more stock
  * than is currently available for a given variant.
  */
-class InsufficientStockException extends RuntimeException
+class InsufficientStockException extends BusinessLogicException
 {
     public function __construct(
         public readonly ProductVariant $variant,
@@ -17,11 +16,24 @@ class InsufficientStockException extends RuntimeException
         public readonly float $available,
     ) {
         parent::__construct(
-            __('app.insufficient_stock_exception_message', [
+            title: __('pos.insufficient_stock'),
+            message: __('app.insufficient_stock_exception_message', [
                 'product' => $variant->product?->name ?? $variant->id,
                 'requested' => $requested,
                 'available' => $available,
-            ])
+            ]),
         );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function context(): array
+    {
+        return [
+            'variant_id' => $this->variant->id,
+            'requested' => $this->requested,
+            'available' => $this->available,
+        ];
     }
 }

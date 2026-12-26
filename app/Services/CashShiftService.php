@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  */
 class CashShiftService
 {
-    public static function make(): self
+    public static function make(): static
     {
         return app(static::class);
     }

@@ -4,22 +4,18 @@ namespace App\Filament\Resources\SaleInvoices\Pages;
 
 use App\Enums\SaleChannel;
 use App\Enums\SequenceType;
-use App\Exceptions\BusinessLogicException;
-use App\Exceptions\InsufficientStockException;
 use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
 use App\Services\SequenceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Locked;
-use RuntimeException;
-use Throwable;
 
 class CreateSaleInvoice extends CreateRecord
 {
@@ -110,70 +106,37 @@ class CreateSaleInvoice extends CreateRecord
         /** @var SaleInvoice $invoice */
         $invoice = $this->record;
 
-        try {
-            SaleInvoiceService::make()->recalculateTotals($invoice);
-        } catch (Throwable $e) {
-            Notification::make()
-                ->title(__('sale_invoice.recalculate_failed'))
-                ->body($e->getMessage())
-                ->danger()
-                ->send();
-
+        $clearRecord = function (): void {
             $this->record = null;
-            $this->halt(true);
-        }
+        };
+
+        FinalizeActionRunner::run(
+            callback: static fn () => SaleInvoiceService::make()->recalculateTotals($invoice),
+            record: $invoice,
+            logContextPrefix: 'Sale Invoice Create',
+            failureNotificationTitle: __('sale_invoice.recalculate_failed'),
+            operation: 'Recalculate',
+            onRollback: $clearRecord,
+        );
 
         if ($this->shouldFinalize) {
             $this->shouldFinalize = false;
 
             $this->authorize('finalize_sale_invoice');
-            try {
-                SaleInvoiceService::make()->finalize($invoice, SaleChannel::BackOffice, (int) Auth::id());
+            FinalizeActionRunner::run(
+                callback: static function () use ($invoice): void {
+                    SaleInvoiceService::make()->finalize($invoice, SaleChannel::BackOffice, (int) Auth::id());
 
-                Notification::make()
-                    ->success()
-                    ->title(__('sale_invoice.finalized_success'))
-                    ->send();
-            } catch (BusinessLogicException|InsufficientStockException|RuntimeException $e) {
-                Log::warning('Sale Invoice Create & Finalize Rejected', [
-                    'company_id' => $invoice->company_id,
-                    'store_id' => $invoice->store_id,
-                    'invoice_id' => $invoice->id,
-                    'user_id' => Auth::id(),
-                    'exception' => $e::class,
-                    'message' => $e->getMessage(),
-                ]);
-
-                Notification::make()
-                    ->title(__('sale_invoice.finalize_failed'))
-                    ->body($e->getMessage())
-                    ->danger()
-                    ->send();
-
-                $this->record = null;
-                $this->halt(true);
-            } catch (Throwable $e) {
-                Log::error('Sale Invoice Create & Finalize Failed', [
-                    'company_id' => $invoice->company_id,
-                    'store_id' => $invoice->store_id,
-                    'invoice_id' => $invoice->id,
-                    'user_id' => Auth::id(),
-                    'exception' => $e::class,
-                    'error' => $e->getMessage(),
-                    'trace' => $e->getTraceAsString(),
-                ]);
-
-                report($e);
-
-                Notification::make()
-                    ->title(__('sale_invoice.finalize_failed'))
-                    ->body(__('pos.unexpected_error'))
-                    ->danger()
-                    ->send();
-
-                $this->record = null;
-                $this->halt(true);
-            }
+                    Notification::make()
+                        ->success()
+                        ->title(__('sale_invoice.finalized_success'))
+                        ->send();
+                },
+                record: $invoice,
+                logContextPrefix: 'Sale Invoice Create &',
+                failureNotificationTitle: __('sale_invoice.finalize_failed'),
+                onRollback: $clearRecord,
+            );
         }
     }
 }

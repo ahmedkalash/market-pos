@@ -4,9 +4,11 @@ namespace Tests\Feature\Services;
 
 use App\Enums\DiscountType;
 use App\Enums\MovementType;
+use App\Enums\PaymentMethod;
 use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
+use App\Exceptions\SaleReturnException;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -230,6 +232,7 @@ class SaleReturnServiceTest extends TestCase
             'store_id' => $this->store->id,
             'original_invoice_id' => $invoice->id,
             'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Card,
         ]);
 
         SaleReturnInvoiceItem::factory()->create([
@@ -283,6 +286,7 @@ class SaleReturnServiceTest extends TestCase
             'store_id' => $this->store->id,
             'original_invoice_id' => $invoice->id,
             'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Card,
         ]);
 
         // Attempting to return 6 units, but original only had 5
@@ -294,7 +298,7 @@ class SaleReturnServiceTest extends TestCase
             'unit_price' => 100,
         ]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleReturnException::class);
         SaleInvoiceService::make()->finalizeReturn($return);
     }
 }

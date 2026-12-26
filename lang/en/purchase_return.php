@@ -88,6 +88,7 @@ return [
     'finalize' => 'Finalize Return',
     'finalize_confirm_title' => 'Finalize Return?',
     'finalize_confirm_body' => 'This will reverse stock for all items and permanently lock this return. This cannot be undone.',
+    'recalculate_failed' => 'Recalculation Failed',
     'finalize_failed' => 'Finalization Failed',
     'finalize_success' => 'Return finalized successfully.',
     'create_and_finalize' => 'Create & Finalize',

@@ -17,16 +17,22 @@ use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
 use App\Models\PurchaseReturn;
+use App\Models\PurchaseReturnItem;
 use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\PurchaseInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
+use Mockery;
+use RuntimeException;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -354,5 +360,109 @@ class PurchaseFinalizeValidationTest extends TestCase
             ->assertNotified(__('purchase_return.finalize_success'));
 
         $this->assertSame(15.0, (float) $this->variant->fresh()->quantity);
+    }
+
+    public function test_purchase_create_and_edit_pages_roll_back_and_mask_unexpected_runtime_exceptions(): void
+    {
+        $secretError = 'SQLSTATE[40001]: secret deadlock on purchase finalize';
+        $mock = Mockery::mock(PurchaseInvoiceService::class)->makePartial();
+        $mock->shouldReceive('finalize')->andThrow(new RuntimeException($secretError));
+        $mock->shouldReceive('finalizeReturn')->andThrow(new RuntimeException($secretError));
+        $this->instance(PurchaseInvoiceService::class, $mock);
+
+        Log::spy();
+        Exceptions::fake();
+
+        $createFinalize = TestAction::make('createAndFinalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
+        Livewire::test(CreatePurchaseInvoice::class)
+            ->fillForm([
+                'store_id' => $this->store->id,
+                'vendor_id' => $this->vendor->id,
+                'received_at' => now()->toDateString(),
+                'items' => [
+                    'item1' => [
+                        'product_variant_id' => $this->variant->id,
+                        'quantity' => 2,
+                        'unit_cost' => 50.00,
+                    ],
+                ],
+            ])
+            ->callAction($createFinalize)
+            ->assertNotified(__('purchase_invoice.finalize_failed'))
+            ->assertSet('shouldFinalize', false);
+
+        // Rolled back completely on Create
+        $this->assertSame(0, PurchaseInvoice::query()->count());
+
+        Exceptions::assertReported(RuntimeException::class);
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Purchase Invoice Create & Finalize Failed'
+                && ($ctx['company_id'] ?? null) === $this->company->id
+                && ($ctx['store_id'] ?? null) === $this->store->id
+                && ($ctx['user_id'] ?? null) === $this->admin->id
+                && ($ctx['error'] ?? null) === $secretError)
+            ->once();
+
+        // Also test PurchaseReturn Edit unexpected failure logs error and stays Draft
+        app()->forgetInstance(PurchaseInvoiceService::class);
+        $originalInvoice = PurchaseInvoice::create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'vendor_id' => $this->vendor->id,
+            'invoice_number' => 'PI-ERR-001',
+            'status' => PurchaseInvoiceStatus::Finalized,
+            'received_at' => now()->toDateString(),
+            'created_by' => $this->admin->id,
+        ]);
+        $originalItem = PurchaseInvoiceItem::create([
+            'purchase_invoice_id' => $originalInvoice->id,
+            'product_variant_id' => $this->variant->id,
+            'quantity' => 5,
+            'unit_cost' => 50,
+            'subtotal' => 250,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 250,
+        ]);
+        $draftReturn = PurchaseReturn::create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'vendor_id' => $this->vendor->id,
+            'original_invoice_id' => $originalInvoice->id,
+            'return_number' => 'PR-ERR-001',
+            'return_reason' => 'Defect',
+            'status' => PurchaseReturnStatus::Draft,
+            'returned_at' => now()->toDateString(),
+            'created_by' => $this->admin->id,
+        ]);
+        PurchaseReturnItem::create([
+            'purchase_return_id' => $draftReturn->id,
+            'original_item_id' => $originalItem->id,
+            'product_variant_id' => $this->variant->id,
+            'quantity' => 1,
+            'unit_cost' => 50,
+            'subtotal' => 50,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 50,
+        ]);
+
+        $this->instance(PurchaseInvoiceService::class, $mock);
+        $editFinalize = TestAction::make('finalize')
+            ->schemaComponent('form-actions', schema: 'content');
+
+        Livewire::test(EditPurchaseReturn::class, ['record' => $draftReturn->getKey()])
+            ->callAction($editFinalize)
+            ->assertNotified(__('purchase_return.finalize_failed'))
+            ->assertSet('shouldFinalize', false);
+
+        $this->assertSame(PurchaseReturnStatus::Draft, $draftReturn->fresh()->status);
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Purchase Return Edit & Finalize Failed'
+                && ($ctx['record_id'] ?? null) === $draftReturn->id
+                && ($ctx['error'] ?? null) === $secretError)
+            ->once();
     }
 }

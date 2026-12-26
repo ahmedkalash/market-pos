@@ -72,6 +72,7 @@ return [
     'product_not_found' => 'Product Not Found',
     'product_wrong_store' => 'This product does not belong to the selected store.',
     'duplicate_barcode' => 'This product is already added to the invoice.',
+    'recalculate_failed' => 'Recalculation Failed',
     'finalize_failed' => 'Finalization Failed',
     'unit_cost_helper' => 'Updating this value will set the "Latest Purchase Cost" on the product variant upon finalization.',
     'create_and_finalize' => 'Create & Finalize',

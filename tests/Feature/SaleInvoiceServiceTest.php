@@ -13,6 +13,7 @@ use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\SaleInvoiceException;
 use App\Models\Company;
 use App\Models\InventoryMovement;
 use App\Models\Product;
@@ -179,7 +180,7 @@ class SaleInvoiceServiceTest extends TestCase
             'payment_method' => PaymentMethod::Cash,
         ]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.no_items_or_extras'));
 
         $this->service->finalize($invoice);
@@ -254,8 +255,8 @@ class SaleInvoiceServiceTest extends TestCase
             'line_total' => 50.00,
         ]);
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage("Variant [{$otherVariant->id}] does not belong to store [{$this->store->id}].");
+        $this->expectException(SaleInvoiceException::class);
+        $this->expectExceptionMessage(__('sale_invoice.product_wrong_store'));
 
         $this->service->finalize($invoice);
     }
@@ -289,7 +290,7 @@ class SaleInvoiceServiceTest extends TestCase
             'line_total' => 0.00,
         ]);
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.wholesale_min_qty_breached', [
             'item' => $wholesaleVariant->name(),
             'min' => 10,
@@ -652,8 +653,8 @@ class SaleInvoiceServiceTest extends TestCase
         // 1. recalculateTotals() blocks wholesale when wholesale_enabled = false
         try {
             $this->service->recalculateTotals($invoice);
-            $this->fail('Expected RuntimeException in recalculateTotals() when wholesale_enabled is false.');
-        } catch (\RuntimeException $e) {
+            $this->fail('Expected SaleInvoiceException in recalculateTotals() when wholesale_enabled is false.');
+        } catch (SaleInvoiceException $e) {
             $this->assertSame(
                 __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->name()]),
                 $e->getMessage()
@@ -663,8 +664,8 @@ class SaleInvoiceServiceTest extends TestCase
         // 2. Direct finalize() on a stale draft also blocks wholesale when wholesale_enabled = false
         try {
             $this->service->finalize($invoice, SaleChannel::BackOffice, $this->user->id);
-            $this->fail('Expected RuntimeException in finalize() when wholesale_enabled is false.');
-        } catch (\RuntimeException $e) {
+            $this->fail('Expected SaleInvoiceException in finalize() when wholesale_enabled is false.');
+        } catch (SaleInvoiceException $e) {
             $this->assertSame(
                 __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->name()]),
                 $e->getMessage()

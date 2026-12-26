@@ -86,6 +86,7 @@ return [
     'finalize' => 'اعتماد المرتجع',
     'finalize_confirm_title' => 'تأكيد اعتماد المرتجع؟',
     'finalize_confirm_body' => 'سيتم عكس حركة المخزون لجميع البنود وقفل المرتجع بشكل دائم. لا يمكن التراجع عن هذا الإجراء.',
+    'recalculate_failed' => 'فشل إعادة حساب الإجماليات',
     'finalize_failed' => 'فشل اعتماد المرتجع',
     'finalize_success' => 'تم اعتماد المرتجع بنجاح.',
     'create_and_finalize' => 'إنشاء واعتماد',

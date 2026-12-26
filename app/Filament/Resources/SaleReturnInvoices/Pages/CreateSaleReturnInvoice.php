@@ -5,7 +5,6 @@ namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
 use App\Enums\SequenceType;
-use App\Exceptions\BusinessLogicException;
 use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
@@ -13,15 +12,14 @@ use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
 use App\Services\SequenceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
-use Throwable;
 
 /** @property SaleReturnInvoice|null $record */
 class CreateSaleReturnInvoice extends CreateRecord
@@ -133,70 +131,37 @@ class CreateSaleReturnInvoice extends CreateRecord
         /** @var SaleReturnInvoice $return */
         $return = $this->record;
 
-        try {
-            SaleInvoiceService::make()->recalculateReturnTotals($return);
-        } catch (Throwable $e) {
-            Notification::make()
-                ->title(__('sale_return.recalculate_failed'))
-                ->body($e->getMessage())
-                ->danger()
-                ->send();
-
+        $clearRecord = function (): void {
             $this->record = null;
-            $this->halt(true);
-        }
+        };
+
+        FinalizeActionRunner::run(
+            callback: static fn () => SaleInvoiceService::make()->recalculateReturnTotals($return),
+            record: $return,
+            logContextPrefix: 'Sale Return Create',
+            failureNotificationTitle: __('sale_return.recalculate_failed'),
+            operation: 'Recalculate',
+            onRollback: $clearRecord,
+        );
 
         if ($this->shouldFinalize) {
             $this->shouldFinalize = false;
 
             $this->authorize('finalize_sale_return');
-            try {
-                SaleInvoiceService::make()->finalizeReturn($return, userId: (int) Auth::id());
+            FinalizeActionRunner::run(
+                callback: static function () use ($return): void {
+                    SaleInvoiceService::make()->finalizeReturn($return, userId: (int) Auth::id());
 
-                Notification::make()
-                    ->success()
-                    ->title(__('sale_return.finalize_success'))
-                    ->send();
-            } catch (BusinessLogicException|\RuntimeException $e) {
-                Log::warning('Sale Return Create & Finalize Rejected', [
-                    'company_id' => $return->company_id,
-                    'store_id' => $return->store_id,
-                    'return_id' => $return->id,
-                    'user_id' => Auth::id(),
-                    'exception' => $e::class,
-                    'message' => $e->getMessage(),
-                ]);
-
-                Notification::make()
-                    ->title(__('sale_return.finalize_failed'))
-                    ->body($e->getMessage())
-                    ->danger()
-                    ->send();
-
-                $this->record = null;
-                $this->halt(true);
-            } catch (Throwable $e) {
-                Log::error('Sale Return Create & Finalize Failed', [
-                    'company_id' => $return->company_id,
-                    'store_id' => $return->store_id,
-                    'return_id' => $return->id,
-                    'user_id' => Auth::id(),
-                    'exception' => $e::class,
-                    'error' => $e->getMessage(),
-                    'trace' => $e->getTraceAsString(),
-                ]);
-
-                report($e);
-
-                Notification::make()
-                    ->title(__('sale_return.finalize_failed'))
-                    ->body(__('pos.unexpected_error'))
-                    ->danger()
-                    ->send();
-
-                $this->record = null;
-                $this->halt(true);
-            }
+                    Notification::make()
+                        ->success()
+                        ->title(__('sale_return.finalize_success'))
+                        ->send();
+                },
+                record: $return,
+                logContextPrefix: 'Sale Return Create &',
+                failureNotificationTitle: __('sale_return.finalize_failed'),
+                onRollback: $clearRecord,
+            );
         }
     }
 }

@@ -13,6 +13,7 @@ use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
+use App\Exceptions\SaleReturnException;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\Pages\CreateSaleReturnInvoice;
 use App\Filament\Resources\SaleReturnInvoices\Pages\EditSaleReturnInvoice;
@@ -43,7 +44,6 @@ use Illuminate\Support\HtmlString;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Mockery;
-use RuntimeException;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -439,9 +439,10 @@ class SaleReturnInvoiceResourceTest extends TestCase
                 && ($ctx['user_id'] ?? null) === $this->user->id)
             ->once();
 
-        // RuntimeException (quantity exceeded style) inside Table finalize -> warning log + user message
+        // SaleReturnException (quantity exceeded) inside Table finalize -> warning log + user message
+        $qtyException = SaleReturnException::exceedsReturnableQuantity(10.0, 'Sample Product');
         $qtyMock = Mockery::mock(SaleInvoiceService::class)->makePartial();
-        $qtyMock->shouldReceive('finalizeReturn')->andThrow(new RuntimeException('Return qty exceeded'));
+        $qtyMock->shouldReceive('finalizeReturn')->andThrow($qtyException);
         $this->instance(SaleInvoiceService::class, $qtyMock);
 
         Livewire::test(ListSaleReturnInvoices::class)
@@ -449,8 +450,8 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertNotified(__('sale_return.finalize_failed'));
         Log::shouldHaveReceived('warning')
             ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Table Finalize Rejected'
-                && ($ctx['exception'] ?? null) === RuntimeException::class
-                && ($ctx['message'] ?? null) === 'Return qty exceeded')
+                && ($ctx['exception'] ?? null) === SaleReturnException::class
+                && ($ctx['message'] ?? null) === $qtyException->getMessage())
             ->once();
 
         // BusinessLogicException inside Edit & Finalize -> warning log + rollback

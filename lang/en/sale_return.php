@@ -43,6 +43,7 @@ return [
     'extra_items_helper' => 'Total net value of any extra invoice items (e.g., shipping refunds, restocking fees). These items are completely independent and are NOT subjected to any global discount proration.',
     'total_refund_helper' => 'The final grand total to be refunded to the customer. This is exactly the sum of (Items Refund Total) + (Extra Items Total).',
     'recalculate_failed' => 'Recalculation Failed',
+    'product_wrong_store' => 'This product does not belong to the selected store.',
     'finalize_failed' => 'Finalization Failed',
     'save_as_draft' => 'Save as Draft',
     'create_and_finalize' => 'Create & Finalize',

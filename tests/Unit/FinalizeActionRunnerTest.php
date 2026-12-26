@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\PurchaseInvoiceException;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\User;
@@ -108,7 +109,7 @@ class FinalizeActionRunnerTest extends TestCase
         $this->assertSame('danger', $notifications[0]['status']);
     }
 
-    public function test_insufficient_stock_exception_logs_warning_notifies_message_and_halts_with_rollback(): void
+    public function test_insufficient_stock_exception_logs_warning_with_context_and_halts_with_rollback(): void
     {
         $this->actAsUser(55);
         session()->forget('filament.notifications');
@@ -123,7 +124,10 @@ class FinalizeActionRunnerTest extends TestCase
             ->withArgs(function (string $message, array $context) use ($exception): bool {
                 return $message === 'Sale Invoice View Finalize Rejected'
                     && $context['exception'] === InsufficientStockException::class
-                    && $context['message'] === $exception->getMessage();
+                    && $context['message'] === $exception->getMessage()
+                    && $context['variant_id'] === 123
+                    && $context['requested'] === 10.0
+                    && $context['available'] === 2.0;
             });
         Log::shouldReceive('error')->never();
 
@@ -145,38 +149,91 @@ class FinalizeActionRunnerTest extends TestCase
         $this->assertSame('danger', $notifications[0]['status']);
     }
 
-    public function test_runtime_exception_logs_warning_notifies_message_and_halts_with_rollback(): void
+    public function test_purchase_invoice_exception_logs_warning_notifies_message_and_halts_with_rollback(): void
     {
         $this->actAsUser(55);
         session()->forget('filament.notifications');
 
         $record = $this->makeRecord();
+        $exception = PurchaseInvoiceException::invoiceNoItemsOrExtras();
+        $rollbackHookCalled = false;
 
         Log::shouldReceive('warning')
             ->once()
-            ->withArgs(function (string $message, array $context): bool {
+            ->withArgs(function (string $message, array $context) use ($exception): bool {
                 return $message === 'Purchase Invoice Table Finalize Rejected'
-                    && $context['exception'] === RuntimeException::class
-                    && $context['message'] === 'No items or extras provided.';
+                    && $context['exception'] === PurchaseInvoiceException::class
+                    && $context['message'] === $exception->getMessage();
             });
         Log::shouldReceive('error')->never();
 
         try {
             FinalizeActionRunner::run(
-                callback: fn () => throw new RuntimeException('No items or extras provided.'),
+                callback: fn () => throw $exception,
                 record: $record,
                 logContextPrefix: 'Purchase Invoice Table',
                 failureNotificationTitle: 'Purchase Finalize Failed',
+                onRollback: function () use (&$rollbackHookCalled): void {
+                    $rollbackHookCalled = true;
+                },
             );
             $this->fail('Expected Halt exception to be thrown.');
         } catch (Halt $halt) {
             $this->assertTrue($halt->shouldRollBackDatabaseTransaction());
         }
 
+        $this->assertTrue($rollbackHookCalled);
         $notifications = array_values($this->popNotifications());
         $this->assertCount(1, $notifications);
         $this->assertSame('Purchase Finalize Failed', $notifications[0]['title']);
-        $this->assertSame('No items or extras provided.', $notifications[0]['body']);
+        $this->assertSame($exception->getMessage(), $notifications[0]['body']);
+        $this->assertSame('danger', $notifications[0]['status']);
+    }
+
+    public function test_raw_runtime_exception_logs_error_masks_message_and_invokes_on_rollback(): void
+    {
+        $this->actAsUser(55);
+        session()->forget('filament.notifications');
+
+        $record = $this->makeRecord();
+        $secretError = 'SQLSTATE[42S02]: secret table missing';
+        $rollbackHookCalled = false;
+
+        Log::shouldReceive('warning')->never();
+        Log::shouldReceive('error')
+            ->once()
+            ->withArgs(function (string $message, array $context) use ($secretError): bool {
+                return $message === 'Sale Invoice Form Recalculate Failed'
+                    && $context['exception'] === RuntimeException::class
+                    && $context['error'] === $secretError
+                    && is_string($context['trace']);
+            });
+        Log::shouldReceive('error')
+            ->once()
+            ->withArgs(fn (string $message): bool => str_contains($message, $secretError));
+
+        try {
+            FinalizeActionRunner::run(
+                callback: fn () => throw new RuntimeException($secretError),
+                record: $record,
+                logContextPrefix: 'Sale Invoice Form',
+                failureNotificationTitle: 'Recalculate Failed',
+                operation: 'Recalculate',
+                onRollback: function () use (&$rollbackHookCalled): void {
+                    $rollbackHookCalled = true;
+                },
+            );
+            $this->fail('Expected Halt exception to be thrown.');
+        } catch (Halt $halt) {
+            $this->assertTrue($halt->shouldRollBackDatabaseTransaction());
+        }
+
+        $this->assertTrue($rollbackHookCalled);
+        $notifications = array_values($this->popNotifications());
+        $this->assertCount(1, $notifications);
+        $this->assertSame('Recalculate Failed', $notifications[0]['title']);
+        $this->assertSame(__('pos.unexpected_error'), $notifications[0]['body']);
+        $this->assertStringNotContainsString($secretError, $notifications[0]['body']);
         $this->assertSame('danger', $notifications[0]['status']);
     }
 

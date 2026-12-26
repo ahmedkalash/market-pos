@@ -8,6 +8,7 @@ use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SequenceService;
+use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
@@ -105,40 +106,37 @@ class CreatePurchaseInvoice extends CreateRecord
         /** @var PurchaseInvoice $invoice */
         $invoice = $this->record;
 
-        try {
-            PurchaseInvoiceService::make()->recalculateTotals($invoice);
-        } catch (\Throwable $e) {
-            Notification::make()
-                ->title(__('purchase_invoice.recalculate_failed') ?? 'Recalculation Failed')
-                ->body($e->getMessage())
-                ->danger()
-                ->send();
-
+        $clearRecord = function (): void {
             $this->record = null;
-            $this->halt(true);
-        }
+        };
+
+        FinalizeActionRunner::run(
+            callback: static fn () => PurchaseInvoiceService::make()->recalculateTotals($invoice),
+            record: $invoice,
+            logContextPrefix: 'Purchase Invoice Create',
+            failureNotificationTitle: __('purchase_invoice.recalculate_failed'),
+            operation: 'Recalculate',
+            onRollback: $clearRecord,
+        );
 
         if ($this->shouldFinalize) {
             $this->shouldFinalize = false;
 
             $this->authorize('finalize_purchase_invoice');
-            try {
-                PurchaseInvoiceService::make()->finalize($invoice);
+            FinalizeActionRunner::run(
+                callback: static function () use ($invoice): void {
+                    PurchaseInvoiceService::make()->finalize($invoice);
 
-                Notification::make()
-                    ->success()
-                    ->title(__('purchase_invoice.finalized_success'))
-                    ->send();
-            } catch (\Throwable $e) {
-                Notification::make()
-                    ->title(__('purchase_invoice.finalize_failed'))
-                    ->body($e->getMessage())
-                    ->danger()
-                    ->send();
-
-                $this->record = null;
-                $this->halt(true);
-            }
+                    Notification::make()
+                        ->success()
+                        ->title(__('purchase_invoice.finalized_success'))
+                        ->send();
+                },
+                record: $invoice,
+                logContextPrefix: 'Purchase Invoice Create &',
+                failureNotificationTitle: __('purchase_invoice.finalize_failed'),
+                onRollback: $clearRecord,
+            );
         }
     }
 }

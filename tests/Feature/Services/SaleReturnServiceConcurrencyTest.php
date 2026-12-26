@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Services;
 
+use App\Enums\PaymentMethod;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
+use App\Exceptions\SaleReturnException;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -13,7 +15,6 @@ use App\Models\SaleReturnInvoiceItem;
 use App\Models\Store;
 use App\Services\SaleInvoiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use RuntimeException;
 use Tests\TestCase;
 
 class SaleReturnServiceConcurrencyTest extends TestCase
@@ -63,6 +64,7 @@ class SaleReturnServiceConcurrencyTest extends TestCase
             'store_id' => $this->store->id,
             'original_invoice_id' => $invoice->id,
             'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Card,
         ]);
         SaleReturnInvoiceItem::factory()->create([
             'sale_return_invoice_id' => $return1->id,
@@ -79,6 +81,7 @@ class SaleReturnServiceConcurrencyTest extends TestCase
             'store_id' => $this->store->id,
             'original_invoice_id' => $invoice->id,
             'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Card,
         ]);
         SaleReturnInvoiceItem::factory()->create([
             'sale_return_invoice_id' => $return2->id,
@@ -95,6 +98,7 @@ class SaleReturnServiceConcurrencyTest extends TestCase
             'store_id' => $this->store->id,
             'original_invoice_id' => $invoice->id,
             'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Card,
         ]);
         SaleReturnInvoiceItem::factory()->create([
             'sale_return_invoice_id' => $return3->id,
@@ -104,7 +108,7 @@ class SaleReturnServiceConcurrencyTest extends TestCase
             'unit_price' => 100,
         ]);
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(SaleReturnException::class);
         SaleInvoiceService::make()->finalizeReturn($return3);
     }
 }

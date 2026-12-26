@@ -4,6 +4,7 @@ namespace Tests\Feature\Services;
 
 use App\Enums\ExtraItemActionType;
 use App\Enums\PriceType;
+use App\Exceptions\SaleInvoiceException;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -127,7 +128,7 @@ class RecalculateSaleInvoiceTotalsWithExtrasTest extends TestCase
         SaleInvoiceService::make()->recalculateTotals($invoice);
         $invoice->refresh();
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.no_items_or_extras'));
 
         SaleInvoiceService::make()->finalize($invoice);

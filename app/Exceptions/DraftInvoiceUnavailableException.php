@@ -21,18 +21,18 @@ class DraftInvoiceUnavailableException extends BusinessLogicException
         parent::__construct($title, $message, $code, $previous);
     }
 
-    public static function alreadySettled(): self
+    public static function alreadySettled(): static
     {
-        return new self(
+        return (new static(
             __('pos.draft_already_settled'),
             __('pos.draft_already_settled_hint', [
                 'key' => PosTerminal::SHORTCUTS['clear_cart'],
             ])
-        );
+        ))->asConflict();
     }
 
-    public static function notFound(): self
+    public static function notFound(): static
     {
-        return new self(__('pos.draft_not_found'), __('pos.draft_not_found_hint'));
+        return new static(__('pos.draft_not_found'), __('pos.draft_not_found_hint'));
     }
 }
