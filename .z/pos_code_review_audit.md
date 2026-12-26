@@ -2,9 +2,9 @@
 
 > **Last Updated:** 2026-12-26
 >
-> **Purpose & Status Sync (Verified Against Live Codebase):** This file is both the **active remediation tracker** and the **living architecture documentation & historical decision log** for POS Core (`PosTerminal` + 7 `Concerns\PosTerminal\*` traits, `CashShiftService`, `PosCheckoutService`, and coupled Invoice/Return services & Filament action infrastructure). Active items (**Still Open**, **Partially Fixed**, **Mostly Fixed**, **Still Dormant**) live in **Sections 1–5**; completed items live in **Section 6**; architectural decisions and rejected alternatives live in **Section 7 (`AR-1` to `AR-7`)**.
+> **Purpose & Status Sync (Verified Against Live Codebase):** This file is both the **active remediation tracker** and the **living architecture documentation & historical decision log** for POS Core (`PosTerminal` + 7 `Concerns\PosTerminal\*` traits, `CashShiftService`, `PosCheckoutService`, and coupled Invoice/Return services & Filament action infrastructure). Active items (**Still Open**, **Partially Fixed**, **Mostly Fixed**, **Still Dormant**) live in **Sections 1–5**; completed items live in **Section 6**; architectural decisions and rejected alternatives live in **Section 7 (`AR-1` to `AR-8`)**.
 >
-> **For Future Developers & Fresh AI Sessions:** Read **Section 7 (Historical Decision Log `AR-1`–`AR-7`)** before refactoring, consolidating traits, changing `$slug`/getter overrides on `PosTerminal`, or changing `BusinessLogicException` / `holdAndResumeDraft()` behavior. Intentional architectural choices documented there are **not bugs** and must not be undone without explicit approval.
+> **For Future Developers & Fresh AI Sessions:** Read **Section 7 (Historical Decision Log `AR-1`–`AR-8`)** before refactoring, consolidating traits, changing `$slug`/getter overrides on `PosTerminal`, or changing `BusinessLogicException` / `holdAndResumeDraft()` / `CashShiftService` behavior. Intentional architectural choices documented there are **not bugs** and must not be undone without explicit approval.
 
 **Reviewed Core Files:**
 - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php) (53-line Livewire Page shell composed from 7 cohesive `Concerns\PosTerminal\*` traits + `WithPagination`):
@@ -30,25 +30,17 @@
 ## 1. Critical Bugs (Remaining Active Items)
 
 > [!TIP]
-> Items **1.1 – 1.5** have all been resolved and archived in [Section 6](#6-completed--fully-fixed-archive). Only **1.6** remains open in Section 1.
-
-### 1.6 Missing `#[Locked]` on Server-Owned Livewire Properties (DoS via `$perPage`) — `PARTIALLY FIXED`
-- **Where:** [ManagesPosStoreAndCatalog.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/ManagesPosStoreAndCatalog.php#L31-L51), [HandlesPosCheckoutAndDrafts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCheckoutAndDrafts.php#L22-L24), and [HandlesPosCashShifts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCashShifts.php#L20-L32)
-- **Fixed:** `$requireOpenShift`, `$backOfficeRequireOpenShift`, `$activeShift`, and `$activeShiftMovements` (in `HandlesPosCashShifts`) plus `$storeId` (in `ManagesPosStoreAndCatalog`) are `#[Locked]`.
-- **Still Open:** `$perPage` ([ManagesPosStoreAndCatalog.php:L51](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/ManagesPosStoreAndCatalog.php#L51)) is still unlocked (a client can still call `$wire.set('perPage', 1000000)` to trigger a heavy query DoS), along with `$storeName`, `$currencySymbol`, `$storeList`, `$categoryList`, `$customerList`, `$shippingDestinationList`, `$paymentMethodList`, and `$heldCartsCount`. Also, dead `public bool $isProcessing = false` ([HandlesPosCheckoutAndDrafts.php:L22](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCheckoutAndDrafts.php#L22)) is still present on the PHP side.
+> All Section 1 Critical Bugs (**1.1 – 1.6**) have been resolved and archived in [Section 6](#6-completed--fully-fixed-archive).
 
 ---
 
 ## 2. High-Impact Edge Cases, Validation Gaps & Side Effects (Remaining Active Items)
 
 ### 2.1 [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php)
-1. **\$0.00 Movement Allowed via Sub-Cent Input — `MOSTLY FIXED`:**
-   - **Fixed:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L142-L146) now computes `$roundedAmount = round($amount, 2)` *before* checking `if ($roundedAmount <= 0)`. [HandlesPosCashShifts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCashShifts.php#L40-L165) enforces `'decimal:0,2'`, `'min:0.01'` (movements), and `'max:999999999.99'`, rejecting `0.004`, `12.345`, and `1e3` (verified in `CashShiftServiceTest` and `PosTerminalCashShiftTest`).
-   - **Minor gap left:** `openShift()`, `recordMovement()`, and `closeShift()` still do not guard with `is_finite(...)` for direct PHP callers passing `INF`/`NAN` (confirmed `NAN`/`INF` bypasses `$openingFloat < 0` and crashes Eloquent's decimal cast with `MathException`).
-2. **Whitespace-Only `$reason` Saved Directly via Service — `STILL OPEN`:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L148): `$reason = trim($reason)` is still not checked for emptiness (`if ($reason === '')`).
-3. **Implicit `company_id` Reliance on `auth()` in `openShift()` — `STILL OPEN`:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L115-L124) still omits `'company_id'` (relying on `BelongsToCompany`'s `creating` hook) and still does not check `Store::query()->active()->findOrFail($storeId)`.
+
+> [!TIP]
+> Items **2.1.1 – 2.1.3** (alongside **2.1.5 – 2.1.6**) are resolved and archived in [Section 6](#6-completed--fully-fixed-archive).
+
 4. **InnoDB `REPEATABLE READ` Snapshot Nuance in `closeShift()` → `getShiftBreakdown()` — `STILL OPEN`:**
    - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L250-L430): `summarizeSales()`, `summarizeCashMovements()`, and `summarizeReturns()` still execute non-locking `SELECT` queries without `sharedLock()` / `lockForUpdate()`.
 
@@ -112,8 +104,8 @@
      - `Authorization` (`117 lines`) — `canAccess()`, 9 `#[Computed]` permission helpers, `authorizeAction()`, `hasAllPermissions()`.
      - `Validation` (`115 lines`) — `sanitizeValidatedInput()`, `validateCheckoutPayload()`.
      - `InteractsWithPosExecution` (`200 lines`) — `dispatchSound()`, `hasActiveStore()`, `runPosAction()`, `runPosRpc()`, `handleBusinessLogicException()`, `logUnexpectedException()`.
-     - `ManagesPosStoreAndCatalog` (`476 lines`) — Store context/switching, locale switch, catalog filtering/pagination, barcode scan, quick-create RPCs, and reference data loaders.
-     - `HandlesPosCheckoutAndDrafts` (`535 lines`) — `processCheckout()`, `holdCart()`, `holdAndResumeDraft()`, held-cart CRUD/rehydration, extra item presets, and `getLocalizedCartLabels()`.
+     - `ManagesPosStoreAndCatalog` (`484 lines`) — `#[Locked]` store/reference state, locale switch, catalog filtering/pagination, barcode scan, quick-create RPCs, and reference data loaders.
+     - `HandlesPosCheckoutAndDrafts` (`535 lines`) — `#[Locked] $heldCartsCount`, `processCheckout()`, `holdCart()`, `holdAndResumeDraft()`, held-cart CRUD/rehydration, extra item presets, and `getLocalizedCartLabels()`.
      - `HandlesPosCashShifts` (`272 lines`) — `#[Locked]` shift state properties, `openCashShift()`, `recordCashMovement()`, `closeCashShift()`, `refreshActiveShiftState()`.
      - `HandlesPosSaleReturns` (`112 lines`) — `lookupReturnableInvoice()`, `getRecentReturnableInvoices()`, `formatReturnableInvoicePayload()`.
   3. **Minor remaining duplication (deferred to Batch 3):** Inline checkout/hold payload hydration (`$metaData['store_id']`, `CartItemDTO::fromArray`, `validateCheckoutPayload`, `heldCartsCount` refresh) still repeats across `processCheckout()`, `holdCart()`, and Step 1 of `holdAndResumeDraft()` inside `HandlesPosCheckoutAndDrafts`.
@@ -122,10 +114,9 @@
 
 ## 5. Remaining Remediation Roadmap
 
-### Batch 1 — Critical Correctness & Security *(Next Up: Item 1 — `1.6` + `2.3.1`)*
-- [ ] **NEXT (`1.6` + `2.3.1`):** Add `#[Locked]` to `$perPage` and server-owned Livewire properties in `ManagesPosStoreAndCatalog` / `HandlesPosCheckoutAndDrafts` (shift properties in `HandlesPosCashShifts` already **done**), remove dead `$isProcessing`, and remove duplicate customer/destination `.push()` in [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php).
+### Batch 1 — Critical Correctness & Security *(Next Up: Item 1 — `2.3.1`)*
+- [ ] **NEXT (`2.3.1`):** Remove duplicate customer / shipping destination `.push()` in [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L3142) (`#L3964`).
 - [ ] Complete remaining `PosCheckoutService::saveDraftInvoice()` locking improvements (`->orderBy('id')`, skip `lockForUpdate()` on `holdCart()`, pass `?int $userId`).
-- [ ] Complete remaining `CashShiftService` guards (`is_finite()`, empty `$reason` check, explicit `company_id` / `Store::active()` in `openShift()`).
 - [ ] Guard `$variant` nullability in [SaleInvoiceService::finalizeReturn()](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L532), [PurchaseInvoiceService::finalize()](file:///d:/Herd/markt_pos/app/Services/PurchaseInvoiceService.php#L183), and [PurchaseInvoiceService::finalizeReturn()](file:///d:/Herd/markt_pos/app/Services/PurchaseInvoiceService.php#L379) (`if (! $variant || ! $variant->product || ...)`) matching [SaleInvoiceService::finalize()](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L321) — currently a store-level user finalizing an invoice/return referencing a hidden cross-store variant crashes with `ErrorException: Attempt to read property "product" on null` instead of throwing `variantWrongStore`.
 
 ### Batch 2 — Transaction & Validation Edge-Case Hardening
@@ -191,6 +182,19 @@
 - **Resolution:** Re-based `BusinessLogicException` on `\Exception` with `isConflict()`/`asConflict()`/`context()`/`withContext()` and LSB `: static` factories; migrated `InsufficientStockException` + `SaleInvoiceService` + `PurchaseInvoiceService` off raw `\RuntimeException`; configured `dontReport`, tenant context, and `422` `RpcResponse` JSON in `bootstrap/app.php`; unified Back-Office pages on `FinalizeActionRunner` and POS actions/RPCs on `runPosAction()`/`runPosRpc()`.
 - **Tests:** `BusinessLogicExceptionHierarchyTest`, `BusinessLogicExceptionHandlerTest`, `DomainExceptionContractsTest`, `FinalizeActionRunnerTest`, `InvoiceExceptionRollbackUxTest`, `PosTerminalExceptionHandlingTest`, `PosTerminalExceptionRegressionTest`, `PosTerminalRunPosActionTest`, `PosTerminalRunPosRpcTest`.
 
+### 1.6 Missing `#[Locked]` on Server-Owned Livewire Properties & Unused PHP `$isProcessing` — `FIXED`
+- **Where:** [ManagesPosStoreAndCatalog.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/ManagesPosStoreAndCatalog.php#L34-L59), [HandlesPosCheckoutAndDrafts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCheckoutAndDrafts.php#L22-L23), and [HandlesPosCashShifts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCashShifts.php#L20-L32)
+- **Resolution:** Marked all server-owned Livewire properties with `#[Locked]` (`$storeId`, `$storeName`, `$currencySymbol`, `$storeList`, `$categoryList`, `$customerList`, `$shippingDestinationList`, `$paymentMethodList`, `$perPage`, `$heldCartsCount`, alongside shift properties `$requireOpenShift`, `$backOfficeRequireOpenShift`, `$activeShift`, `$activeShiftMovements`), keeping only client filters `$search` and `$categoryId` writable. Removed unused `public bool $isProcessing = false` from PHP (verified Alpine uses its own local `isProcessing: false` at [pos-terminal.blade.php:L2699](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L2699)).
+- **Tests:** Verified in `PosTerminalCoverageGapsTest::test_server_owned_pos_properties_are_locked_and_unused_php_is_processing_removed` and `PosTerminalCashShiftTest::test_locked_shift_properties_cannot_be_tampered_from_client`.
+
+### 2.1.1 – 2.1.3 `CashShiftService` Validation, Active-Store & Tenant Context Guards — `FIXED` *(Decision `AR-8`)*
+- **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L109-L176), [CashShiftException.php](file:///d:/Herd/markt_pos/app/Exceptions/CashShiftException.php#L72-L78), [lang/en/cash_shift.php](file:///d:/Herd/markt_pos/lang/en/cash_shift.php#L130), and [lang/ar/cash_shift.php](file:///d:/Herd/markt_pos/lang/ar/cash_shift.php#L130)
+- **Resolution:**
+  - **2.1.1:** Rounded `$amount` before checking `<= 0` in `recordMovement()`, enforced `decimal:0,2` / `min:0.01` / `max:999999999.99` in `HandlesPosCashShifts`, and intentionally closed `is_finite()` without adding redundant checks (`AR-8`).
+  - **2.1.2:** Added trimmed non-empty check in `recordMovement()` (`if ($reason === '') { throw CashShiftException::invalidReason(); }`) with bilingual EN/AR `cash_shift.invalid_reason` messages.
+  - **2.1.3:** Resolved `$store = Store::query()->active()->findOrFail($storeId);` inside `openShift()` and passed `'company_id' => $store->company_id` explicitly on creation (working seamlessly in both authenticated requests and headless jobs/tests).
+- **Tests:** Verified in `CashShiftServiceTest`, `DomainExceptionContractsTest`, and `PosTerminalCashShiftTest`.
+
 ### 2.1.5 Silent Monetary Drop When New `PaymentMethod` or `CashMovementType` Cases Are Added — `FIXED`
 - **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L250-L430)
 - **Resolution:** Dynamic enum-driven initialization (`PaymentMethod::cases()`, `CashMovementType::cases()`), `$type->isInflow()`, `getRawOriginal(...)`, and loud `\RuntimeException` on invalid values.
@@ -208,7 +212,7 @@
 
 ---
 
-## 7. Historical Decision Log (`AR-1` to `AR-7`)
+## 7. Historical Decision Log (`AR-1` to `AR-8`)
 
 | ID | Topic | Chosen Decision | Rejected Alternatives & Why |
 | :--- | :--- | :--- | :--- |
@@ -219,3 +223,4 @@
 | **AR-5** | **Filament `Page` Settings in Traits (`ComponentSettings`) & `getDefaultSlug()`** | Override Filament `Page` / `HasRoutes` getter methods (`getView()`, `getLayout()`, `getDefaultSlug()`, `getNavigationIcon()`, `getNavigationSort()`, plus label/title getters) inside `ComponentSettings`, and keep `SHORTCUTS` as a trait constant (PHP 8.3). | **Moving `$slug`, `$navigationIcon`, `$navigationSort`, `$view`, `$layout` properties into `ComponentSettings`:** PHP throws a `FatalError` (*"define the same property in the composition... definition differs"*) because `Filament\Pages\Page` / `HasRoutes` already declare those inherited properties with different initial defaults (`null` / `'filament-panels::...'` / uninitialized). **Overriding `getSlug()` directly instead of `getDefaultSlug()`:** Would bypass `HasRoutes::getSlug()`'s `PageConfiguration` suffixing (`$configuration->getSlug()` / `/{key}`), whereas overriding `getDefaultSlug()` preserves full configuration support. |
 | **AR-6** | **Trait-Only `PosTerminal` Modularization (Evolved Option C + Domain Split)** | Split `PosTerminal.php` (~1,911 lines → 53-line shell) purely using PHP traits under `App\Filament\Concerns\PosTerminal\` with `@mixin PosTerminal`: preserving the user's `ComponentSettings`, `Authorization`, and `Validation` traits untouched, and organizing remaining members into `InteractsWithPosExecution`, `ManagesPosStoreAndCatalog`, `HandlesPosCheckoutAndDrafts`, `HandlesPosCashShifts`, and `HandlesPosSaleReturns`. | **Splitting modals into child Livewire components (Option 3):** Breaks reactive `$wire` coupling between Alpine and server state (`$wire.customerList`, `$wire.activeShift`, shortcuts `F2`–`F9`), adding network round-trips and state sync bugs (`rules-3.md`). **External service/validator classes right now (Option 2):** Deferred to avoid extra indirection and keep pure trait-only cohesion first. **Combining Shifts & Returns in `HandlesPosShiftsAndReturns`:** Replaced with separate `HandlesPosCashShifts` and `HandlesPosSaleReturns` traits because Cash Shifts and Sale Returns share different models, services, and permissions (`$backOfficeRequireOpenShift` in `Store` sync is their only surface overlap). |
 | **AR-7** | **Transaction Statefulness & Guarded `ValidatesBeforeFinalizeConfirmation` Cleanup** | Use `try / finally` around `$this->shouldFinalize = true` in `ValidatesBeforeFinalizeConfirmation::runWithFinalize()` and always pass `onRollback` + `halt(true)` in `FinalizeActionRunner`. | **Removing `try / finally` and resetting `$this->shouldFinalize = false` inline after callback:** If validation or `Halt` throws before the end of the method, `$this->shouldFinalize` stays `true` for the rest of the Livewire lifecycle. Calling `$this->halt()` without `true` commits partial parent Filament transactions (`rules-1.md`). |
+| **AR-8** | **Intentionally Omit `is_finite()` Guards vs. Reason & Active-Store Guards in `CashShiftService` (`2.1.1`–`2.1.3`)** | Intentionally drop `is_finite()` checks in `CashShiftService`, validate empty/whitespace `$reason` via `CashShiftException::invalidReason()`, and load `$store = Store::query()->active()->findOrFail($storeId)` in `openShift()` to pass `'company_id' => $store->company_id` explicitly. | **Adding `! is_finite()` guards across service methods:** Redundant defensive clutter because PHP `float` parameters reject `null` (`TypeError`) and Laravel's `numeric` / `decimal:0,2` rules + `json_decode` reject `INF`/`NAN` at the HTTP/Livewire boundary. **Using `\InvalidArgumentException` for blank `$reason`:** `CashShiftException::invalidReason()` keeps domain error contracts & bilingual EN/AR messaging uniform. **Relying solely on `BelongsToCompany::creating` for `company_id`:** Breaks headless queue/artisan callers (`auth()->hasUser() === false`), whereas reading `$store->company_id` from the required `Store::active()` query costs zero extra queries. |

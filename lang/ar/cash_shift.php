@@ -126,6 +126,7 @@ return [
     'shift_already_closed' => 'تم إغلاق هذه الوردية مسبقاً.',
     'cannot_modify_closed_shift' => 'لا يمكن تسجيل حركات على وردية مغلقة.',
     'invalid_amount' => 'المبلغ المالي المدخل غير صالح.',
+    'invalid_reason' => 'يجب إدخال سبب واضح وصالح للحركة النقدية.',
     'shift_not_found' => 'تعذر العثور على الوردية.',
     'shift_store_mismatch' => 'هذه الوردية لا تنتمي إلى الفرع النشط.',
     'no_linked_shift' => 'بدون وردية مرتبطة',

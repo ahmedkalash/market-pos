@@ -14,6 +14,7 @@ use App\Enums\Roles;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
+use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Company;
 use App\Models\Product;
@@ -791,5 +792,80 @@ class CashShiftServiceTest extends TestCase
             [$openShift->id, $shortShift->id, $overShift->id, $balancedShift->id],
             CashShift::query()->varianceState(null)->pluck('id')->all()
         );
+    }
+
+    public function test_record_movement_rejects_empty_and_whitespace_only_reason_in_english_and_arabic(): void
+    {
+        $this->actingAs($this->cashierA);
+        $service = CashShiftService::make();
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00);
+
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+
+            foreach (['', '   ', "\t\n\r "] as $blankReason) {
+                try {
+                    $service->recordMovement(
+                        $shift,
+                        $this->cashierA->id,
+                        CashMovementType::CashIn,
+                        25.00,
+                        $blankReason
+                    );
+                    $this->fail("Expected CashShiftException::invalidReason() for blank reason in [{$locale}].");
+                } catch (CashShiftException $e) {
+                    $this->assertFalse($e->isConflict());
+                    $this->assertSame(__('cash_shift.record_movement_failed'), $e->getTitle());
+                    $this->assertSame(__('cash_shift.invalid_reason'), $e->getMessage());
+                }
+            }
+        }
+
+        $this->assertSame(0, CashMovement::query()->count());
+    }
+
+    public function test_open_shift_enforces_active_store_and_populates_company_id_without_authenticated_user(): void
+    {
+        $service = CashShiftService::make();
+
+        $inactiveStore = Store::factory()->create([
+            'company_id' => $this->company->id,
+            'is_active' => false,
+        ]);
+
+        $otherCompany = Company::factory()->create(['is_active' => true]);
+        $otherCompanyStore = Store::factory()->create([
+            'company_id' => $otherCompany->id,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->cashierA);
+
+        // Inactive store in same company must be rejected before creating any shift
+        try {
+            $service->openShift($inactiveStore->id, $this->cashierA->id, 100.00);
+            $this->fail('Expected ModelNotFoundException for inactive store.');
+        } catch (ModelNotFoundException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Cross-company store must be rejected under BelongsToCompany scope
+        try {
+            $service->openShift($otherCompanyStore->id, $this->cashierA->id, 100.00);
+            $this->fail('Expected ModelNotFoundException for cross-company store.');
+        } catch (ModelNotFoundException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $this->assertSame(0, CashShift::query()->count());
+
+        // Headless / queue context (no authenticated user) explicitly populates company_id from $store
+        auth()->logout();
+        $this->assertFalse(auth()->hasUser());
+
+        $headlessShift = $service->openShift($this->store->id, $this->cashierA->id, 150.00, 'Headless open');
+        $this->assertSame($this->company->id, $headlessShift->company_id);
+        $this->assertSame($this->store->id, $headlessShift->store_id);
+        $this->assertSame(CashShiftStatus::Open, $headlessShift->status);
     }
 }

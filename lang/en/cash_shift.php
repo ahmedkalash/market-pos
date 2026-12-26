@@ -126,6 +126,7 @@ return [
     'shift_already_closed' => 'This cash shift is already closed.',
     'cannot_modify_closed_shift' => 'Cannot record movements on a closed cash shift.',
     'invalid_amount' => 'The entered monetary amount is invalid.',
+    'invalid_reason' => 'A valid reason is required for cash movements.',
     'shift_not_found' => 'Cash shift was not found.',
     'shift_store_mismatch' => 'This cash shift does not belong to the active store.',
     'no_linked_shift' => 'No linked shift',

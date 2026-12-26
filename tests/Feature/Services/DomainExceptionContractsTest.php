@@ -571,7 +571,7 @@ class DomainExceptionContractsTest extends TestCase
             $this->assertFalse($e->isConflict());
         }
 
-        // 2. Invalid amounts (note: NAN/INF are tracked under Audit Batch 1's `is_finite()` task)
+        // 2. Invalid amounts & blank reason (HTTP numeric validation + strict float types make is_finite() unnecessary per Decision AR-8)
         foreach ([-1.0, -0.01] as $badFloat) {
             try {
                 $service->openShift($this->store->id, $this->user->id, $badFloat);
@@ -591,6 +591,15 @@ class DomainExceptionContractsTest extends TestCase
             } catch (CashShiftException $e) {
                 $this->assertSame(__('cash_shift.invalid_amount'), $e->getMessage());
             }
+        }
+
+        try {
+            $service->recordMovement($shift, $this->user->id, CashMovementType::CashIn, 15.00, '   ');
+            $this->fail('Expected CashShiftException::invalidReason');
+        } catch (CashShiftException $e) {
+            $this->assertFalse($e->isConflict());
+            $this->assertSame(__('cash_shift.record_movement_failed'), $e->getTitle());
+            $this->assertSame(__('cash_shift.invalid_reason'), $e->getMessage());
         }
         $this->assertSame(0, CashMovement::query()->count());
 

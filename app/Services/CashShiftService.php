@@ -93,11 +93,11 @@ class CashShiftService
     }
 
     /**
-     * Open a new cash shift for a cashier in a store.
+     * Open a new cash shift for a cashier in an active store.
      *
      * ### Contract
-     * - **Preconditions:** Caller must have an authenticated user and pass a valid, authorized `$storeId`
-     *   within the user's company/store boundary (`BelongsToCompany` fills `company_id` on creation).
+     * - **Preconditions:** `$storeId` must reference an active `Store` within the active tenant scope
+     *   (`company_id` is populated explicitly from the resolved `$store` so headless/queue callers also succeed).
      * - **Postconditions:** Creates an open `CashShift` with `open_lock = 1` and `opened_at = now()`.
      *
      * ### Concurrency (Optimistic Unique-Constraint Guard)
@@ -119,12 +119,17 @@ class CashShiftService
 
         try {
             return DB::transaction(function () use ($storeId, $userId, $roundedFloat, $notes): CashShift {
-                if ($this->activeShiftQuery($storeId, $userId)->exists()) {
+                $store = Store::query()
+                    ->active()
+                    ->findOrFail($storeId);
+
+                if ($this->activeShiftQuery($store->id, $userId)->exists()) {
                     throw CashShiftException::alreadyHasOpenShift();
                 }
 
                 return CashShift::create([
-                    'store_id' => $storeId,
+                    'company_id' => $store->company_id,
+                    'store_id' => $store->id,
                     'user_id' => $userId,
                     'status' => CashShiftStatus::Open,
                     'open_lock' => 1,
@@ -159,6 +164,10 @@ class CashShiftService
         }
 
         $reason = trim($reason);
+
+        if ($reason === '') {
+            throw CashShiftException::invalidReason();
+        }
 
         return DB::transaction(function () use ($shift, $userId, $type, $roundedAmount, $reason): CashMovement {
             /** @var CashShift $lockedShift */

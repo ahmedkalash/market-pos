@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -1026,6 +1027,49 @@ class PosTerminalCoverageGapsTest extends TestCase
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('cart.1.qty', $e->errors());
             $this->assertArrayNotHasKey('cart.0.qty', $e->errors());
+        }
+    }
+
+    public function test_server_owned_pos_properties_are_locked_and_unused_php_is_processing_removed(): void
+    {
+        $this->assertFalse(property_exists(PosTerminal::class, 'isProcessing'));
+
+        $component = Livewire::test(PosTerminal::class);
+
+        // Client-owned catalog filters must stay writable
+        $component->set('search', 'Roast')
+            ->set('categoryId', $this->categoryA->id)
+            ->assertSet('search', 'Roast')
+            ->assertSet('categoryId', $this->categoryA->id);
+
+        // Alpine local isProcessing bindings in Blade remain intact without the unused PHP Livewire property
+        $component->assertSeeHtml('isProcessing: false')
+            ->assertSeeHtml(':disabled="isProcessing"');
+
+        $lockedPayloads = [
+            ['storeId', $this->storeB->id],
+            ['storeName', 'Tampered Branch'],
+            ['currencySymbol', 'EUR'],
+            ['storeList', []],
+            ['categoryList', []],
+            ['customerList', []],
+            ['shippingDestinationList', []],
+            ['paymentMethodList', []],
+            ['perPage', 100000],
+            ['heldCartsCount', 999],
+            ['requireOpenShift', false],
+            ['backOfficeRequireOpenShift', true],
+            ['activeShift', ['id' => 999]],
+            ['activeShiftMovements', [['id' => 1, 'amount' => 50]]],
+        ];
+
+        foreach ($lockedPayloads as [$property, $payload]) {
+            try {
+                Livewire::test(PosTerminal::class)->set($property, $payload);
+                $this->fail("Expected CannotUpdateLockedPropertyException when mutating locked property [{$property}].");
+            } catch (CannotUpdateLockedPropertyException) {
+                $this->addToAssertionCount(1);
+            }
         }
     }
 }

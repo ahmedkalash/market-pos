@@ -14,13 +14,13 @@ use App\Support\RpcResponse;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Throwable;
 
 /** @mixin PosTerminal */
 trait HandlesPosCheckoutAndDrafts
 {
-    public bool $isProcessing = false;
-
+    #[Locked]
     public int $heldCartsCount = 0;
 
     /**

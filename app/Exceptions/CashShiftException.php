@@ -67,4 +67,12 @@ class CashShiftException extends BusinessLogicException
             __('cash_shift.invalid_amount')
         );
     }
+
+    public static function invalidReason(): static
+    {
+        return new static(
+            __('cash_shift.record_movement_failed'),
+            __('cash_shift.invalid_reason')
+        );
+    }
 }

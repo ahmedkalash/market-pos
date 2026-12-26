@@ -34,20 +34,28 @@ trait ManagesPosStoreAndCatalog
     #[Locked]
     public ?int $storeId = null;
 
+    #[Locked]
     public string $storeName = '';
 
+    #[Locked]
     public string $currencySymbol = '';
 
+    #[Locked]
     public array $storeList = [];
 
+    #[Locked]
     public array $categoryList = [];
 
+    #[Locked]
     public array $customerList = [];
 
+    #[Locked]
     public array $shippingDestinationList = [];
 
+    #[Locked]
     public array $paymentMethodList = [];
 
+    #[Locked]
     public ?int $perPage = 10;
 
     /**
