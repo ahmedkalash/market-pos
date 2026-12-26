@@ -1,176 +1,178 @@
 # POS Core Architecture & Code Review Audit
 
+> **Status Sync (Verified Against Live Codebase):** Active working items (**Still Open**, **Partially Fixed**, **Mostly Fixed**, **Still Dormant**) are kept at the top for step-by-step remediation. All **fully fixed** items are archived together in [Section 6](#6-completed--fully-fixed-archive) at the bottom.
+
 **Reviewed Files:**
 - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php)
 - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php)
 - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php)
 
 **Coupled Context Verified:**
-- [SaleInvoiceService.php](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php), [ProductVariant.php](file:///d:/Herd/markt_pos/app/Models/ProductVariant.php), [CashShift.php](file:///d:/Herd/markt_pos/app/Models/CashShift.php), [CashShiftException.php](file:///d:/Herd/markt_pos/app/Exceptions/CashShiftException.php), [CashShiftsTable.php](file:///d:/Herd/markt_pos/app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php), [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php), [sale_invoice_pos_rules.md](file:///d:/Herd/markt_pos/.z/sale_invoice_pos_rules.md), and cash shift migrations.
+- [SaleInvoiceService.php](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php), [ProductVariant.php](file:///d:/Herd/markt_pos/app/Models/ProductVariant.php), [CashShift.php](file:///d:/Herd/markt_pos/app/Models/CashShift.php), [CashShiftException.php](file:///d:/Herd/markt_pos/app/Exceptions/CashShiftException.php), [CashShiftsTable.php](file:///d:/Herd/markt_pos/app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php), [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php), [BarcodeLookupService.php](file:///d:/Herd/markt_pos/app/Services/BarcodeLookupService.php), [sale_invoice_pos_rules.md](file:///d:/Herd/markt_pos/.z/doc/sale_invoice_pos_rules.md), [cash_shift_rules.md](file:///d:/Herd/markt_pos/.z/doc/cash_shift_rules.md), [barcode_and_uom_rules.md](file:///d:/Herd/markt_pos/.z/doc/barcode_and_uom_rules.md), and cash shift migrations.
 
 > [!NOTE]
-> Overall, the core architecture is strong: transaction boundaries are mostly clean, blind cash counts are properly enforced server-side (`canViewShiftSummary`), `open_lock` DB uniqueness is cleanly modeled, and Laravel Octane safety is respected (stateless services). Below are the concrete bugs, uncovered edge cases, logging blind spots, and engineering trade-offs identified.
+> Overall, the core architecture is strong: transaction boundaries are mostly clean, blind cash counts are properly enforced server-side (`canViewShiftSummary`), `open_lock` DB uniqueness is cleanly modeled, and Laravel Octane safety is respected (stateless services).
 
 ---
 
-## 1. Critical Bugs (Financial, Concurrency, & Security)
+## 1. Critical Bugs (Remaining Active Items)
 
-### 1.1 Wholesale-Disabled Variant Can Be Checked Out for \$0.00 (Financial Hole)
-- **Where:** [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L692), [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L205-L229), and [SaleInvoiceService.php](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L144-L162)
-- **Bug:** Neither `validateCheckoutPayload()`, `saveDraftInvoice()`, nor `SaleInvoiceService::processLineItems()` verifies `$variant->wholesale_enabled` when `price_type === PriceType::Wholesale`.
-  - In [ProductVariant.php](file:///d:/Herd/markt_pos/app/Models/ProductVariant.php#L116-L153), `hasWholesaleQtyThreshold()` returns `false` when `wholesale_enabled = false`, `getBasePrice(Wholesale)` returns `(float) $this->wholesale_price` (`0.0` when disabled/null), and `getMinimumAllowedPrice(Wholesale)` also returns `0.0`.
-- **Impact:** A tampered POS request—or a held draft resumed after a manager disables wholesale on a variant—can sell the item at **\$0.00**.
-- **Fix:** Enforce `$variant->wholesale_enabled` authoritatively in `SaleInvoiceService::processLineItems()` (and/or `PosCheckoutService::saveDraftInvoice()`), throwing a localized domain exception.
-
-### 1.2 Duplicate `variant_id` Lines Bypass Stock Validation in `saveDraftInvoice()`
-- **Where:** [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L195-L216) and [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L690)
-- **Bug:** `saveDraftInvoice()` checks `$quantity > (float) $variant->quantity` **per line** without accumulating quantities across duplicate `variant_id` entries, and `validateCheckoutPayload()` has no `distinct` rule on `cart.*.variant_id`.
-- **Impact:** If two lines reference the same variant (stock = 5, line 1 qty = 4, line 2 qty = 4):
-  - `holdCart()` **succeeds** and persists an impossible 8-unit draft.
-  - `checkout()` passes `saveDraftInvoice()`, deducts line 1 in `SaleInvoiceService::finalize()`, and then crashes mid-loop on line 2 with `InsufficientStockException` (which is not a `BusinessLogicException`, so it lands in `catch (Throwable)` and logs a fake server crash).
-- **Fix:** Enforce `distinct` on `cart.*.variant_id` if POS carts guarantee one line per variant, AND/OR accumulate requested quantities per `variant_id` in `saveDraftInvoice()` before checking against `(float) $variant->quantity`.
-
-### 1.3 `openShift()` Race Condition Leaks Raw SQL `UniqueConstraintViolationException`
-- **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L87-L101)
-- **Bug:** `openShift()` performs a non-locking `->exists()` check before `CashShift::create(...)`. If two concurrent requests (double-click across tabs/retry) run simultaneously, both pass `exists()` and the second hits the `cash_shifts_open_lock_unique` constraint, throwing `UniqueConstraintViolationException`.
-- **Impact:** Because it is not caught and translated into `CashShiftException::alreadyHasOpenShift()`, `PosTerminal::openCashShift()` catches it as `Throwable`, logs an error, and leaks the raw MySQL `1062 Duplicate entry` message to the cashier modal.
-- **Fix:** Catch `UniqueConstraintViolationException` around the `DB::transaction(...)` (outside the transaction block so rollback/savepoint state stays clean) and rethrow `CashShiftException::alreadyHasOpenShift()` when the open-lock constraint is violated (verified via `activeShiftQuery()->exists()`).
-
-### 1.4 `holdAndResumeDraft()` Is Not Atomic — Creates Orphan Held Carts & Leaves Stale Active Cart
-- **Where:** [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L595-L665) and [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L3485-L3496)
-- **Bug:** Despite the docblock claiming *"Atomically hold the active POS cart and fetch the selected draft"*, `holdCart()` runs and commits **first**, sends a green success toast, and *then* `getDraftInvoiceForRehydration($resumeDraftId)` runs outside any transaction.
+### 1.4 `holdAndResumeDraft()` Is Not Atomic — Creates Orphan Held Carts & Leaves Stale Active Cart — `STILL OPEN`
+- **Where:** [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L668-L739) and [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L4378-L4383)
+- **Bug:** Despite the docblock claiming *"Atomically hold the active POS cart and fetch the selected draft"*, `holdCart()` still runs and commits **first**, sends a green success toast, and *then* `getDraftInvoiceForRehydration($resumeDraftId)` runs outside any transaction.
 - **Impact:** If `$resumeDraftId` was finalized or discarded by another register a second earlier:
   1. The cashier's current cart is already committed to the DB as a new draft + green toast fired.
   2. `getDraftInvoiceForRehydration()` throws `DraftInvoiceUnavailableException` → red toast fired + returns `RpcResponse::error(...)`.
   3. Alpine sees `!response.success` and returns **without clearing or updating `resumedInvoiceId` on the active cart**—so the cashier still has the exact same items in their cart while a duplicate draft now sits in the database.
 - **Fix:** Move `holdAndResumeDraft()` orchestration into `PosCheckoutService` inside a single `DB::transaction()` that locks/validates the target `$resumeDraftId` is still an available draft **before** committing the hold, and only send the success toast after the transaction commits.
 
-### 1.5 Raw Exception Messages (`$e->getMessage()`) Exposed Directly to Users Across `PosTerminal`
-- **Where:** [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L279), [#L433](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L433), [#L550](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L550), [#L660-L663](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L660-L663), [#L810](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L810), [#L883](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L883), [#L967-L970](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L967-L970), [#L1019-L1022](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1019-L1022), [#L1073-L1076](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1073-L1076), [#L1130](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1130), [#L1195](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1195), [#L1272](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1272), [#L1354](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1354)
-- **Bug:** Every `catch (Throwable $e)` returns `$e->getMessage()` directly to toasts or `RpcResponse::error()`.
-- **Impact:** Any `QueryException`, PDO deadlock, `TypeError`, or `ModelNotFoundException` leaks raw SQL, schema names, or English PHP internals to cashiers (even in Arabic UI).
-- **Root Cause & Fix:** Right now, `SaleInvoiceService` throws raw `\RuntimeException` and `InsufficientStockException` extends `\RuntimeException` rather than `BusinessLogicException`, forcing `PosTerminal` to print `$e->getMessage()` in `catch (Throwable)`.
-  - Make `InsufficientStockException` and `SaleInvoiceService` business-rule violations inherit from `BusinessLogicException` (safe, localized user-facing messages).
-  - In `catch (Throwable $e)`, always return `__('pos.unexpected_error')` (with optional debug-only details locally) instead of raw `$e->getMessage()`.
+### 1.5 Raw Exception Messages (`$e->getMessage()`) Exposed Directly to Users Across `PosTerminal` — `PARTIALLY FIXED`
+- **Fixed:** Newer/updated `PosTerminal` RPCs now call `logUnexpectedException()` and return `__('pos.unexpected_error')` (while `getExtraItemPresets()` returns a safe localized hint):
+  - `scanBarcode` ([L414-L418](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L414-L418)), `openCashShift` ([L1291-L1295](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1291-L1295)), `recordCashMovement` ([L1377-L1383](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1377-L1383)), `closeCashShift` ([L1472-L1478](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1472-L1478)), `lookupReturnableInvoice` ([L1552-L1558](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1552-L1558)), and `getRecentReturnableInvoices` ([L1587-L1591](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1587-L1591)).
+- **Still Open:** The 10 older methods still return raw `$e->getMessage()` directly to toasts and/or `RpcResponse::error()`:
+  - `changeStore` ([L296](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L296)), `processCheckout` ([L508](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L508)), `holdCart` ([L623](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L623)), `holdAndResumeDraft` ([L734-L737](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L734-L737)), `createShippingDestination` ([L907](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L907)), `createCustomer` ([L977](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L977)), `getHeldInvoices` ([L1061-L1064](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1061-L1064)), `fetchDraftInvoice` ([L1113-L1116](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1113-L1116)), `discardDraftInvoice` ([L1167-L1170](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1167-L1170)), and `getLocalizedCartLabels` ([L1228](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1228)).
+- **Still Open (Root Cause):** [InsufficientStockException.php](file:///d:/Herd/markt_pos/app/Exceptions/InsufficientStockException.php#L12) and [SaleInvoiceService.php](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L102) business-rule violations still throw `\RuntimeException` instead of extending `BusinessLogicException`, forcing `processCheckout()`/`holdCart()` to catch them in `catch (Throwable $e)`.
 
-### 1.6 Missing `#[Locked]` on Server-Owned Livewire Properties (DoS via `$perPage`)
-- **Where:** [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L66-L101)
-- **Bug:** Only `$storeId` is `#[Locked]`. `$perPage`, `$minBarcodeSearchLength`, `$requireOpenShift`, `$activeShift`, `$activeShiftMovements`, `$storeList`, `$customerList`, `$heldCartsCount`, etc. are unlocked public Livewire properties.
-- **Impact:** A client can call `$wire.set('perPage', 1000000)` to trigger a heavy query DoS, or mutate server-derived UI state (`$activeShift`, `$requireOpenShift`, `$currencySymbol`). Also, `public bool $isProcessing = false` (line 66) is unused dead code on the PHP side.
-- **Fix:** Add `#[Locked]` to all server-owned properties (everything except `$search` and `$categoryId`) and remove unused `$isProcessing`.
+### 1.6 Missing `#[Locked]` on Server-Owned Livewire Properties (DoS via `$perPage`) — `PARTIALLY FIXED`
+- **Where:** [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L74-L105)
+- **Fixed:** `$requireOpenShift`, `$backOfficeRequireOpenShift`, `$activeShift`, and `$activeShiftMovements` are now `#[Locked]` (alongside `$storeId`).
+- **Still Open:** `$perPage` ([L105](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L105)) is still unlocked (a client can still call `$wire.set('perPage', 1000000)` to trigger a heavy query DoS), along with `$storeName`, `$currencySymbol`, `$storeList`, `$categoryList`, `$customerList`, `$shippingDestinationList`, `$paymentMethodList`, and `$heldCartsCount`. Also, dead `public bool $isProcessing = false` ([L74](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L74)) is still present on the PHP side.
 
 ---
 
-## 2. High-Impact Edge Cases, Validation Gaps & Side Effects
+## 2. High-Impact Edge Cases, Validation Gaps & Side Effects (Remaining Active Items)
 
 ### 2.1 [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php)
-1. **\$0.00 Movement Allowed via Sub-Cent Input:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L112-L117) checks `if ($amount <= 0)` *before* `$roundedAmount = round($amount, 2)`. Passing `0.004` passes both Laravel's `gt:0` rule and `$amount <= 0`, inserting a **\$0.00** `CashMovement`.
-   - **Fix:** Validate `if (! is_finite($amount) || $roundedAmount <= 0)` *after* rounding in `recordMovement()` (and `is_finite` in `openShift`/`closeShift`), and add `'decimal:0,2'` (plus `'min:0.01'` for movement amount) in `PosTerminal` validators so scientific notation (`1e5`) and 3+ decimal inputs are rejected cleanly.
-2. **Whitespace-Only `$reason` Saved Directly via Service:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L116): `$cleanReason = trim($reason)` is never checked for emptiness; direct service callers (back-office actions, APIs, tests) can persist `reason = ''`.
-3. **Implicit `company_id` Reliance on `auth()` in `openShift()`:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L92-L100) omits `'company_id'`, relying on `BelongsToCompany`'s `creating` hook. Calling `openShift()` from a queue/CLI/test without `auth()` fails with a `NOT NULL` SQL error, and `openShift()` never verifies the store exists/is active. Resolving `$store = Store::query()->active()->findOrFail($storeId)` and passing `'company_id' => $store->company_id` decouples the service from `auth()` and enforces store validity.
-4. **InnoDB `REPEATABLE READ` Snapshot Nuance in `closeShift()` → `getShiftBreakdown()`:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L271-L283): If `closeShift()` is ever invoked inside an outer transaction that already performed a non-locking `SELECT`, `getShiftBreakdown()`'s non-locking aggregate queries read a stale MVCC snapshot and can miss a concurrent checkout that committed right before `lockForUpdate()` acquired the shift row. Passing a `bool $useCurrentRead = false` (`->sharedLock()` / `->lockForUpdate()` when called from `closeShift()`) guarantees a current read in InnoDB.
-5. **Silent Monetary Drop When New `PaymentMethod` or `CashMovementType` Cases Are Added:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L174-L218): `$salesByMethod` and `$movementsByType` hardcode the 4 current enum values. If a 5th payment method (e.g., `Split`) or movement type is added later, `invoices_count` / `movements_count` will increment while its monetary amount is **silently ignored**, breaking reconciliation totals without any error or log.
-   - **Fix:** Derive direction/aggregation dynamically via `$type->isInflow()` / enum cases, and log a `Log::warning` if an unknown DB enum value is encountered.
-6. **Dead Code:** [CashShiftException::storeMismatch()](file:///d:/Herd/markt_pos/app/Exceptions/CashShiftException.php#L47-L53) is defined and translated (`cash_shift.shift_store_mismatch`) but never thrown anywhere.
+1. **\$0.00 Movement Allowed via Sub-Cent Input — `MOSTLY FIXED`:**
+   - **Fixed:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L142-L146) now computes `$roundedAmount = round($amount, 2)` *before* checking `if ($roundedAmount <= 0)`. [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1255-L1410) enforces `'decimal:0,2'`, `'min:0.01'` (movements), and `'max:999999999.99'`, rejecting `0.004`, `12.345`, and `1e3` (verified in `CashShiftServiceTest` and `PosTerminalCashShiftTest`).
+   - **Minor gap left:** `openShift()`, `recordMovement()`, and `closeShift()` still do not guard with `is_finite(...)` for direct PHP callers passing `INF`/`NAN`.
+2. **Whitespace-Only `$reason` Saved Directly via Service — `STILL OPEN`:**
+   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L148): `$reason = trim($reason)` is still not checked for emptiness (`if ($reason === '')`).
+3. **Implicit `company_id` Reliance on `auth()` in `openShift()` — `STILL OPEN`:**
+   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L115-L124) still omits `'company_id'` (relying on `BelongsToCompany`'s `creating` hook) and still does not check `Store::query()->active()->findOrFail($storeId)`.
+4. **InnoDB `REPEATABLE READ` Snapshot Nuance in `closeShift()` → `getShiftBreakdown()` — `STILL OPEN`:**
+   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L250-L430): `summarizeSales()`, `summarizeCashMovements()`, and `summarizeReturns()` still execute non-locking `SELECT` queries without `sharedLock()` / `lockForUpdate()`.
 
 ### 2.2 [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php)
-1. **Deadlock Risk, Unnecessary Locking, Active-Flag Gap & Lazy Load in `saveDraftInvoice()`:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L188-L193): `ProductVariant::whereIn('id', $variantIds)->filterByStore($storeId)->lockForUpdate()->get()` lacks `->orderBy('id')` (risk of InnoDB lock-order deadlocks when two cashiers scan the same items in opposite order if the `store_id` index is chosen).
-   - It also acquires `lockForUpdate()` on `product_variants` during **`holdCart()`**, which never modifies stock—creating unnecessary lock contention against active checkouts. Pass `bool $lockVariants = true` (`true` for `checkout()`, `false` for `holdCart()`).
-   - It does **not** filter `->active()` on `ProductVariant` (or parent `Product`), allowing deactivated products/variants sitting in a held draft to be checked out.
-   - It does **not** eager-load `product`, so on insufficient stock (line 211), `$variant->full_qualified_name` triggers a lazy load (will throw `LazyLoadingViolationException` if strict lazy loading is enabled).
-2. **`discardDraftInvoice()` Throws Raw `ModelNotFoundException`:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L440-L445) uses `->draft()->firstOrFail()`, whereas `saveDraftInvoice()` and `getDraftInvoiceForRehydration()` throw localized `DraftInvoiceUnavailableException` (`notFound` / `alreadySettled`). If two registers race to discard/settle the same held cart, the cashier sees raw `"No query results for model [App\Models\SaleInvoice]."` and a noisy `Log::error`.
-3. **Implicit `auth()` Coupling:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L67) casts `auth()->id()` to `(int)` (`0` if unauthenticated) and line [183](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L183) accesses `$user->id` without null-checking. Accepting `?int $userId = null` (defaulting to `Auth::id()` with an explicit guard) matches `CashShiftService` and `SaleInvoiceService::finalizeReturn()`.
-4. **Silently Dropped Missing Variants on Draft Rehydration:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L361-L365) silently `continue`s if `$item->variant` is null (deleted/inaccessible), with no warning flag returned to the cashier.
-5. **Forward N+1 Trap on Product Images:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L381) and [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L318) check `method_exists($variant->product, 'getFirstMediaUrl')`. `Product` does not currently use `InteractsWithMedia`, so it is safe today—but the moment media is added to `Product`, both queries will immediately incur an N+1 query unless `'product.media'` is eager-loaded.
+1. **Deadlock Risk, Unnecessary Locking, Active-Flag Gap & Lazy Load in `saveDraftInvoice()` — `PARTIALLY FIXED`:**
+   - **Fixed:** [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L198-L219) now eager-loads `->with('product')` (eliminating the lazy load on `$variant->full_qualified_name`) and enforces `$variant->isFullyActive()` (blocking inactive variants and variants under inactive products during checkout, hold, and held-draft finalization).
+   - **Still Open:** `ProductVariant::whereIn('id', $variantIds)->with('product')->filterByStore($storeId)->lockForUpdate()->get()` ([L198-L203](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L198-L203)) still lacks `->orderBy('id')` and still acquires `lockForUpdate()` on `product_variants` during `holdCart()`.
+2. **`discardDraftInvoice()` Throws Raw `ModelNotFoundException` — `STILL OPEN`:**
+   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L459-L464) still uses `->draft()->firstOrFail()` instead of throwing localized `DraftInvoiceUnavailableException`.
+3. **Implicit `auth()` Coupling — `PARTIALLY FIXED`:**
+   - **Fixed:** `checkout()` ([L67](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L67)) now accepts `int $userId` and passes it to `CashShiftService` and `SaleInvoiceService::finalize()`.
+   - **Still Open:** `holdCart()` ([L104](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L104)) and `saveDraftInvoice()` ([L130](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L130), [L193](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L193)) still read `auth()->user()->id` without a null check or `?int $userId` parameter.
+4. **Silently Dropped Missing Variants on Draft Rehydration — `STILL OPEN`:**
+   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L378-L381) still `continue`s silently if `$item->variant` is null (deleted/inaccessible), without returning a warning flag to the cashier (though `has_inactive_warning` was added for inactive variants).
+5. **Forward N+1 Trap on Product Images — `STILL DORMANT`:**
+   - [PosProductVariantDTO.php](file:///d:/Herd/markt_pos/app/DTOs/Pos/PosProductVariantDTO.php#L48) still checks `method_exists($product, 'getFirstMediaUrl')`, and [Product.php](file:///d:/Herd/markt_pos/app/Models/Product.php) still does not use `InteractsWithMedia`. Safe today, but `product.media` should be eager-loaded whenever media is enabled on `Product`.
 
 ### 2.3 [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php) (+ Alpine Interaction Side Effects)
-1. **Duplicate Customer & Shipping Destination Entries After Quick-Create:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L795) and [#L868](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L868) append `$result` to `$this->shippingDestinationList[]` and `$this->customerList[]`.
-   - Meanwhile, [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L2659) and [#L3078](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L3078) **also** call `this.customers.push(created)` and `this.shippingDestinations.push(created)` on the same `$wire` array getter—duplicating the newly created item twice in the dropdown.
-2. **Stale `$this->requireOpenShift` After Store Setting Changes:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1471-L1519): `refreshActiveShiftState()` refreshes `$this->activeShift` and `$this->activeShiftMovements`, but **never refreshes `$this->requireOpenShift`**. If a manager toggles `require_open_shift` on while a cashier's POS tab is open, checkout fails with `CashShiftException::openShiftRequired()`, `refreshActiveShiftState()` runs, yet the UI still believes `$this->requireOpenShift === false` and hides the closed-register banner/button.
-3. **Store Switch (`changeStore`) Leaves Stale Filters & Presets:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L245-L268) does not reset `$this->categoryId = null` or `$this->search = ''`. Switching from Store A (with a Store A category selected) to Store B shows an empty product grid.
-   - In [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L137), `clearCart()` runs synchronously *before* `$wire.changeStore()` succeeds, and `this.extraItemPresets` is never cleared when switching stores (so Store A's presets bleed into Store B).
-   - Also, `stores()`, `changeStore()`, and `resolvePersistedStoreId()` do not filter `Store::query()->active()`, allowing deactivated stores in the switcher.
-4. **Validation Gaps in `validateCheckoutPayload()` & `createShippingDestination()`:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L693-L721):
-     - No `max:100` when `discount_type === 'percentage'` (for `cart.*.discount_amount`, this causes `CartItemDTO::fromArray()` to throw an untranslated `InvalidArgumentException` logged as a server error; for `meta.global_discount_amount`, it bypasses RULE G-1 in [sale_invoice_pos_rules.md](file:///d:/Herd/markt_pos/.z/sale_invoice_pos_rules.md#L308-L313) and persists `discount_amount = 150` while silently capping at 100%).
-     - `meta.extra_items.*.amount` uses `'min:0'` instead of `'gt:0'` (contradicting [sale_invoice_pos_rules.md](file:///d:/Herd/markt_pos/.z/sale_invoice_pos_rules.md#L371) and the Alpine UI).
-     - Missing upper bounds (`max:999999999.99`) on checkout monetary amounts and `createShippingDestination` `cost`, allowing `SQLSTATE[22003]` numeric overflow crashes.
-     - `meta.draft_invoice_id` checks `Rule::exists('sale_invoices', 'id')->where('company_id', $companyId)` without `->where('store_id', $storeId)`, AND catching missing drafts at `Rule::exists` produces a different toast title/UX (`Checkout Failed`) than settled drafts caught by `DraftInvoiceUnavailableException` (`Draft Invoice Unavailable` + F4 hint).
-5. **UX Copy & Double-Error Glitches:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1239): When `recordCashMovement()` finds no open shift, it returns `__('cash_shift.open_shift_required')` (*"...before completing checkout"*), which is misleading when recording a drawer movement.
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L506): Updating an existing held draft still displays `"Draft invoice #X created"`.
-   - Unauthorized RPC calls (`openCashShift`, `recordCashMovement`, `closeCashShift`, `createCustomer`, `createShippingDestination`) send a Filament danger toast inside `authorizeAction()` **and** return `RpcResponse::error(...)`, which `RpcHandler.handle()` displays a second time in the modal banner.
-   - `paginatedVariants()` ([line 1580](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1580-L1614)) checks `ProductVariant::active()` but not parent `Product::active()`; barcode fast-path skips inactive check before `limit(100)` and cannot match alphanumeric barcodes (e.g., Code-128 / SKU barcodes) because of `ctype_digit($term)`.
-6. **Livewire Scaling Bottleneck (`$customerList`):**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L83), [#L1555-L1560](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1555-L1560): Loads **all** active customers into a public Livewire property with no limit. Livewire serializes and round-trips every public property on every interaction (product search, pagination, shift action). Once a tenant reaches thousands of customers, every POS click will serialize megabytes of JSON. (Plan for async customer search RPC as tenants grow.)
-7. **SuperAdmin Defensive Guard:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L148) allows a `SuperAdmin` with `company_id = null`, which would immediately crash on line [1447](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1447) (`$this->user->company->currency_symbol`). Requiring `filled($user->company_id)` unconditionally matches [sale_invoice_pos_rules.md](file:///d:/Herd/markt_pos/.z/sale_invoice_pos_rules.md#L583-L584).
+1. **Duplicate Customer & Shipping Destination Entries After Quick-Create — `STILL OPEN`:**
+   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L893) and [#L963](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L963) append `$result` to `$this->shippingDestinationList[]` and `$this->customerList[]`.
+   - [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L3142) and [#L3964](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L3964) **still** also call `this.customers.push(created)` and `this.shippingDestinations.push(created)` on the same `$wire` array getter, duplicating the newly created item twice in the dropdown.
+3. **Store Switch (`changeStore`) Leaves Stale Filters & Presets — `MOSTLY FIXED`:**
+   - **Fixed:** [PosTerminal::changeStore()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L284) now calls `$this->redirect(static::getUrl(), navigate: false)`, and [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L137) no longer calls `clearCart()` synchronously before the server confirms the store switch—clearing `$categoryId`, `$search`, and `extraItemPresets` cleanly on reload (`BD-4`).
+   - **Still Open:** `stores()` ([L1868](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1868)), `changeStore()` ([L266](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L266)), and `resolvePersistedStoreId()` ([L1720](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1720)) still do not filter `Store::query()->active()` (`HasActiveScope` is a local scope).
+4. **Validation Gaps in `validateCheckoutPayload()` & `createShippingDestination()` — `STILL OPEN`:**
+   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L761-L795) and [`createShippingDestination()`](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L857-L863):
+     - Still no `max:100` when `discount_type === 'percentage'` on `cart.*.discount_amount` or `meta.global_discount_amount`.
+     - `meta.extra_items.*.amount` still uses `'min:0'` instead of `'gt:0'` (documented as a known nuance in `sale_invoice_pos_rules.md` Section 6.1).
+     - Still missing upper bounds (`max:999999999.99`) on checkout monetary amounts and `createShippingDestination` `cost`.
+     - `meta.draft_invoice_id` still omits `->where('store_id', $storeId)`.
+5. **UX Copy & Double-Error Glitches — `MOSTLY FIXED`:**
+   - **Fixed:** `recordCashMovement()` ([L1344](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1344)) now returns `__('cash_shift.cannot_modify_closed_shift')` instead of `open_shift_required`.
+   - **Fixed:** `scanBarcode`, `openCashShift`, `recordCashMovement`, `closeCashShift`, `lookupReturnableInvoice`, and `getRecentReturnableInvoices` all pass `sendNotification: false` to `authorizeAction()`, eliminating double-error toast + modal banner rendering.
+   - **Fixed:** Barcode & catalog search were cleanly split (`BD-3`, `BD-6`): [BarcodeLookupService](file:///d:/Herd/markt_pos/app/Services/BarcodeLookupService.php) handles alphanumeric and Arabic-Indic barcodes and checks `$variant->isFullyActive()`, while [paginatedVariants()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1881-L1910) filters both `ProductVariant::active()` and `Product::active()` during normal browsing and intentionally surfaces inactive matches with an `Inactive` card when searching.
+   - **Still Open:** Updating an existing held draft in `holdCart` ([L581](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L581)) and `holdAndResumeDraft` ([L696](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L696)) still displays `__('pos.draft_invoice_created', ...)`, and `createShippingDestination` ([L850](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L850)) / `createCustomer` ([L926](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L926)) still omit `sendNotification: false`.
+6. **Livewire Scaling Bottleneck (`$customerList`) — `STILL OPEN`:**
+   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L88), [#L1858-L1863](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1858-L1863): Still loads all active customers into a public Livewire property with no limit.
+7. **SuperAdmin Defensive Guard — `STILL OPEN`:**
+   - [PosTerminal::canAccess()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L154) still allows `isSuperAdmin()` with `company_id = null`, while [refreshStoreContext()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1740) accesses `$this->user->company->currency_symbol ?? '$'` without `?->`.
 
 ---
 
-## 3. Error Logging & Observability Audit ("Ghost Errors")
+## 3. Error Logging & Observability Audit (Remaining Active Items)
 
-> [!WARNING]
-> Because every public method in `PosTerminal` wraps execution in `try { ... } catch (Throwable $e)` and returns gracefully (never rethrowing), **Laravel's global exception handler (`bootstrap/app.php`) NEVER sees these exceptions**. Telescope's Exceptions tab, Sentry/Flare, and global reporters are blind unless `report($e)` is explicitly invoked alongside structured logging.
-
-### Specific Logging Gaps Found:
-1. **No `report($e)` on Unexpected Failures:** Calling `Log::error(...)` writes to the log file, but bypasses Laravel's exception reporting pipeline (`report($e)`). Calling `report($e)` alongside structured `Log::error(...)` guarantees both log traceability and APM/tracker visibility.
-2. **Missing Multi-Tenant & Entity Context in Logs:**
-   - `processCheckout` ([L428](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L428)), `holdCart` ([L545](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L545)), and `holdAndResumeDraft` ([L655](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L655)) log **only `error` and `trace`**—missing `company_id`, `store_id`, `user_id`, `draft_invoice_id`, `payment_method`, `cart_count`, and `exception_class`.
-   - `changeStore`, `createShippingDestination`, `getExtraItemPresets`, `getHeldInvoices`, `fetchDraftInvoice`, `discardDraftInvoice`, and `getLocalizedCartLabels` omit `company_id`, `user_id`, and `exception_class`.
-   - `openCashShift`, `recordCashMovement`, and `closeCashShift` omit `company_id`, `shift_id`, and `exception_class`.
-3. **False-Positive `Log::error` Noise:**
-   - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L374), [#L490](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L490), [#L607](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L607) throw raw `new Exception(__('pos.select_store_first'))` inside `try`, causing a normal UI guard to be logged as a full `Log::error` crash with stack trace.
-4. **Silent Conflict / Concurrency Events (Zero Trace):**
-   - `BusinessLogicException` catches log nothing. Normal validation rejections shouldn't spam `error` logs, **but** concurrency/race conflicts (`DraftInvoiceUnavailableException::alreadySettled()`, `CashShiftException::alreadyHasOpenShift()`, `CashShiftException::cannotModifyClosedShift()`, `CashShiftException::shiftAlreadyClosed()`) should log at `Log::warning(...)` with `company_id`, `store_id`, `user_id`, and `shift_id`/`invoice_id` so support has an audit trail.
-5. **100% Ghost Error in Force Close (Related Caller):**
-   - In [CashShiftsTable.php](file:///d:/Herd/markt_pos/app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php#L337-L345), `catch (Throwable $e)` converts the error into a Filament `Halt` exception with **zero logging**—if a force-close fails due to a DB error, there is no trace anywhere in the logs.
-6. **No Deadlock Retry (`attempts: 3`) on Contended Transactions:**
-   - `PosCheckoutService::checkout()` and `CashShiftService::closeShift()` use `DB::transaction(fn () => ...)` with default `attempts = 1`. Under busy multi-register POS traffic, transient InnoDB deadlocks fail immediately instead of retrying cleanly (`DB::transaction(..., 3)`).
+1. **No `report($e)` on Unexpected Failures & Missing Tenant Context — `PARTIALLY FIXED`:**
+   - **Fixed:** [PosTerminal::logUnexpectedException()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1669-L1681) now attaches `company_id`, `store_id`, `user_id`, `exception`, `error`, and `trace`, and calls `report($e)`. It is used across `scanBarcode`, `openCashShift`, `recordCashMovement`, `closeCashShift`, `lookupReturnableInvoice`, and `getRecentReturnableInvoices`.
+   - **Still Open:** The 11 older `Log::error` blocks (`changeStore`, `processCheckout`, `holdCart`, `holdAndResumeDraft`, `createShippingDestination`, `createCustomer`, `getExtraItemPresets`, `getHeldInvoices`, `fetchDraftInvoice`, `discardDraftInvoice`, `getLocalizedCartLabels`) still do not use `logUnexpectedException()` or call `report($e)`, and omit `company_id`, `user_id`, and `exception`.
+2. **False-Positive `Log::error` Noise (`select_store_first`) — `PARTIALLY FIXED`:**
+   - **Fixed:** `scanBarcode`, `openCashShift`, `recordCashMovement`, `closeCashShift`, `lookupReturnableInvoice`, `getRecentReturnableInvoices`, `getHeldInvoices`, `fetchDraftInvoice`, `discardDraftInvoice`, and `getLocalizedCartLabels` all guard `! $this->storeId` before/without `Log::error`.
+   - **Still Open:** `processCheckout` ([L449](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L449)), `holdCart` ([L565](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L565)), and `holdAndResumeDraft` ([L680](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L680)) still `throw new Exception(__('pos.select_store_first'))` inside `try`, logging a stack-trace error.
+3. **Silent Conflict / Concurrency Events — `PARTIALLY FIXED`:**
+   - **Fixed:** Cash Shift RPCs (`openCashShift`, `recordCashMovement`, `closeCashShift`), `CashShiftsTable::makeForceCloseAction()`, and `FinalizeActionRunner` now log `Log::warning(...)` with tenant/entity context on `BusinessLogicException` conflicts.
+   - **Still Open:** `BusinessLogicException` catches in `processCheckout`, `holdCart`, `holdAndResumeDraft`, and `fetchDraftInvoice` still log nothing on conflicts (e.g., `DraftInvoiceUnavailableException::alreadySettled()` or `CashShiftException::openShiftRequired()`).
+5. **No Deadlock Retry (`attempts: 3`) on Contended Transactions — `PARTIALLY FIXED`:**
+   - **Fixed:** [PosCheckoutService::checkout()](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L91), [SaleInvoiceService::finalize()](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L356), and [SaleInvoiceService::finalizeReturn()](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L575) now use `DB::transaction(..., 3)`.
+   - **Still Open:** [CashShiftService::closeShift()](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L480) still uses `DB::transaction(...)` with default `attempts = 1`.
 
 ---
 
 ## 4. Architecture & Engineering Balance (Over / Under-Engineering Check)
 
-- **Not over-engineered:** `CashShiftService` and `PosCheckoutService` are right-sized, readable, stateless, and free of unnecessary abstractions (no pointless repositories/interfaces). Keep them that way.
-- **Where `PosTerminal.php` is under-refactored (1,634 lines):**
-  1. **Copy-pasted orchestration** across `processCheckout()`, `holdCart()`, and `holdAndResumeDraft()` (~180 lines of repeated guard/validation/DTO/error handling).
-  2. **Copy-pasted string sanitization** (`array_map(fn ($v) => is_string($v) ? ...)` repeated 5 times) → extract a single private `sanitizeValidatedInput(array $validated): array` helper.
-  3. **Copy-pasted error logging & response formatting** across 13 `catch (Throwable)` blocks → extract a single private `logUnexpectedException(string $action, Throwable $e, array $context = []): void` helper that always attaches `company_id`, `store_id`, `user_id`, `exception_class`, and calls `report($e)` + `Log::error(...)`.
-  4. **Cohesive modularization (optional, pragmatic):** Splitting `PosTerminal.php`'s 4 domains into 2–3 Livewire traits (e.g., `InteractsWithCashShifts`, `InteractsWithHeldCarts`) keeps the class navigable without breaking Livewire state or over-engineering.
-  5. **Minor SRP leak:** `createCustomer()` and `createShippingDestination()` execute `DB::transaction()` + `Model::create()` directly in `PosTerminal`. They are tiny (6 lines each), so extracting full service classes right now would be over-engineering unless they gain real business logic later.
+- **Not over-engineered:** `CashShiftService` and `PosCheckoutService` remain right-sized, readable, stateless, and free of unnecessary abstractions.
+- **Where `PosTerminal.php` is still under-refactored (now 1,918 lines):**
+  1. **Extracted & partially adopted:** `sanitizeValidatedInput()` ([L1656](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1656)) and `logUnexpectedException()` ([L1669](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1669)) were extracted and are used by the newer/shift/scan/return methods—but the 11 older `Log::error` blocks still need to be migrated to `logUnexpectedException()`.
+  2. **Copy-pasted orchestration remains** across `processCheckout()`, `holdCart()`, and `holdAndResumeDraft()`.
+  3. **Cohesive modularization (optional, pragmatic):** Splitting `PosTerminal.php` into 2–3 Livewire traits (e.g., `InteractsWithCashShifts`, `InteractsWithHeldCarts`) has not been done yet.
 
 ---
 
-## 5. Suggested Remediation Roadmap
+## 5. Remaining Remediation Roadmap
 
-### Batch 1 — Critical Correctness & Security (Must-Fix)
-- [ ] Block wholesale checkout when `wholesale_enabled = false` in `SaleInvoiceService` / `PosCheckoutService`.
-- [ ] Fix duplicate `variant_id` cumulative stock validation & deterministic `orderBy('id')` locking (+ skip variant lock on `holdCart`, filter `->active()`, eager-load `product`).
-- [ ] Handle `UniqueConstraintViolationException` in `CashShiftService::openShift()`, add post-rounding `<= 0` & empty-reason guards, and resolve `company_id` from `Store`.
+### Batch 1 — Critical Correctness & Security
 - [ ] Make `holdAndResumeDraft()` truly atomic inside `PosCheckoutService`.
-- [ ] Stop leaking raw `$e->getMessage()` in `catch (Throwable)` by unifying domain exceptions (`InsufficientStockException`, `SaleInvoiceService` business rules) under `BusinessLogicException`.
-- [ ] Add `#[Locked]` to server-owned Livewire properties, remove dead `$isProcessing`, and fix duplicate customer/destination push in [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php).
+- [ ] Stop leaking raw `$e->getMessage()` in the remaining 10 `PosTerminal` `catch (Throwable)` blocks (6 newer methods **done**), and unify `InsufficientStockException` + `SaleInvoiceService` business rules under `BusinessLogicException`.
+- [ ] Add `#[Locked]` to `$perPage` and remaining server-owned Livewire properties (shift state properties **done**), remove dead `$isProcessing`, and remove duplicate customer/destination `.push()` in [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php).
+- [ ] Complete remaining `PosCheckoutService::saveDraftInvoice()` locking improvements (`->orderBy('id')`, skip `lockForUpdate()` on `holdCart()`, pass `?int $userId`).
+- [ ] Complete remaining `CashShiftService` guards (`is_finite()`, empty `$reason` check, explicit `company_id` / `Store::active()` in `openShift()`).
 
 ### Batch 2 — Logging, Observability & Edge-Case Hardening
-- [ ] Centralize structured `logUnexpectedException()` (`company_id`, `store_id`, `user_id`, `exception_class` + `report($e)`), add `Log::warning` on concurrency conflicts, and fix the ghost error in [CashShiftsTable.php](file:///d:/Herd/markt_pos/app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php#L337-L345).
+- [ ] Migrate the remaining 11 `PosTerminal` `Log::error` blocks to `logUnexpectedException()`, remove `select_store_first` `throw new Exception(...)` noise in checkout/hold, and add `Log::warning` on checkout/hold/draft conflicts.
 - [ ] Update `discardDraftInvoice()` to throw localized `DraftInvoiceUnavailableException`.
-- [ ] Refresh `$this->requireOpenShift` inside `refreshActiveShiftState()`, reset filters/presets on `changeStore()`, filter `Store::active()`, fix percentage `max:100`, `extra_items.amount` `gt:0`, `decimal:0,2`, and UX copy mismatches.
-- [ ] Add `DB::transaction(..., 3)` for deadlock retry & current-read locking in `closeShift()` breakdown, plus dynamic enum aggregation in `getShiftBreakdown()`.
+- [ ] Filter `Store::active()` in `stores()`, `changeStore()`, and `resolvePersistedStoreId()`; fix percentage `max:100`, `extra_items.amount` `gt:0`, numeric `max:` bounds, `draft_invoice_id` store scope, draft-update toast copy, and `sendNotification: false` on `createCustomer`/`createShippingDestination`.
+- [ ] Add `DB::transaction(..., 3)` in `CashShiftService::closeShift()` & locking/current-read option in `getShiftBreakdown()`.
 
 ### Batch 3 — Cleanup & Comprehensive PHPUnit Coverage
-- [ ] Deduplicate checkout/hold/sanitization helpers in [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php).
-- [ ] Add comprehensive PHPUnit tests covering every edge case above (wholesale disabled, duplicate variant IDs, concurrent `openShift`, atomic `holdAndResumeDraft`, sub-cent movements, `discardDraftInvoice` race, raw error sanitization, etc.).
+- [ ] Deduplicate checkout/hold orchestration in [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php).
+- [ ] Add PHPUnit tests for remaining open bugs: atomic `holdAndResumeDraft` rollback, `discardDraftInvoice` race, and raw error sanitization.
+
+---
+
+## 6. Completed / Fully Fixed Archive
+
+### 1.1 Wholesale-Disabled Variant `$0.00` Checkout — `FIXED`
+- **Resolution:** Enforced `$variant->wholesale_enabled` authoritatively when `price_type === PriceType::Wholesale` across:
+  - [SaleInvoiceService.php](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L150) (`processLineItems()`) and [#L330](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L330) (`finalize()`, protecting stale drafts even if finalized without recalculation);
+  - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L223) (`saveDraftInvoice()`);
+  - Localized EN/AR `sale_invoice.wholesale_not_enabled` messages ([lang/en/sale_invoice.php](file:///d:/Herd/markt_pos/lang/en/sale_invoice.php#L107), [lang/ar/sale_invoice.php](file:///d:/Herd/markt_pos/lang/ar/sale_invoice.php#L106)).
+- **Tests:** Verified in `PosTerminalTest::test_pos_checkout_and_hold_reject_wholesale_when_wholesale_is_disabled` and `SaleInvoiceServiceTest::test_recalculate_totals_and_finalize_throw_when_wholesale_is_disabled`.
+
+### 1.2 Duplicate `variant_id` Lines Bypass Stock Validation in `saveDraftInvoice()` — `FIXED`
+- **Resolution:**
+  - Added `'distinct'` to `'cart.*.variant_id'` in [PosTerminal::validateCheckoutPayload()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L763) so POS payloads with duplicate lines are rejected at validation.
+  - Added a fail-fast duplicate `variantId` guard at the top of [PosCheckoutService::saveDraftInvoice()](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L136-L144) (throwing `ValidationException` with `sale_invoice.duplicate_barcode` before creating/updating any draft or locking rows), enforcing one line per variant across all direct service callers as well, and keeping stock comparison rounded once at the end (`round($quantity, 3) > round((float) $variant->quantity, 3)` at [#L231](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L231)).
+  - *(Note: Converting `InsufficientStockException` to extend `BusinessLogicException` remains tracked under item 1.5.)*
+- **Tests:** Verified in `PosTerminalTest::test_pos_and_checkout_service_reject_duplicate_variant_ids` (covering both within-stock and overflow duplicate lines on `PosTerminal` and `PosCheckoutService`, plus exact `0.3` fractional stock checkout).
+
+### 1.3 `openShift()` Race Condition Leaks Raw SQL `UniqueConstraintViolationException` — `FIXED`
+- **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L109-L135)
+- **Resolution:** `openShift()` wraps `DB::transaction(...)` in `try/catch (UniqueConstraintViolationException $e)`, verifies the `cash_shifts_open_lock_unique` violation (or `activeShiftQuery()->exists()`), and translates it cleanly into `CashShiftException::alreadyHasOpenShift()`.
+- **Tests:** Verified in [CashShiftServiceTest.php](file:///d:/Herd/markt_pos/tests/Feature/CashShiftServiceTest.php#L490-L514).
+
+### 2.1.5 Silent Monetary Drop When New `PaymentMethod` or `CashMovementType` Cases Are Added — `FIXED`
+- **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L250-L430)
+- **Resolution:** `summarizeSales()`, `summarizeCashMovements()`, and `summarizeReturns()` dynamically initialize maps from `PaymentMethod::cases()` and `CashMovementType::cases()`, derive direction via `$type->isInflow()`, read raw DB values via `getRawOriginal(...)`, and fail loudly with `\RuntimeException` on unrecognized or missing enum values.
+
+### 2.1.6 Dead Code `CashShiftException::storeMismatch()` — `FIXED`
+- **Where:** [CashShiftException.php](file:///d:/Herd/markt_pos/app/Exceptions/CashShiftException.php)
+- **Resolution:** Removed unused `storeMismatch()` factory method.
+
+### 2.3.2 Stale `$this->requireOpenShift` After Store Setting Changes — `FIXED`
+- **Where:** [PosTerminal::refreshActiveShiftState()](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php#L1775-L1781)
+- **Resolution:** Queries `Store` and refreshes both `$this->requireOpenShift` and `$this->backOfficeRequireOpenShift` whenever shift state refreshes.
+
+### 3.4 (Original 3.5) 100% Ghost Error in Force Close (`CashShiftsTable.php`) — `FIXED`
+- **Where:** [CashShiftsTable::makeForceCloseAction()](file:///d:/Herd/markt_pos/app/Filament/Resources/CashShifts/Tables/CashShiftsTable.php#L360-L397)
+- **Resolution:** Logs `Log::warning('Force Close Cash Shift Conflict', ...)` on `BusinessLogicException` and `Log::error('Force Close Cash Shift Failed', ...)` + `report($e)` + `__('pos.unexpected_error')` on `Throwable`, before throwing `(new Halt)->rollBackDatabaseTransaction(true)`.

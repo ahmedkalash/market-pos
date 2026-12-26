@@ -784,6 +784,7 @@ class PosTerminalTest extends TestCase
             'product_id' => $product->id,
             'uom_id' => $uom->id,
             'retail_price' => 25.00,
+            'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
             'wholesale_is_price_negotiable' => true,
             'min_wholesale_price' => 15.00,
@@ -1064,6 +1065,7 @@ class PosTerminalTest extends TestCase
             'product_id' => $product->id,
             'uom_id' => $uom->id,
             'retail_price' => 25.00,
+            'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
             'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
@@ -1110,6 +1112,7 @@ class PosTerminalTest extends TestCase
             'product_id' => $product->id,
             'uom_id' => $uom->id,
             'retail_price' => 25.00,
+            'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
             'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
@@ -1155,6 +1158,7 @@ class PosTerminalTest extends TestCase
             'product_id' => $product->id,
             'uom_id' => $uom->id,
             'retail_price' => 25.00,
+            'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
             'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
@@ -2385,6 +2389,7 @@ class PosTerminalTest extends TestCase
             'product_id' => $product->id,
             'uom_id' => $uom->id,
             'retail_price' => 25.00,
+            'wholesale_enabled' => true,
             'wholesale_price' => 18.00,
             'wholesale_enabled' => true,
             'wholesale_is_price_negotiable' => true,
@@ -4368,5 +4373,167 @@ class PosTerminalTest extends TestCase
 
         $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
         $this->assertSame(50.0, (float) $this->variant->fresh()->quantity);
+    }
+
+    public function test_pos_checkout_and_hold_reject_wholesale_when_wholesale_is_disabled(): void
+    {
+        $this->actingAs($this->user);
+
+        // Case 1: Wholesale disabled with null/0 wholesale_price (prevents $0.00 checkout exploit)
+        $disabledWholesaleVariant = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 45.00,
+            'wholesale_enabled' => false,
+            'wholesale_price' => null,
+            'wholesale_qty_threshold' => 0,
+        ]);
+
+        $cart = [[
+            'variant_id' => $disabledWholesaleVariant->id,
+            'qty' => 3,
+            'price_type' => 'wholesale',
+        ]];
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $cart, ['payment_method' => 'cash', 'shipping_cost' => 0])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'));
+
+        Livewire::test(PosTerminal::class)
+            ->call('holdCart', $cart, ['payment_method' => 'cash', 'shipping_cost' => 0])
+            ->assertNotDispatched('cart-held-successful')
+            ->assertNotified(__('pos.cart_hold_failed'));
+
+        $this->assertDatabaseCount('sale_invoices', 0);
+        $this->assertSame(50.0, (float) $disabledWholesaleVariant->fresh()->quantity);
+
+        // Case 2: Held draft created while wholesale enabled, then manager disables wholesale before finalization
+        $toggleableVariant = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 50.00,
+            'wholesale_enabled' => true,
+            'wholesale_price' => 35.00,
+            'wholesale_qty_threshold' => 2,
+        ]);
+
+        $draft = PosCheckoutService::make()->holdCart(
+            [CartItemDTO::fromArray(['variant_id' => $toggleableVariant->id, 'qty' => 4, 'price_type' => 'wholesale'])],
+            CheckoutMetaDataDTO::fromArray([
+                'store_id' => $this->store->id,
+                'company_id' => $this->company->id,
+                'payment_method' => 'cash',
+            ])
+        );
+
+        $toggleableVariant->update(['wholesale_enabled' => false]);
+
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', [[
+                'variant_id' => $toggleableVariant->id,
+                'qty' => 4,
+                'price_type' => 'wholesale',
+            ]], [
+                'payment_method' => 'cash',
+                'draft_invoice_id' => $draft->id,
+            ])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'));
+
+        $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
+        $this->assertSame(50.0, (float) $toggleableVariant->fresh()->quantity);
+    }
+
+    public function test_pos_and_checkout_service_reject_duplicate_variant_ids(): void
+    {
+        $this->actingAs($this->user);
+
+        $limitedVariant = ProductVariant::factory()->withStock(5)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 20.00,
+        ]);
+
+        // Even when combined qty <= stock (2 + 2 <= 5), duplicate variant_id lines must be rejected
+        $withinStockDuplicates = [
+            ['variant_id' => $limitedVariant->id, 'qty' => 2, 'price_type' => 'retail'],
+            ['variant_id' => $limitedVariant->id, 'qty' => 2, 'price_type' => 'retail'],
+        ];
+
+        $overflowDuplicates = [
+            ['variant_id' => $limitedVariant->id, 'qty' => 4, 'price_type' => 'retail'],
+            ['variant_id' => $limitedVariant->id, 'qty' => 4, 'price_type' => 'retail'],
+        ];
+
+        // 1. Livewire POS boundary rejects duplicate variant_id lines via distinct rule
+        Livewire::test(PosTerminal::class)
+            ->call('processCheckout', $withinStockDuplicates, ['payment_method' => 'cash', 'shipping_cost' => 0])
+            ->assertNotDispatched('checkout-successful')
+            ->assertNotified(__('pos.checkout_failed'));
+
+        Livewire::test(PosTerminal::class)
+            ->call('holdCart', $overflowDuplicates, ['payment_method' => 'cash', 'shipping_cost' => 0])
+            ->assertNotDispatched('cart-held-successful')
+            ->assertNotified(__('pos.cart_hold_failed'));
+
+        $this->assertDatabaseCount('sale_invoices', 0);
+
+        // 2. Direct service holdCart() and checkout() reject duplicate variant_id lines cleanly
+        $metaDto = CheckoutMetaDataDTO::fromArray([
+            'store_id' => $this->store->id,
+            'company_id' => $this->company->id,
+            'payment_method' => 'cash',
+        ]);
+
+        foreach ([$withinStockDuplicates, $overflowDuplicates] as $payload) {
+            $cartDtos = array_map(fn (array $row): CartItemDTO => CartItemDTO::fromArray($row), $payload);
+
+            try {
+                PosCheckoutService::make()->holdCart($cartDtos, $metaDto);
+                $this->fail('Expected ValidationException when duplicate variant_id lines are passed to holdCart.');
+            } catch (ValidationException $e) {
+                $this->assertSame(__('sale_invoice.duplicate_barcode'), $e->validator->errors()->first('cart'));
+            }
+
+            try {
+                PosCheckoutService::make()->checkout($cartDtos, $metaDto, $this->user->id);
+                $this->fail('Expected ValidationException when duplicate variant_id lines are passed to checkout.');
+            } catch (ValidationException $e) {
+                $this->assertSame(__('sale_invoice.duplicate_barcode'), $e->validator->errors()->first('cart'));
+            }
+        }
+
+        $this->assertDatabaseCount('sale_invoices', 0);
+        $this->assertSame(5.0, (float) $limitedVariant->fresh()->quantity);
+
+        // 3. Fractional exact-stock checkout (0.3 against 0.300 stock) succeeds with single end-comparison rounding
+        $decimalUom = UnitOfMeasure::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'allow_decimals' => true,
+            'allowed_decimals' => 3,
+        ]);
+
+        $decimalVariant = ProductVariant::factory()->withStock(0.300)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $decimalUom->id,
+            'retail_price' => 100.00,
+        ]);
+
+        $exactDecimalInvoice = PosCheckoutService::make()->checkout([
+            CartItemDTO::fromArray(['variant_id' => $decimalVariant->id, 'qty' => 0.3, 'price_type' => 'retail']),
+        ], $metaDto, $this->user->id);
+
+        $this->assertSame(SaleInvoiceStatus::Finalized, $exactDecimalInvoice->status);
+        $this->assertSame(0.0, (float) $decimalVariant->fresh()->quantity);
     }
 }

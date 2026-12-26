@@ -147,6 +147,12 @@ class SaleInvoiceService
             $variant = $item->variant;
             $quantity = (float) $item->quantity;
 
+            if ($item->price_type === PriceType::Wholesale && ! $variant->wholesale_enabled) {
+                throw new \RuntimeException(__('sale_invoice.wholesale_not_enabled', [
+                    'item' => $variant->name() ?? $variant->full_qualified_name,
+                ]));
+            }
+
             // Assert Wholesale Minimum Quantity Threshold is Met
             if ($item->price_type === PriceType::Wholesale &&
                 $variant->hasWholesaleQtyThreshold() &&
@@ -319,6 +325,12 @@ class SaleInvoiceService
                         // todo translate this msg
                         "Variant [{$item->product_variant_id}] does not belong to store [{$invoice->store_id}]."
                     );
+                }
+
+                if ($item->price_type === PriceType::Wholesale && ! $variant->wholesale_enabled) {
+                    throw new \RuntimeException(__('sale_invoice.wholesale_not_enabled', [
+                        'item' => $variant->name() ?? $variant->full_qualified_name,
+                    ]));
                 }
 
                 // Record the stock-out movement via the immutable ledger

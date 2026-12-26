@@ -5,6 +5,7 @@ namespace App\Services;
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
 use App\DTOs\Pos\PosProductVariantDTO;
+use App\Enums\PriceType;
 use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SequenceType;
@@ -131,6 +132,17 @@ class PosCheckoutService
         ?int $draftInvoiceId = null,
         ?int $cashShiftId = null,
     ): SaleInvoice {
+        $seenVariantIds = [];
+        foreach ($cartItems as $item) {
+            if (isset($seenVariantIds[$item->variantId])) {
+                throw ValidationException::withMessages([
+                    'cart' => __('sale_invoice.duplicate_barcode'),
+                ]);
+            }
+
+            $seenVariantIds[$item->variantId] = true;
+        }
+
         /** @var User|null $user */
         $user = auth()->user();
 
@@ -187,7 +199,7 @@ class PosCheckoutService
             ]);
         }
 
-        $variantIds = array_unique(array_map(fn (CartItemDTO $item): int => $item->variantId, $cartItems));
+        $variantIds = array_keys($seenVariantIds);
         $variants = ProductVariant::whereIn('id', $variantIds)
             ->with('product')
             ->filterByStore($storeId)
@@ -215,8 +227,15 @@ class PosCheckoutService
             $quantity = $item->quantity;
             $priceType = $item->priceType;
 
-            // 1. Stock availability validation
-            if ($quantity > (float) $variant->quantity) {
+            if ($priceType === PriceType::Wholesale && ! $variant->wholesale_enabled) {
+                throw ValidationException::withMessages([
+                    'cart' => __('sale_invoice.wholesale_not_enabled', [
+                        'item' => $variant->full_qualified_name,
+                    ]),
+                ]);
+            }
+
+            if (round($quantity, 3) > round((float) $variant->quantity, 3)) {
                 throw ValidationException::withMessages([
                     'cart' => __('pos.insufficient_stock_error', [
                         'product' => $variant->full_qualified_name,

@@ -617,4 +617,61 @@ class SaleInvoiceServiceTest extends TestCase
         $this->assertSame(SaleInvoiceStatus::Finalized, $storeBDraft->fresh()->status);
         $this->assertNull($storeBDraft->fresh()->cash_shift_id);
     }
+
+    public function test_recalculate_totals_and_finalize_throw_when_wholesale_is_disabled(): void
+    {
+        $disabledVariant = ProductVariant::factory()->withStock(20)->create([
+            'company_id' => $this->variant->company_id,
+            'store_id' => $this->store->id,
+            'product_id' => $this->variant->product_id,
+            'uom_id' => $this->variant->uom_id,
+            'retail_price' => 30.00,
+            'wholesale_enabled' => false,
+            'wholesale_price' => null,
+            'wholesale_qty_threshold' => 0,
+        ]);
+
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $this->store->id,
+            'status' => SaleInvoiceStatus::Draft,
+            'payment_method' => PaymentMethod::Cash,
+            'created_by' => $this->user->id,
+        ]);
+
+        SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $disabledVariant->id,
+            'quantity' => 3.000,
+            'unit_price' => 0.0000,
+            'price_type' => PriceType::Wholesale,
+            'subtotal' => 0.00,
+            'line_total' => 0.00,
+        ]);
+
+        // 1. recalculateTotals() blocks wholesale when wholesale_enabled = false
+        try {
+            $this->service->recalculateTotals($invoice);
+            $this->fail('Expected RuntimeException in recalculateTotals() when wholesale_enabled is false.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(
+                __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->name()]),
+                $e->getMessage()
+            );
+        }
+
+        // 2. Direct finalize() on a stale draft also blocks wholesale when wholesale_enabled = false
+        try {
+            $this->service->finalize($invoice, SaleChannel::BackOffice, $this->user->id);
+            $this->fail('Expected RuntimeException in finalize() when wholesale_enabled is false.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(
+                __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->name()]),
+                $e->getMessage()
+            );
+        }
+
+        $this->assertSame(SaleInvoiceStatus::Draft, $invoice->fresh()->status);
+        $this->assertSame(20.0, (float) $disabledVariant->fresh()->quantity);
+    }
 }

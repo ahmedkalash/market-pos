@@ -760,7 +760,7 @@ class PosTerminal extends Page
             ],
             [
                 'cart' => ['required', 'array', 'min:1'],
-                'cart.*.variant_id' => ['required', 'integer', Rule::exists('product_variants', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
+                'cart.*.variant_id' => ['required', 'integer', 'distinct', Rule::exists('product_variants', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
                 'cart.*.qty' => ['required', 'numeric', 'gt:0'],
                 'cart.*.price_type' => ['required', Rule::enum(PriceType::class)],
                 'cart.*.discount_amount' => ['required_with:cart.*.discount_type', 'nullable', 'numeric', 'min:0'],
