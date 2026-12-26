@@ -360,7 +360,7 @@
                                             <span x-show="item.qty < item.wholesale_qty_threshold"
                                                   class="text-[10px] font-bold text-danger-600 bg-danger-50 border border-danger-200 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit animate-pulse">
                                                 <i class="ph ph-warning-circle text-xs"></i>
-                                                <span>{{ __('pos.wholesale_min_qty_error', ['product' => '', 'min' => '']) }} (<span x-text="item.wholesale_qty_threshold"></span>)</span>
+                                                <span>{{ __('pos.wholesale_min_qty_error') }} (<span x-text="item.wholesale_qty_threshold"></span>)</span>
                                             </span>
                                         </div>
                                     </template>
