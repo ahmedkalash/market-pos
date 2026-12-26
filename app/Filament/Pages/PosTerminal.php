@@ -59,7 +59,7 @@ class PosTerminal extends Page
      *
      * @var array<string, string>
      */
-    public const SHORTCUTS = [
+    public const array SHORTCUTS = [
         'barcode' => 'F2',
         'search' => 'F3',
         'clear_cart' => 'F4',
@@ -630,11 +630,27 @@ class PosTerminal extends Page
     }
 
     /**
-     * Atomically hold the active POS cart and fetch the selected draft invoice for rehydration.
+     * Hold the active POS cart and attempt to fetch a target held draft for rehydration.
      *
-     * ### Transaction Boundary: Delegated (Boundary: `delegated`)
-     * - **Manages Transaction:** Delegated to `PosCheckoutService::holdCart()`.
-     * - **Return:** Standardized RpcResponse envelope containing both the held invoice metadata and resumed draft data.
+     * ### Transaction Boundary & Two-Step Partial-Success Contract
+     * - **Step 1 — Hold Active Cart (`PosCheckoutService::holdCart()`):** Runs in its own
+     *   `DB::transaction()`. If holding fails (validation, stock, wholesale, or permission),
+     *   nothing is written and `RpcResponse::error(..., data: null)` is returned so Alpine keeps
+     *   the active cart intact on screen for correction.
+     * - **Step 2 — Resume Target Draft (`PosCheckoutService::getDraftInvoiceForRehydration()`):**
+     *   Runs only after Step 1 commits. Intentionally **not** wrapped in Step 1's transaction:
+     *   if `$resumeDraftId` was finalized or discarded concurrently, rolling back the cashier's
+     *   already-requested hold would be poor UX.
+     *
+     * ### Why `held_invoice_id` and `resumed_draft` Are Returned This Way
+     * - **`held_invoice_id` (present whenever Step 1 commits, even on Step 2 `success: false`):**
+     *   Because `success: false` alone cannot distinguish *"hold failed"* from *"hold succeeded,
+     *   resume failed"*, Alpine checks `data.held_invoice_id` to (1) trigger `printDraftSlip()` when
+     *   `shouldPrintHeldSlip` is enabled and (2) run `clearCart()` when Step 2 fails so the UI
+     *   does not retain a stale copy of the newly held draft.
+     * - **`resumed_draft` (array on full success, explicitly `null` on Step 2 failure):** Carries
+     *   the target draft's rehydrated payload (`id`, refreshed prices, live stock warnings) so
+     *   Alpine can swap it into the register via `applyDraftToCart()` in a single round-trip.
      *
      * @param  array<int, array{
      *     variant_id: int,
@@ -642,7 +658,7 @@ class PosTerminal extends Page
      *     price_type: string,
      *     discount_amount?: float|int|null,
      *     discount_type?: string|null
-     * }> $cartData Raw cart items payload from Alpine.js client.
+     * }>  $cartData  Raw cart items payload from Alpine.js client.
      * @param  array{
      *     store_id?: int|null,
      *     customer_id?: int|null,
@@ -661,9 +677,14 @@ class PosTerminal extends Page
      *         action_type?: string|null,
      *         notes?: string|null
      *     }>
-     * }  $metaData Checkout metadata payload from Alpine.js client.
+     * }  $metaData  Checkout metadata payload from Alpine.js client.
      * @param  int  $resumeDraftId  ID of the held draft invoice to rehydrate into the POS terminal.
-     * @return array<string, mixed>
+     * @return array{
+     *     success: bool,
+     *     data: array{resumed_draft: array<string, mixed>|null, held_invoice_id: int}|null,
+     *     message: ?string,
+     *     errors: array<string, array<int, string>>
+     * }
      */
     public function holdAndResumeDraft(array $cartData, array $metaData, int $resumeDraftId): array
     {
@@ -675,11 +696,18 @@ class PosTerminal extends Page
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
-        try {
-            if (! $this->storeId) {
-                throw new Exception(__('pos.select_store_first'));
-            }
+        if (! $this->storeId) {
+            $message = __('pos.select_store_first');
+            Notification::make()
+                ->danger()
+                ->title($message)
+                ->send();
 
+            return RpcResponse::error(message: $message);
+        }
+
+        // Step 1: Hold the active cart
+        try {
             $metaData['store_id'] = (int) $this->storeId;
             $metaData['company_id'] = (int) $this->user->company_id;
 
@@ -689,24 +717,17 @@ class PosTerminal extends Page
             $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
 
             $heldInvoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto);
-
-            Notification::make()
-                ->success()
-                ->title(__('pos.cart_held_success'))
-                ->body(__('pos.draft_invoice_created', ['number' => $heldInvoice->invoice_number]))
-                ->send();
-
-            $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();
-
-            $draftData = PosCheckoutService::make()->getDraftInvoiceForRehydration($resumeDraftId, (int) $this->storeId);
-
-            return RpcResponse::success(data: [
-                'resumed_draft' => $draftData,
-                'held_invoice_id' => $heldInvoice->id,
-                'held_invoice_number' => $heldInvoice->invoice_number,
-                'held_reference' => $heldInvoice->hold_reference,
-            ]);
         } catch (BusinessLogicException $e) {
+            Log::warning('POS Hold and Resume Hold Step Rejected', [
+                'company_id' => $this->user->company_id,
+                'store_id' => $this->storeId,
+                'user_id' => $this->user->id,
+                'draft_invoice_id' => $metaData['draft_invoice_id'] ?? null,
+                'resume_draft_id' => $resumeDraftId,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
             Notification::make()
                 ->danger()
                 ->title($e->getTitle())
@@ -725,15 +746,81 @@ class PosTerminal extends Page
 
             return RpcResponse::error(message: $errorMessage);
         } catch (Throwable $e) {
-            Log::error('POS Hold and Resume Draft Failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+            $this->logUnexpectedException('POS Hold and Resume Hold Step Failed', $e, [
+                'draft_invoice_id' => $metaData['draft_invoice_id'] ?? null,
+                'resume_draft_id' => $resumeDraftId,
+            ]);
 
             Notification::make()
                 ->danger()
                 ->title(__('pos.cart_hold_failed'))
+                ->body(__('pos.unexpected_error'))
+                ->send();
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
+        }
+
+        // Step 1 committed: notify and sync held Carts count immediately
+        Notification::make()
+            ->success()
+            ->title(__('pos.cart_held_success'))
+            ->body(__('pos.draft_invoice_created', ['number' => $heldInvoice->invoice_number]))
+            ->send();
+
+        $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();
+
+        // Step 2: Fetch the target draft; keep held_invoice_id in error data so Alpine clears the held cart.
+        try {
+            $draftData = PosCheckoutService::make()->getDraftInvoiceForRehydration($resumeDraftId, (int) $this->storeId);
+
+            return RpcResponse::success(data: [
+                'resumed_draft' => $draftData,
+                'held_invoice_id' => $heldInvoice->id,
+            ]);
+        } catch (BusinessLogicException $e) {
+            Log::warning('POS Hold and Resume Target Unavailable', [
+                'company_id' => $this->user->company_id,
+                'store_id' => $this->storeId,
+                'user_id' => $this->user->id,
+                'held_invoice_id' => $heldInvoice->id,
+                'resume_draft_id' => $resumeDraftId,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            // Warning (not danger) because Step 1 committed and the cashier's active cart is safely held.
+            Notification::make()
+                ->warning()
+                ->title($e->getTitle())
                 ->body($e->getMessage())
                 ->send();
 
-            return RpcResponse::error(message: $e->getMessage());
+            return RpcResponse::error(
+                message: $e->getMessage(),
+                data: [
+                    'resumed_draft' => null,
+                    'held_invoice_id' => $heldInvoice->id,
+                ]
+            );
+        } catch (Throwable $e) {
+            $this->logUnexpectedException('POS Hold and Resume Target Failed', $e, [
+                'held_invoice_id' => $heldInvoice->id,
+                'resume_draft_id' => $resumeDraftId,
+            ]);
+
+            Notification::make()
+                ->warning()
+                ->title(__('pos.draft_resume_failed'))
+                ->body(__('pos.unexpected_error'))
+                ->send();
+
+            return RpcResponse::error(
+                message: __('pos.unexpected_error'),
+                data: [
+                    'resumed_draft' => null,
+                    'held_invoice_id' => $heldInvoice->id,
+                ]
+            );
         }
     }
 

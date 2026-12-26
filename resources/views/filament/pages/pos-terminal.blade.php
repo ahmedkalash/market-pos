@@ -4376,14 +4376,26 @@
 
                     try {
                         const response = await this.$wire.holdAndResumeDraft(formattedCart, metaData, nextDraftId);
-                        if (!response || !response.success) {
-                            console.error('Failed to hold current cart and resume draft', response);
-                            this.playSound('error');
-                            return;
+                        // Non-null held_invoice_id means Step 1 (hold) committed, even if Step 2 (resume) failed.
+                        const heldInvoiceId = response?.data?.held_invoice_id ?? null;
+
+                        if (heldInvoiceId && this.shouldPrintHeldSlip) {
+                            this.printDraftSlip(heldInvoiceId);
+                            this.shouldPrintHeldSlip = false;
                         }
 
-                        if (this.shouldPrintHeldSlip && response.data?.held_invoice_id) {
-                            this.printDraftSlip(response.data.held_invoice_id);
+                        if (!response || !response.success) {
+                            if (heldInvoiceId) {
+                                // Step 1 committed while Step 2 failed: clear active cart to avoid duplicate drafts.
+                                this.clearCart();
+                                this.pendingResumeDraftId = null;
+                                this.playSound('warning');
+                            } else {
+                                // Step 1 failed: nothing was persisted, so keep active cart intact for correction.
+                                console.error('Failed to hold current cart and resume draft', response);
+                                this.playSound('error');
+                            }
+                            return;
                         }
 
                         this.applyDraftToCart(response.data?.resumed_draft);

@@ -134,8 +134,8 @@ interface PosTerminalWire {
     ): Promise<void>;
 
     /**
-     * Atomically hold the active POS cart and fetch the selected draft invoice for rehydration.
-     * Returns an RpcResponse envelope containing both the held invoice metadata and resumed draft data.
+     * Hold the active POS cart and attempt to fetch the selected draft invoice for rehydration.
+     * Returns an RpcResponse envelope containing held_invoice_id (when hold succeeded) and resumed_draft.
      */
     holdAndResumeDraft(
         cartData: Array<{
@@ -168,10 +168,8 @@ interface PosTerminalWire {
     ): Promise<{
         success: boolean;
         data: {
-            resumed_draft: Record<string, any>;
+            resumed_draft: Record<string, any> | null;
             held_invoice_id: number;
-            held_invoice_number: string;
-            held_reference?: string | null;
         } | null;
         message: string | null;
         errors: Record<string, string[]>;

@@ -3836,7 +3836,11 @@ class PosTerminalTest extends TestCase
 
         $this->assertTrue($response['success']);
         $this->assertNotNull($response['data']['held_invoice_id']);
-        $this->assertEquals('Active Cart Newly Held', $response['data']['held_reference']);
+        $this->assertDatabaseHas('sale_invoices', [
+            'id' => $response['data']['held_invoice_id'],
+            'status' => SaleInvoiceStatus::Draft->value,
+            'hold_reference' => 'Active Cart Newly Held',
+        ]);
         $this->assertEquals($draftB->id, $response['data']['resumed_draft']['id']);
         $this->assertEquals('Draft B Waiting For Resumption', $response['data']['resumed_draft']['hold_reference']);
         $this->assertEquals(5.0, (float) $response['data']['resumed_draft']['cart_items'][0]['qty']);
@@ -3868,8 +3872,64 @@ class PosTerminalTest extends TestCase
         $component = Livewire::test(PosTerminal::class);
         $response = $component->instance()->holdAndResumeDraft($cartA, $metaA, 999999);
 
+        // Partial success (Option 1): Cart A is preserved as a held draft even though target draft failed
         $this->assertFalse($response['success']);
         $this->assertStringContainsString(__('pos.draft_not_found_hint'), $response['message']);
+        $this->assertNotNull($response['data']['held_invoice_id']);
+        $this->assertNull($response['data']['resumed_draft']);
+
+        $this->assertSame(1, SaleInvoice::where('store_id', $this->store->id)->draft()->count());
+        $this->assertSame(1, $component->get('heldCartsCount'));
+        $this->assertDatabaseHas('sale_invoices', [
+            'id' => $response['data']['held_invoice_id'],
+            'status' => SaleInvoiceStatus::Draft->value,
+            'hold_reference' => 'Cart With Non-Existent Resume Target',
+        ]);
+    }
+
+    public function test_hold_and_resume_draft_keeps_held_cart_when_target_draft_was_already_finalized(): void
+    {
+        $this->actingAs($this->user);
+
+        // Finalize Draft B so it can no longer be resumed
+        $draftB = PosCheckoutService::make()->checkout(
+            [CartItemDTO::fromArray(['variant_id' => $this->variant->id, 'qty' => 1, 'price_type' => 'retail'])],
+            CheckoutMetaDataDTO::fromArray([
+                'store_id' => $this->store->id,
+                'company_id' => $this->company->id,
+                'payment_method' => 'cash',
+            ]),
+            $this->user->id
+        );
+
+        $cartA = [
+            [
+                'variant_id' => $this->variant->id,
+                'qty' => 2,
+                'price_type' => 'retail',
+            ],
+        ];
+
+        $metaA = [
+            'store_id' => $this->store->id,
+            'company_id' => $this->company->id,
+            'payment_method' => 'cash',
+            'hold_reference' => 'Cart A Preserved',
+        ];
+
+        $component = Livewire::test(PosTerminal::class);
+        $response = $component->instance()->holdAndResumeDraft($cartA, $metaA, $draftB->id);
+
+        $this->assertFalse($response['success']);
+        $this->assertSame(
+            __('pos.draft_already_settled_hint', ['key' => PosTerminal::SHORTCUTS['clear_cart']]),
+            $response['message']
+        );
+        $this->assertNotNull($response['data']['held_invoice_id']);
+        $this->assertNull($response['data']['resumed_draft']);
+
+        $this->assertSame(1, SaleInvoice::where('store_id', $this->store->id)->draft()->count());
+        $this->assertSame(1, $component->get('heldCartsCount'));
     }
 
     public function test_hold_and_resume_draft_fails_when_validation_fails(): void
@@ -3886,7 +3946,7 @@ class PosTerminalTest extends TestCase
         );
 
         $component = Livewire::test(PosTerminal::class);
-        // Empty cart triggers validation failure
+        // Empty cart triggers Step 1 validation failure -> returns null data and leaves only Draft B
         $response = $component->instance()->holdAndResumeDraft([], [
             'store_id' => $this->store->id,
             'company_id' => $this->company->id,
@@ -3894,6 +3954,8 @@ class PosTerminalTest extends TestCase
         ], $draftB->id);
 
         $this->assertFalse($response['success']);
+        $this->assertNull($response['data']);
+        $this->assertSame(1, SaleInvoice::where('store_id', $this->store->id)->draft()->count());
     }
 
     public function test_catalog_view_data_exposes_effective_minimum_price_for_non_negotiable_variants(): void
