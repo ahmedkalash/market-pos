@@ -13,6 +13,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\SoundType;
 use App\Exceptions\BusinessLogicException;
+use App\Exceptions\CashShiftException;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\CashShift;
 use App\Models\Customer;
@@ -31,7 +32,7 @@ use App\Services\UnitOfMeasureService;
 use App\Support\RpcResponse;
 use BackedEnum;
 use BezhanSalleh\LanguageSwitch\LanguageSwitch;
-use Exception;
+use Closure;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
@@ -261,43 +262,36 @@ class PosTerminal extends Page
      */
     public function changeStore(int $newStoreId): void
     {
-        try {
-            if (! static::canAccess() || ! $this->user->isCompanyLevel()) {
-                return; // Unauthorized or store-level users cannot switch stores
-            }
-            // Tenant boundary validation: Ensure the store belongs to the user's company
-            $storeExists = Store::query()
-                ->where('id', $newStoreId)
-                ->exists();
-            if (! $storeExists) {
-                Notification::make()
-                    ->danger()
-                    ->title(__('pos.store_not_found'))
-                    ->send();
-
-                $this->dispatchSound(SoundType::Error);
-
-                return;
-            }
-
-            session()->put($this->selectedStoreSessionKey(), $newStoreId);
-
-            $this->redirect(static::getUrl(), navigate: false);
-        } catch (Throwable $e) {
-            Log::error('POS Change Store Failed', [
-                'new_store_id' => $newStoreId,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.store_switch_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
+        if (! static::canAccess() || ! $this->user->isCompanyLevel()) {
+            return; // Unauthorized or store-level users cannot switch stores
         }
+
+        $this->runPosAction(
+            logLabel: 'POS Change Store',
+            failureTitle: __('pos.store_switch_failed'),
+            callback: function () use ($newStoreId): void {
+                // Tenant boundary validation: Ensure the store belongs to the user's company
+                $storeExists = Store::query()
+                    ->where('id', $newStoreId)
+                    ->exists();
+                if (! $storeExists) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('pos.store_not_found'))
+                        ->send();
+
+                    $this->dispatchSound(SoundType::Error);
+
+                    return;
+                }
+
+                session()->put($this->selectedStoreSessionKey(), $newStoreId);
+
+                $this->redirect(static::getUrl(), navigate: false);
+            },
+            requireStore: false,
+            context: ['new_store_id' => $newStoreId],
+        );
     }
 
     public function updatingSearch(): void
@@ -337,66 +331,59 @@ class PosTerminal extends Page
      */
     public function scanBarcode(string $barcode): array
     {
-        if (! $this->authorizeAction(['access_pos'], sendNotification: false)) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
-
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
-
         $service = BarcodeLookupService::make();
         $normalized = $service->normalize($barcode);
 
-        $validator = validator(
-            ['barcode' => $normalized],
-            ['barcode' => ['required', 'string', 'max:255']],
-            ['barcode.required' => __('pos.barcode_empty')]
+        return $this->runPosRpc(
+            logLabel: 'POS Scan Barcode',
+            permissions: ['access_pos'],
+            callback: function () use ($service, $normalized): array {
+                $validator = validator(
+                    ['barcode' => $normalized],
+                    ['barcode' => ['required', 'string', 'max:255']],
+                    ['barcode.required' => __('pos.barcode_empty')]
+                );
+
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
+
+                $result = $service->lookup($normalized, (int) $this->storeId);
+
+                return match ($result->status) {
+                    BarcodeScanStatus::Found => RpcResponse::success(data: [
+                        'status' => BarcodeScanStatus::Found->value,
+                        'barcode' => $result->barcode,
+                        'product' => PosProductVariantDTO::fromModel($result->variant)->toArray(),
+                    ]),
+                    BarcodeScanStatus::OutOfStock => RpcResponse::error(
+                        message: __('pos.barcode_out_of_stock', ['name' => $result->productName()]),
+                        data: [
+                            'status' => BarcodeScanStatus::OutOfStock->value,
+                            'barcode' => $result->barcode,
+                            'product_name' => $result->productName(),
+                            'stock' => $result->stock(),
+                        ]
+                    ),
+                    BarcodeScanStatus::Inactive => RpcResponse::error(
+                        message: __('pos.barcode_product_inactive', ['name' => $result->productName()]),
+                        data: [
+                            'status' => BarcodeScanStatus::Inactive->value,
+                            'barcode' => $result->barcode,
+                            'product_name' => $result->productName(),
+                        ]
+                    ),
+                    BarcodeScanStatus::NotFound => RpcResponse::error(
+                        message: __('pos.barcode_not_found', ['barcode' => $result->barcode]),
+                        data: [
+                            'status' => BarcodeScanStatus::NotFound->value,
+                            'barcode' => $result->barcode,
+                        ]
+                    ),
+                };
+            },
+            context: ['barcode' => $normalized],
         );
-
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
-
-        try {
-            $result = $service->lookup($normalized, (int) $this->storeId);
-
-            return match ($result->status) {
-                BarcodeScanStatus::Found => RpcResponse::success(data: [
-                    'status' => BarcodeScanStatus::Found->value,
-                    'barcode' => $result->barcode,
-                    'product' => PosProductVariantDTO::fromModel($result->variant)->toArray(),
-                ]),
-                BarcodeScanStatus::OutOfStock => RpcResponse::error(
-                    message: __('pos.barcode_out_of_stock', ['name' => $result->productName()]),
-                    data: [
-                        'status' => BarcodeScanStatus::OutOfStock->value,
-                        'barcode' => $result->barcode,
-                        'product_name' => $result->productName(),
-                        'stock' => $result->stock(),
-                    ]
-                ),
-                BarcodeScanStatus::Inactive => RpcResponse::error(
-                    message: __('pos.barcode_product_inactive', ['name' => $result->productName()]),
-                    data: [
-                        'status' => BarcodeScanStatus::Inactive->value,
-                        'barcode' => $result->barcode,
-                        'product_name' => $result->productName(),
-                    ]
-                ),
-                BarcodeScanStatus::NotFound => RpcResponse::error(
-                    message: __('pos.barcode_not_found', ['barcode' => $result->barcode]),
-                    data: [
-                        'status' => BarcodeScanStatus::NotFound->value,
-                        'barcode' => $result->barcode,
-                    ]
-                ),
-            };
-        } catch (Throwable $e) {
-            $this->logUnexpectedException('POS Scan Barcode Failed', $e, ['barcode' => $normalized]);
-
-            return RpcResponse::error(message: __('pos.unexpected_error'));
-        }
     }
 
     /**
@@ -440,79 +427,44 @@ class PosTerminal extends Page
             ? 'update_sale_invoice'
             : 'create_sale_invoice';
 
-        if (! $this->authorizeAction([$draftPermission, 'finalize_sale_invoice'], __('pos.checkout_failed'), dispatchErrorSound: true)) {
-            return;
-        }
+        $this->runPosAction(
+            logLabel: 'POS Checkout',
+            failureTitle: __('pos.checkout_failed'),
+            callback: function () use ($cartData, $metaData): void {
+                $metaData['store_id'] = $this->storeId;
+                $metaData['company_id'] = $this->user->company_id;
 
-        try {
-            if (! $this->storeId) {
-                throw new Exception(__('pos.select_store_first'));
-            }
+                $this->validateCheckoutPayload($cartData, $metaData);
 
-            $metaData['store_id'] = $this->storeId;
-            $metaData['company_id'] = $this->user->company_id;
+                $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
+                $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
 
-            $this->validateCheckoutPayload($cartData, $metaData);
+                $invoice = PosCheckoutService::make()->checkout($cartItems, $metaDto, $this->user->id);
 
-            $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
-            $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
+                Notification::make()
+                    ->success()
+                    ->title(__('pos.checkout_success'))
+                    ->send();
 
-            $invoice = PosCheckoutService::make()->checkout($cartItems, $metaDto, $this->user->id);
+                $this->heldCartsCount = $this->storeId
+                    ? SaleInvoice::query()->filterByStore($this->storeId)->draft()->count()
+                    : 0;
 
-            Notification::make()
-                ->success()
-                ->title(__('pos.checkout_success'))
-                ->send();
-
-            $this->heldCartsCount = $this->storeId
-                ? SaleInvoice::query()->filterByStore($this->storeId)->draft()->count()
-                : 0;
-
-            // Tell Alpine to reset the cart and show success modal
-            $this->dispatch('checkout-successful', [
-                'invoice_id' => $invoice->id,
-                'invoice_number' => $invoice->invoice_number,
-                'total' => (float) $invoice->total_amount,
-            ]);
-
-        } catch (BusinessLogicException $e) {
-            $this->refreshActiveShiftState();
-
-            Notification::make()
-                ->danger()
-                ->title($e->getTitle())
-                ->body($e->getMessage())
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
-
-            return;
-        } catch (ValidationException $e) {
-            $errorMessage = $e->validator->errors()->first();
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.checkout_failed'))
-                ->body($errorMessage)
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
-
-            return;
-        } catch (Throwable $e) {
-            Log::error('POS Checkout Failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.checkout_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
-
-            return;
-        }
-
+                // Tell Alpine to reset the cart and show success modal
+                $this->dispatch('checkout-successful', [
+                    'invoice_id' => $invoice->id,
+                    'invoice_number' => $invoice->invoice_number,
+                    'total' => (float) $invoice->total_amount,
+                ]);
+            },
+            permissions: [$draftPermission, 'finalize_sale_invoice'],
+            context: [
+                'draft_invoice_id' => $metaData['draft_invoice_id'] ?? null,
+                'payment_method' => $metaData['payment_method'] ?? null,
+                'cart_count' => count($cartData),
+            ],
+            onBusinessLogicException: fn () => $this->refreshActiveShiftState(),
+        );
     }
 
     /**
@@ -556,77 +508,43 @@ class PosTerminal extends Page
             ? 'update_sale_invoice'
             : 'create_sale_invoice';
 
-        if (! $this->authorizeAction([$draftPermission], __('pos.cart_hold_failed'), dispatchErrorSound: true)) {
-            return;
-        }
+        $this->runPosAction(
+            logLabel: 'POS Hold Cart',
+            failureTitle: __('pos.cart_hold_failed'),
+            callback: function () use ($cartData, $metaData): void {
+                $metaData['store_id'] = (int) $this->storeId;
+                $metaData['company_id'] = (int) $this->user->company_id;
 
-        try {
-            if (! $this->storeId) {
-                throw new Exception(__('pos.select_store_first'));
-            }
+                $this->validateCheckoutPayload($cartData, $metaData);
 
-            $metaData['store_id'] = (int) $this->storeId;
-            $metaData['company_id'] = (int) $this->user->company_id;
+                $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
+                $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
 
-            $this->validateCheckoutPayload($cartData, $metaData);
+                $invoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto);
 
-            $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
-            $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
+                Notification::make()
+                    ->success()
+                    ->title(__('pos.cart_held_success'))
+                    ->body(__('pos.draft_invoice_created', ['number' => $invoice->invoice_number]))
+                    ->send();
 
-            $invoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto);
+                $this->heldCartsCount = $this->storeId
+                    ? SaleInvoice::query()->filterByStore($this->storeId)->draft()->count()
+                    : 0;
 
-            Notification::make()
-                ->success()
-                ->title(__('pos.cart_held_success'))
-                ->body(__('pos.draft_invoice_created', ['number' => $invoice->invoice_number]))
-                ->send();
-
-            $this->heldCartsCount = $this->storeId
-                ? SaleInvoice::query()->filterByStore($this->storeId)->draft()->count()
-                : 0;
-
-            $this->dispatch('cart-held-successful', [
-                'invoice_id' => $invoice->id,
-                'invoice_number' => $invoice->invoice_number,
-                'hold_reference' => $invoice->hold_reference,
-                'total' => (float) $invoice->total_amount,
-            ]);
-
-        } catch (BusinessLogicException $e) {
-            Notification::make()
-                ->danger()
-                ->title($e->getTitle())
-                ->body($e->getMessage())
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
-
-            return;
-        } catch (ValidationException $e) {
-            $errorMessage = $e->validator->errors()->first();
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.cart_hold_failed'))
-                ->body($errorMessage)
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
-
-            return;
-        } catch (Throwable $e) {
-            Log::error('POS Hold Cart Failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.cart_hold_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            $this->dispatchSound(SoundType::Error);
-
-            return;
-        }
+                $this->dispatch('cart-held-successful', [
+                    'invoice_id' => $invoice->id,
+                    'invoice_number' => $invoice->invoice_number,
+                    'hold_reference' => $invoice->hold_reference,
+                    'total' => (float) $invoice->total_amount,
+                ]);
+            },
+            permissions: [$draftPermission],
+            context: [
+                'draft_invoice_id' => $metaData['draft_invoice_id'] ?? null,
+                'cart_count' => count($cartData),
+            ],
+        );
     }
 
     /**
@@ -696,14 +614,8 @@ class PosTerminal extends Page
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
-        if (! $this->storeId) {
-            $message = __('pos.select_store_first');
-            Notification::make()
-                ->danger()
-                ->title($message)
-                ->send();
-
-            return RpcResponse::error(message: $message);
+        if (! $this->hasActiveStore()) {
+            return RpcResponse::error(message: __('pos.select_store_first'));
         }
 
         // Step 1: Hold the active cart
@@ -933,67 +845,60 @@ class PosTerminal extends Page
      */
     public function createShippingDestination(array $data): array
     {
-        if (! $this->authorizeAction(['create_shipping_destination'], __('pos.operation_failed'))) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Create Shipping Destination',
+            permissions: ['create_shipping_destination'],
+            callback: function () use ($data): array {
+                $validator = validator(
+                    array_merge($data, ['store_id' => $this->storeId]),
+                    [
+                        'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('company_id', $this->user->company_id)],
+                        'name' => ['required', 'string', 'max:255'],
+                        'cost' => ['required', 'numeric', 'min:0'],
+                    ],
+                    [
+                        'store_id.required' => __('pos.select_store_first'),
+                        'store_id.exists' => __('pos.store_not_found'),
+                        'name.required' => __('pos.destination_name_required'),
+                        'cost.required' => __('pos.cost_required'),
+                        'cost.numeric' => __('pos.cost_must_be_number'),
+                        'cost.min' => __('pos.cost_must_be_positive'),
+                    ]
+                );
 
-        $validator = validator(
-            array_merge($data, ['store_id' => $this->storeId]),
-            [
-                'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('company_id', $this->user->company_id)],
-                'name' => ['required', 'string', 'max:255'],
-                'cost' => ['required', 'numeric', 'min:0'],
-            ],
-            [
-                'store_id.required' => __('pos.select_store_first'),
-                'store_id.exists' => __('pos.store_not_found'),
-                'name.required' => __('pos.destination_name_required'),
-                'cost.required' => __('pos.cost_required'),
-                'cost.numeric' => __('pos.cost_must_be_number'),
-                'cost.min' => __('pos.cost_must_be_positive'),
-            ]
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
+
+                $validated = $this->sanitizeValidatedInput($validator->validated());
+
+                $result = DB::transaction(function () use ($validated): array {
+                    $destination = ShippingDestination::create([
+                        'company_id' => $this->user->company_id,
+                        'store_id' => $validated['store_id'],
+                        'name' => $validated['name'],
+                        'cost' => (float) $validated['cost'],
+                        'is_active' => true,
+                    ]);
+
+                    return [
+                        'id' => $destination->id,
+                        'name' => $destination->name,
+                        'cost' => (float) $destination->cost,
+                    ];
+                });
+
+                $this->shippingDestinationList[] = $result;
+
+                Notification::make()
+                    ->title(__('pos.destination_created_successfully'))
+                    ->success()
+                    ->send();
+
+                return RpcResponse::success(data: $result);
+            },
+            requireStore: false,
         );
-
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
-
-        $validated = $this->sanitizeValidatedInput($validator->validated());
-
-        try {
-            $result = DB::transaction(function () use ($validated) {
-                $destination = ShippingDestination::create([
-                    'company_id' => $this->user->company_id,
-                    'store_id' => $validated['store_id'],
-                    'name' => $validated['name'],
-                    'cost' => (float) $validated['cost'],
-                    'is_active' => true,
-                ]);
-
-                return [
-                    'id' => $destination->id,
-                    'name' => $destination->name,
-                    'cost' => (float) $destination->cost,
-                ];
-            });
-
-            $this->shippingDestinationList[] = $result;
-
-            Notification::make()
-                ->title(__('pos.destination_created_successfully'))
-                ->success()
-                ->send();
-
-            return RpcResponse::success(data: $result);
-        } catch (Throwable $e) {
-            Log::error('POS Create Shipping Destination Failed', [
-                'store_id' => $this->storeId,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            return RpcResponse::error(message: $e->getMessage());
-        }
     }
 
     /**
@@ -1010,60 +915,53 @@ class PosTerminal extends Page
      */
     public function createCustomer(array $data): array
     {
-        if (! $this->authorizeAction(['create_customer'], __('pos.operation_failed'))) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
-
-        $validator = validator($data, [
-            'name' => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:255'],
-            'email' => ['nullable', 'email', 'max:255'],
-            'address' => ['nullable', 'string', 'max:65535'],
-        ]);
-
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
-
-        $validated = $this->sanitizeValidatedInput($validator->validated());
-
-        try {
-            $result = DB::transaction(function () use ($validated) {
-                $customer = Customer::create([
-                    'company_id' => $this->user->company_id,
-                    'name' => $validated['name'],
-                    'phone' => $validated['phone'] ?? null,
-                    'email' => $validated['email'] ?? null,
-                    'address' => $validated['address'] ?? null,
-                    'is_active' => true,
+        return $this->runPosRpc(
+            logLabel: 'POS Create Customer',
+            permissions: ['create_customer'],
+            callback: function () use ($data): array {
+                $validator = validator($data, [
+                    'name' => ['required', 'string', 'max:255'],
+                    'phone' => ['nullable', 'string', 'max:255'],
+                    'email' => ['nullable', 'email', 'max:255'],
+                    'address' => ['nullable', 'string', 'max:65535'],
                 ]);
 
-                return [
-                    'id' => $customer->id,
-                    'name' => $customer->name,
-                    'phone' => $customer->phone,
-                    'email' => $customer->email,
-                    'address' => $customer->address,
-                ];
-            });
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
 
-            $this->customerList[] = $result;
+                $validated = $this->sanitizeValidatedInput($validator->validated());
 
-            Notification::make()
-                ->title(__('pos.customer_created_successfully'))
-                ->success()
-                ->send();
+                $result = DB::transaction(function () use ($validated): array {
+                    $customer = Customer::create([
+                        'company_id' => $this->user->company_id,
+                        'name' => $validated['name'],
+                        'phone' => $validated['phone'] ?? null,
+                        'email' => $validated['email'] ?? null,
+                        'address' => $validated['address'] ?? null,
+                        'is_active' => true,
+                    ]);
 
-            return RpcResponse::success(data: $result);
-        } catch (Throwable $e) {
-            Log::error('POS Create Customer Failed', [
-                'company_id' => $this->user->company_id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
+                    return [
+                        'id' => $customer->id,
+                        'name' => $customer->name,
+                        'phone' => $customer->phone,
+                        'email' => $customer->email,
+                        'address' => $customer->address,
+                    ];
+                });
 
-            return RpcResponse::error(message: $e->getMessage());
-        }
+                $this->customerList[] = $result;
+
+                Notification::make()
+                    ->title(__('pos.customer_created_successfully'))
+                    ->success()
+                    ->send();
+
+                return RpcResponse::success(data: $result);
+            },
+            requireStore: false,
+        );
     }
 
     /**
@@ -1088,11 +986,7 @@ class PosTerminal extends Page
                 ->get(['id', 'name', 'action_type', 'amount', 'notes'])
                 ->toArray();
         } catch (Throwable $e) {
-            Log::error('POS Get Extra Item Presets Failed', [
-                'store_id' => $this->storeId,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
+            $this->logUnexpectedException('POS Get Extra Item Presets Failed', $e);
 
             Notification::make()
                 ->danger()
@@ -1113,44 +1007,22 @@ class PosTerminal extends Page
      */
     public function getHeldInvoices(?string $search = null): array
     {
-        if (! $this->authorizeAction(['access_pos'], __('pos.held_invoices_load_failed'))) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Get Held Invoices',
+            permissions: ['access_pos'],
+            callback: function () use ($search): array {
+                $heldInvoices = PosCheckoutService::make()->getHeldInvoices($this->storeId, $search);
 
-        if (! $this->storeId) {
-            $message = __('pos.select_store_first');
-            Notification::make()
-                ->danger()
-                ->title($message)
-                ->send();
+                if (blank($search)) {
+                    $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();
+                }
 
-            return RpcResponse::error($message);
-        }
-
-        try {
-            $heldInvoices = PosCheckoutService::make()->getHeldInvoices($this->storeId, $search);
-
-            if (blank($search)) {
-                $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();
-            }
-
-            return RpcResponse::success(data: $heldInvoices);
-        } catch (Throwable $e) {
-            Log::error('POS Get Held Invoices Failed', [
-                'store_id' => $this->storeId,
-                'search' => $search,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.held_invoices_load_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            return RpcResponse::error(message: $e->getMessage());
-        }
+                return RpcResponse::success(data: $heldInvoices);
+            },
+            failureTitle: __('pos.held_invoices_load_failed'),
+            notifyOnError: true,
+            context: ['search' => $search],
+        );
     }
 
     /**
@@ -1161,48 +1033,18 @@ class PosTerminal extends Page
      */
     public function fetchDraftInvoice(int $invoiceId): array
     {
-        if (! $this->authorizeAction(['access_pos'], __('pos.draft_resume_failed'))) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Fetch Draft Invoice',
+            permissions: ['access_pos'],
+            callback: function () use ($invoiceId): array {
+                $draftData = PosCheckoutService::make()->getDraftInvoiceForRehydration($invoiceId, $this->storeId);
 
-        try {
-            if (! $this->storeId) {
-                $message = __('pos.select_store_first');
-                Notification::make()
-                    ->danger()
-                    ->title($message)
-                    ->send();
-
-                return RpcResponse::error($message);
-            }
-
-            $draftData = PosCheckoutService::make()->getDraftInvoiceForRehydration($invoiceId, $this->storeId);
-
-            return RpcResponse::success(data: $draftData);
-        } catch (BusinessLogicException $e) {
-            Notification::make()
-                ->danger()
-                ->title(__('pos.draft_resume_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            Log::error('POS Fetch Draft Invoice Failed', [
-                'invoice_id' => $invoiceId,
-                'store_id' => $this->storeId,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.draft_resume_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            return RpcResponse::error(message: $e->getMessage());
-        }
+                return RpcResponse::success(data: $draftData);
+            },
+            failureTitle: __('pos.draft_resume_failed'),
+            notifyOnError: true,
+            context: ['invoice_id' => $invoiceId],
+        );
     }
 
     /**
@@ -1217,46 +1059,24 @@ class PosTerminal extends Page
      */
     public function discardDraftInvoice(int $invoiceId): array
     {
-        if (! $this->authorizeAction(['delete_sale_invoice'], __('pos.draft_discard_failed'))) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Discard Draft Invoice',
+            permissions: ['delete_sale_invoice'],
+            callback: function () use ($invoiceId): array {
+                PosCheckoutService::make()->discardDraftInvoice($invoiceId, $this->storeId);
+                $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();
 
-        try {
-            if (! $this->storeId) {
-                $message = __('pos.select_store_first');
                 Notification::make()
-                    ->danger()
-                    ->title($message)
+                    ->title(__('pos.held_cart_discarded'))
+                    ->success()
                     ->send();
 
-                return RpcResponse::error($message);
-            }
-
-            PosCheckoutService::make()->discardDraftInvoice($invoiceId, $this->storeId);
-            $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();
-
-            Notification::make()
-                ->title(__('pos.held_cart_discarded'))
-                ->success()
-                ->send();
-
-            return RpcResponse::success(data: ['invoice_id' => $invoiceId]);
-        } catch (Throwable $e) {
-            Log::error('POS Discard Draft Invoice Failed', [
-                'invoice_id' => $invoiceId,
-                'store_id' => $this->storeId,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            Notification::make()
-                ->danger()
-                ->title(__('pos.draft_discard_failed'))
-                ->body($e->getMessage())
-                ->send();
-
-            return RpcResponse::error(message: $e->getMessage());
-        }
+                return RpcResponse::success(data: ['invoice_id' => $invoiceId]);
+            },
+            failureTitle: __('pos.draft_discard_failed'),
+            notifyOnError: true,
+            context: ['invoice_id' => $invoiceId],
+        );
     }
 
     /**
@@ -1270,50 +1090,38 @@ class PosTerminal extends Page
      */
     public function getLocalizedCartLabels(array $variantIds): array
     {
-        if (! static::canAccess()) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Get Localized Cart Labels',
+            permissions: ['access_pos'],
+            callback: function () use ($variantIds): array {
+                $cleanIds = array_values(array_unique(array_filter(
+                    array_map('intval', $variantIds),
+                    fn (int $id): bool => $id > 0
+                )));
 
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
+                if ($cleanIds === []) {
+                    return RpcResponse::success(data: ['variants' => []]);
+                }
 
-        $cleanIds = array_values(array_unique(array_filter(
-            array_map('intval', $variantIds),
-            fn (int $id): bool => $id > 0
-        )));
+                $variants = ProductVariant::query()
+                    ->filterByStore((int) $this->storeId)
+                    ->whereIn('id', $cleanIds)
+                    ->with(['product', 'unitOfMeasure'])
+                    ->get()
+                    ->mapWithKeys(fn (ProductVariant $variant): array => [
+                        $variant->id => [
+                            'name' => $variant->full_qualified_name,
+                            'uom_name' => $variant->unitOfMeasure?->name ?? '',
+                            'allow_decimals' => (bool) ($variant->unitOfMeasure?->allow_decimals ?? false),
+                            'allowed_decimals' => $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
+                            'is_active' => $variant->isFullyActive(),
+                        ],
+                    ])
+                    ->all();
 
-        if ($cleanIds === []) {
-            return RpcResponse::success(data: ['variants' => []]);
-        }
-
-        try {
-            $variants = ProductVariant::query()
-                ->filterByStore((int) $this->storeId)
-                ->whereIn('id', $cleanIds)
-                ->with(['product', 'unitOfMeasure'])
-                ->get()
-                ->mapWithKeys(fn (ProductVariant $variant): array => [
-                    $variant->id => [
-                        'name' => $variant->full_qualified_name,
-                        'uom_name' => $variant->unitOfMeasure?->name ?? '',
-                        'allow_decimals' => (bool) ($variant->unitOfMeasure?->allow_decimals ?? false),
-                        'allowed_decimals' => $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
-                        'is_active' => $variant->isFullyActive(),
-                    ],
-                ])
-                ->all();
-
-            return RpcResponse::success(data: ['variants' => $variants]);
-        } catch (Throwable $e) {
-            Log::error('POS Get Localized Cart Labels Failed', [
-                'store_id' => $this->storeId,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            return RpcResponse::error(message: $e->getMessage());
-        }
+                return RpcResponse::success(data: ['variants' => $variants]);
+            },
+        );
     }
 
     /**
@@ -1324,61 +1132,42 @@ class PosTerminal extends Page
      */
     public function openCashShift(array $data): array
     {
-        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.open_shift_failed'), sendNotification: false)) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Open Cash Shift',
+            permissions: ['manage_own_cash_shift'],
+            callback: function () use ($data): array {
+                $validator = validator($data, [
+                    'opening_float' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:999999999.99'],
+                    'notes' => ['nullable', 'string', 'max:1000'],
+                ]);
 
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
 
-        $validator = validator($data, [
-            'opening_float' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:999999999.99'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
+                $validated = $this->sanitizeValidatedInput($validator->validated());
 
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
+                CashShiftService::make()->openShift(
+                    storeId: (int) $this->storeId,
+                    userId: (int) $this->user->id,
+                    openingFloat: (float) $validated['opening_float'],
+                    notes: $validated['notes'] ?? null,
+                );
 
-        $validated = $this->sanitizeValidatedInput($validator->validated());
+                $this->refreshActiveShiftState();
 
-        try {
-            CashShiftService::make()->openShift(
-                storeId: (int) $this->storeId,
-                userId: (int) $this->user->id,
-                openingFloat: (float) $validated['opening_float'],
-                notes: $validated['notes'] ?? null,
-            );
+                Notification::make()
+                    ->success()
+                    ->title(__('cash_shift.shift_opened_success'))
+                    ->send();
 
-            $this->refreshActiveShiftState();
-
-            Notification::make()
-                ->success()
-                ->title(__('cash_shift.shift_opened_success'))
-                ->send();
-
-            return RpcResponse::success(data: [
-                'shift' => $this->activeShift,
-                'movements' => $this->activeShiftMovements,
-            ]);
-        } catch (BusinessLogicException $e) {
-            $this->refreshActiveShiftState();
-
-            Log::warning('POS Open Cash Shift Conflict', [
-                'company_id' => $this->user->company_id,
-                'store_id' => $this->storeId,
-                'user_id' => $this->user->id,
-                'exception' => $e::class,
-                'message' => $e->getMessage(),
-            ]);
-
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            $this->logUnexpectedException('POS Open Cash Shift Failed', $e);
-
-            return RpcResponse::error(message: __('pos.unexpected_error'));
-        }
+                return RpcResponse::success(data: [
+                    'shift' => $this->activeShift,
+                    'movements' => $this->activeShiftMovements,
+                ]);
+            },
+            onBusinessLogicException: fn () => $this->refreshActiveShiftState(),
+        );
     }
 
     /**
@@ -1389,87 +1178,62 @@ class PosTerminal extends Page
      */
     public function recordCashMovement(array $data): array
     {
-        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.record_movement_failed'), sendNotification: false)) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        $shiftId = null;
+        $movementType = $data['type'] ?? null;
 
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
-
-        $validator = validator($data, [
-            'type' => ['required', Rule::enum(CashMovementType::class)],
-            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999.99'],
-            'reason' => ['required', 'string', 'max:255'],
-        ]);
-
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
-
-        $validated = $this->sanitizeValidatedInput($validator->validated());
-        $shift = null;
-
-        try {
-            $shift = CashShiftService::make()->getActiveShift(
-                storeId: (int) $this->storeId,
-                userId: (int) $this->user->id,
-            );
-
-            if (! $shift) {
-                $this->refreshActiveShiftState();
-
-                Log::warning('POS Record Cash Movement Conflict', [
-                    'company_id' => $this->user->company_id,
-                    'store_id' => $this->storeId,
-                    'user_id' => $this->user->id,
-                    'movement_type' => $validated['type'] ?? null,
-                    'message' => __('cash_shift.cannot_modify_closed_shift'),
+        return $this->runPosRpc(
+            logLabel: 'POS Record Cash Movement',
+            permissions: ['manage_own_cash_shift'],
+            callback: function () use ($data, &$shiftId, &$movementType): array {
+                $validator = validator($data, [
+                    'type' => ['required', Rule::enum(CashMovementType::class)],
+                    'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999.99'],
+                    'reason' => ['required', 'string', 'max:255'],
                 ]);
 
-                return RpcResponse::error(message: __('cash_shift.cannot_modify_closed_shift'));
-            }
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
 
-            CashShiftService::make()->recordMovement(
-                shift: $shift,
-                userId: (int) $this->user->id,
-                type: CashMovementType::from((string) $validated['type']),
-                amount: (float) $validated['amount'],
-                reason: (string) $validated['reason'],
-            );
+                $validated = $this->sanitizeValidatedInput($validator->validated());
+                $movementType = $validated['type'] ?? null;
 
-            $this->refreshActiveShiftState();
+                $shift = CashShiftService::make()->getActiveShift(
+                    storeId: (int) $this->storeId,
+                    userId: (int) $this->user->id,
+                );
 
-            Notification::make()
-                ->success()
-                ->title(__('cash_shift.movement_recorded_success'))
-                ->send();
+                if (! $shift) {
+                    throw CashShiftException::cannotModifyClosedShift();
+                }
 
-            return RpcResponse::success(data: [
-                'movements' => $this->activeShiftMovements,
-            ]);
-        } catch (BusinessLogicException $e) {
-            $this->refreshActiveShiftState();
+                $shiftId = $shift->id;
 
-            Log::warning('POS Record Cash Movement Conflict', [
-                'company_id' => $this->user->company_id,
-                'store_id' => $this->storeId,
-                'user_id' => $this->user->id,
-                'shift_id' => $shift?->id,
-                'movement_type' => $validated['type'] ?? null,
-                'exception' => $e::class,
-                'message' => $e->getMessage(),
-            ]);
+                CashShiftService::make()->recordMovement(
+                    shift: $shift,
+                    userId: (int) $this->user->id,
+                    type: CashMovementType::from((string) $validated['type']),
+                    amount: (float) $validated['amount'],
+                    reason: (string) $validated['reason'],
+                );
 
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            $this->logUnexpectedException('POS Record Cash Movement Failed', $e, [
-                'shift_id' => $shift?->id,
-                'movement_type' => $validated['type'] ?? null,
-            ]);
+                $this->refreshActiveShiftState();
 
-            return RpcResponse::error(message: __('pos.unexpected_error'));
-        }
+                Notification::make()
+                    ->success()
+                    ->title(__('cash_shift.movement_recorded_success'))
+                    ->send();
+
+                return RpcResponse::success(data: [
+                    'movements' => $this->activeShiftMovements,
+                ]);
+            },
+            context: [
+                'shift_id' => &$shiftId,
+                'movement_type' => &$movementType,
+            ],
+            onBusinessLogicException: fn () => $this->refreshActiveShiftState(),
+        );
     }
 
     /**
@@ -1480,89 +1244,61 @@ class PosTerminal extends Page
      */
     public function closeCashShift(array $data): array
     {
-        if (! $this->authorizeAction(['manage_own_cash_shift'], __('cash_shift.close_shift_failed'), sendNotification: false)) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        $shiftId = null;
 
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
-
-        $validator = validator($data, [
-            'actual_cash' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:999999999.99'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
-
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
-
-        $validated = $this->sanitizeValidatedInput($validator->validated());
-        $shift = null;
-
-        try {
-            $service = CashShiftService::make();
-
-            $shift = $service->getActiveShift(
-                storeId: (int) $this->storeId,
-                userId: (int) $this->user->id,
-            );
-
-            if (! $shift) {
-                $this->refreshActiveShiftState();
-
-                Log::warning('POS Close Cash Shift Conflict', [
-                    'company_id' => $this->user->company_id,
-                    'store_id' => $this->storeId,
-                    'user_id' => $this->user->id,
-                    'message' => __('cash_shift.shift_already_closed'),
+        return $this->runPosRpc(
+            logLabel: 'POS Close Cash Shift',
+            permissions: ['manage_own_cash_shift'],
+            callback: function () use ($data, &$shiftId): array {
+                $validator = validator($data, [
+                    'actual_cash' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:999999999.99'],
+                    'notes' => ['nullable', 'string', 'max:1000'],
                 ]);
 
-                return RpcResponse::error(message: __('cash_shift.shift_already_closed'));
-            }
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
 
-            $closedShift = $service->closeShift(
-                shift: $shift,
-                closedByUserId: (int) $this->user->id,
-                actualCash: (float) $validated['actual_cash'],
-                notes: $validated['notes'] ?? null,
-            );
+                $validated = $this->sanitizeValidatedInput($validator->validated());
+                $service = CashShiftService::make();
 
-            $this->refreshActiveShiftState();
+                $shift = $service->getActiveShift(
+                    storeId: (int) $this->storeId,
+                    userId: (int) $this->user->id,
+                );
 
-            $showSummary = $this->canViewShiftSummary;
-            $summary = $showSummary ? $service->getShiftBreakdown($closedShift) : null;
+                if (! $shift) {
+                    throw CashShiftException::shiftAlreadyClosed();
+                }
 
-            Notification::make()
-                ->success()
-                ->title(__('cash_shift.shift_closed_success'))
-                ->send();
+                $shiftId = $shift->id;
 
-            return RpcResponse::success(data: [
-                'shift_id' => $closedShift->id,
-                'show_summary' => $showSummary,
-                'summary' => $summary,
-            ]);
-        } catch (BusinessLogicException $e) {
-            $this->refreshActiveShiftState();
+                $closedShift = $service->closeShift(
+                    shift: $shift,
+                    closedByUserId: (int) $this->user->id,
+                    actualCash: (float) $validated['actual_cash'],
+                    notes: $validated['notes'] ?? null,
+                );
 
-            Log::warning('POS Close Cash Shift Conflict', [
-                'company_id' => $this->user->company_id,
-                'store_id' => $this->storeId,
-                'user_id' => $this->user->id,
-                'shift_id' => $shift?->id,
-                'exception' => $e::class,
-                'message' => $e->getMessage(),
-            ]);
+                $this->refreshActiveShiftState();
 
-            return RpcResponse::error(message: $e->getMessage());
-        } catch (Throwable $e) {
-            $this->logUnexpectedException('POS Close Cash Shift Failed', $e, [
-                'shift_id' => $shift?->id,
-            ]);
+                $showSummary = $this->canViewShiftSummary;
+                $summary = $showSummary ? $service->getShiftBreakdown($closedShift) : null;
 
-            return RpcResponse::error(message: __('pos.unexpected_error'));
-        }
+                Notification::make()
+                    ->success()
+                    ->title(__('cash_shift.shift_closed_success'))
+                    ->send();
+
+                return RpcResponse::success(data: [
+                    'shift_id' => $closedShift->id,
+                    'show_summary' => $showSummary,
+                    'summary' => $summary,
+                ]);
+            },
+            context: ['shift_id' => &$shiftId],
+            onBusinessLogicException: fn () => $this->refreshActiveShiftState(),
+        );
     }
 
     /**
@@ -1572,67 +1308,58 @@ class PosTerminal extends Page
      */
     public function lookupReturnableInvoice(string $invoiceNumber): array
     {
-        if (! $this->authorizeAction(['create_sale_return'], __('pos.return_lookup_failed'), sendNotification: false)) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
-
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
-
         $trimmed = trim($invoiceNumber);
 
-        $validator = validator(
-            ['invoice_number' => $trimmed],
-            ['invoice_number' => ['required', 'string', 'max:100']]
-        );
+        return $this->runPosRpc(
+            logLabel: 'POS Lookup Returnable Invoice',
+            permissions: ['create_sale_return'],
+            callback: function () use ($trimmed): array {
+                $validator = validator(
+                    ['invoice_number' => $trimmed],
+                    ['invoice_number' => ['required', 'string', 'max:100']]
+                );
 
-        if ($validator->fails()) {
-            return RpcResponse::fromValidator($validator);
-        }
+                if ($validator->fails()) {
+                    return RpcResponse::fromValidator($validator);
+                }
 
-        try {
-            $invoice = SaleInvoice::query()
-                ->with(['customer:id,name', 'store:id,name_en,name_ar'])
-                ->filterByStore((int) $this->storeId)
-                ->where('invoice_number', $trimmed)
-                ->first();
-
-            if (! $invoice && $this->user->isCompanyLevel()) {
                 $invoice = SaleInvoice::query()
                     ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                    ->filterByStore((int) $this->storeId)
                     ->where('invoice_number', $trimmed)
                     ->first();
-            }
 
-            if (! $invoice) {
-                return RpcResponse::error(
-                    message: __('pos.return_invoice_not_found', ['number' => $trimmed])
-                );
-            }
+                if (! $invoice && $this->user->isCompanyLevel()) {
+                    $invoice = SaleInvoice::query()
+                        ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                        ->where('invoice_number', $trimmed)
+                        ->first();
+                }
 
-            if ($invoice->isDraft()) {
-                return RpcResponse::error(
-                    message: __('pos.return_invoice_is_draft', ['number' => $invoice->invoice_number])
-                );
-            }
+                if (! $invoice) {
+                    return RpcResponse::error(
+                        message: __('pos.return_invoice_not_found', ['number' => $trimmed])
+                    );
+                }
 
-            if ($invoice->isFullyReturned()) {
-                return RpcResponse::error(
-                    message: __('pos.return_invoice_fully_returned', ['number' => $invoice->invoice_number])
-                );
-            }
+                if ($invoice->isDraft()) {
+                    return RpcResponse::error(
+                        message: __('pos.return_invoice_is_draft', ['number' => $invoice->invoice_number])
+                    );
+                }
 
-            return RpcResponse::success(data: [
-                'invoice' => $this->formatReturnableInvoicePayload($invoice),
-            ]);
-        } catch (Throwable $e) {
-            $this->logUnexpectedException('POS Lookup Returnable Invoice Failed', $e, [
-                'invoice_number' => $trimmed,
-            ]);
+                if ($invoice->isFullyReturned()) {
+                    return RpcResponse::error(
+                        message: __('pos.return_invoice_fully_returned', ['number' => $invoice->invoice_number])
+                    );
+                }
 
-            return RpcResponse::error(message: __('pos.unexpected_error'));
-        }
+                return RpcResponse::success(data: [
+                    'invoice' => $this->formatReturnableInvoicePayload($invoice),
+                ]);
+            },
+            context: ['invoice_number' => $trimmed],
+        );
     }
 
     /**
@@ -1642,34 +1369,26 @@ class PosTerminal extends Page
      */
     public function getRecentReturnableInvoices(): array
     {
-        if (! $this->authorizeAction(['create_sale_return'], __('pos.return_lookup_failed'), sendNotification: false)) {
-            return RpcResponse::error(message: __('pos.unauthorized_action'));
-        }
+        return $this->runPosRpc(
+            logLabel: 'POS Load Recent Returnable Invoices',
+            permissions: ['create_sale_return'],
+            callback: function (): array {
+                $invoices = SaleInvoice::query()
+                    ->filterByStore((int) $this->storeId)
+                    ->returnable()
+                    ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                    ->latest('finalized_at')
+                    ->limit(6)
+                    ->get()
+                    ->map(fn (SaleInvoice $invoice): array => $this->formatReturnableInvoicePayload($invoice))
+                    ->values()
+                    ->all();
 
-        if (! $this->storeId) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
-        }
-
-        try {
-            $invoices = SaleInvoice::query()
-                ->filterByStore((int) $this->storeId)
-                ->returnable()
-                ->with(['customer:id,name', 'store:id,name_en,name_ar'])
-                ->latest('finalized_at')
-                ->limit(6)
-                ->get()
-                ->map(fn (SaleInvoice $invoice): array => $this->formatReturnableInvoicePayload($invoice))
-                ->values()
-                ->all();
-
-            return RpcResponse::success(data: [
-                'invoices' => $invoices,
-            ]);
-        } catch (Throwable $e) {
-            $this->logUnexpectedException('POS Load Recent Returnable Invoices Failed', $e);
-
-            return RpcResponse::error(message: __('pos.unexpected_error'));
-        }
+                return RpcResponse::success(data: [
+                    'invoices' => $invoices,
+                ]);
+            },
+        );
     }
 
     /**
@@ -1746,6 +1465,190 @@ class PosTerminal extends Page
             fn (mixed $value): mixed => is_string($value) ? (blank($value) ? null : trim($value)) : $value,
             $validated
         );
+    }
+
+    /**
+     * Ensure an active store is selected, optionally dispatching a danger notification and error sound.
+     */
+    private function hasActiveStore(
+        ?string $title = null,
+        ?string $body = null,
+        bool $sendNotification = true,
+        bool $dispatchErrorSound = false,
+    ): bool {
+        if ($this->storeId) {
+            return true;
+        }
+
+        if ($sendNotification) {
+            $notification = Notification::make()
+                ->danger()
+                ->title($title ?? __('pos.select_store_first'));
+
+            if ($body !== null) {
+                $notification->body($body);
+            }
+
+            $notification->send();
+        }
+
+        if ($dispatchErrorSound) {
+            $this->dispatchSound(SoundType::Error);
+        }
+
+        return false;
+    }
+
+    /**
+     * Execute a void Livewire POS action with standardized authorization, store validation,
+     * conflict logging, and unexpected exception masking.
+     *
+     * @param  Closure(): void  $callback
+     * @param  array<int, string>  $permissions
+     * @param  array<string, mixed>  $context
+     * @param  ?Closure(BusinessLogicException): void  $onBusinessLogicException
+     */
+    private function runPosAction(
+        string $logLabel,
+        string $failureTitle,
+        Closure $callback,
+        array $permissions = [],
+        bool $requireStore = true,
+        array $context = [],
+        bool $dispatchErrorSound = true,
+        ?Closure $onBusinessLogicException = null,
+    ): void {
+        if (! $this->authorizeAction($permissions, $failureTitle, dispatchErrorSound: $dispatchErrorSound)) {
+            return;
+        }
+
+        if ($requireStore && ! $this->hasActiveStore($failureTitle, __('pos.select_store_first'), dispatchErrorSound: $dispatchErrorSound)) {
+            return;
+        }
+
+        try {
+            $callback();
+        } catch (BusinessLogicException $e) {
+            $this->handleBusinessLogicException($logLabel, $e, $context, $onBusinessLogicException);
+
+            Notification::make()
+                ->danger()
+                ->title($e->getTitle())
+                ->body($e->getMessage())
+                ->send();
+
+            if ($dispatchErrorSound) {
+                $this->dispatchSound(SoundType::Error);
+            }
+        } catch (ValidationException $e) {
+            Notification::make()
+                ->danger()
+                ->title($failureTitle)
+                ->body($e->validator->errors()->first())
+                ->send();
+
+            if ($dispatchErrorSound) {
+                $this->dispatchSound(SoundType::Error);
+            }
+        } catch (Throwable $e) {
+            $this->logUnexpectedException("{$logLabel} Failed", $e, $context);
+
+            Notification::make()
+                ->danger()
+                ->title($failureTitle)
+                ->body(__('pos.unexpected_error'))
+                ->send();
+
+            if ($dispatchErrorSound) {
+                $this->dispatchSound(SoundType::Error);
+            }
+        }
+    }
+
+    /**
+     * Execute a POS RPC method with standardized authorization, store validation,
+     * conflict logging, and unexpected exception masking.
+     *
+     * @param  array<int, string>  $permissions
+     * @param  Closure(): array<string, mixed>  $callback
+     * @param  array<string, mixed>  $context
+     * @param  ?Closure(BusinessLogicException): void  $onBusinessLogicException
+     * @return array<string, mixed>
+     */
+    private function runPosRpc(
+        string $logLabel,
+        array $permissions,
+        Closure $callback,
+        ?string $failureTitle = null,
+        bool $requireStore = true,
+        bool $notifyOnError = false,
+        array $context = [],
+        ?Closure $onBusinessLogicException = null,
+    ): array {
+        if (! $this->authorizeAction($permissions, $failureTitle, sendNotification: $notifyOnError)) {
+            return RpcResponse::error(message: __('pos.unauthorized_action'));
+        }
+
+        if ($requireStore && ! $this->hasActiveStore(sendNotification: $notifyOnError)) {
+            return RpcResponse::error(message: __('pos.select_store_first'));
+        }
+
+        try {
+            return $callback();
+        } catch (BusinessLogicException $e) {
+            $this->handleBusinessLogicException($logLabel, $e, $context, $onBusinessLogicException);
+
+            if ($notifyOnError) {
+                Notification::make()
+                    ->danger()
+                    ->title($failureTitle ?? $e->getTitle())
+                    ->body($e->getMessage())
+                    ->send();
+            }
+
+            return RpcResponse::error(message: $e->getMessage());
+        } catch (ValidationException $e) {
+            return RpcResponse::fromValidator($e->validator);
+        } catch (Throwable $e) {
+            $this->logUnexpectedException("{$logLabel} Failed", $e, $context);
+
+            if ($notifyOnError) {
+                Notification::make()
+                    ->danger()
+                    ->title($failureTitle ?? __('pos.operation_failed'))
+                    ->body(__('pos.unexpected_error'))
+                    ->send();
+            }
+
+            return RpcResponse::error(message: __('pos.unexpected_error'));
+        }
+    }
+
+    /**
+     * Run optional domain recovery callback and log conflict-level warnings with merged context.
+     *
+     * @param  array<string, mixed>  $context
+     * @param  ?Closure(BusinessLogicException): void  $onBusinessLogicException
+     */
+    private function handleBusinessLogicException(
+        string $logLabel,
+        BusinessLogicException $e,
+        array $context = [],
+        ?Closure $onBusinessLogicException = null,
+    ): void {
+        if ($onBusinessLogicException) {
+            $onBusinessLogicException($e);
+        }
+
+        if ($e->isConflict()) {
+            Log::warning("{$logLabel} Conflict", array_merge([
+                'company_id' => $this->user->company_id,
+                'store_id' => $this->storeId,
+                'user_id' => $this->user->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ], $e->context(), $context));
+        }
     }
 
     /**
