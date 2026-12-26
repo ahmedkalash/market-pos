@@ -13,6 +13,7 @@ use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\SaleInvoiceException;
 use App\Exceptions\SaleReturnException;
 use App\Models\CashShift;
 use App\Models\ProductVariant;
@@ -46,7 +47,7 @@ use Throwable;
  */
 class SaleInvoiceService
 {
-    public static function make(): self
+    public static function make(): static
     {
         return app(static::class);
     }
@@ -71,7 +72,7 @@ class SaleInvoiceService
      *   throws an exception, triggering an automatic rollback of all pending writes.
      * - **Concurrency:** Pessimistically locks (`lockForUpdate()`) the invoice row and all invoice items.
      *
-     * @throws \RuntimeException If wholesale threshold, non-negotiable status, or minimum price is breached.
+     * @throws SaleInvoiceException If wholesale threshold, non-negotiable status, or minimum price is breached.
      * @throws Throwable
      */
     public function recalculateTotals(SaleInvoice $invoice): void
@@ -96,7 +97,7 @@ class SaleInvoiceService
 
             // Enforce that the global discount does not push the invoice total below the absolute minimum
             if (round($totalBeforeTax, 2) < round($totalMinimumAllowed, 2)) {
-                throw new \RuntimeException(__('sale_invoice.invoice_discount_breaches_minimum_total'));
+                throw SaleInvoiceException::invoiceDiscountBreachesMinimumTotal();
             }
 
             $grandTotalDiscount = $totalItemsDiscount + $globalInvoiceDiscount;
@@ -134,6 +135,8 @@ class SaleInvoiceService
 
     /**
      * Pass 1: Line Item Calculation & Minimums
+     *
+     * @throws SaleInvoiceException
      */
     private function processLineItems(SaleInvoice $invoice): array
     {
@@ -148,19 +151,17 @@ class SaleInvoiceService
             $quantity = (float) $item->quantity;
 
             if ($item->price_type === PriceType::Wholesale && ! $variant->wholesale_enabled) {
-                throw new \RuntimeException(__('sale_invoice.wholesale_not_enabled', [
-                    'item' => $variant->name() ?? $variant->full_qualified_name,
-                ]));
+                throw SaleInvoiceException::wholesaleNotEnabled($variant->full_qualified_name);
             }
 
             // Assert Wholesale Minimum Quantity Threshold is Met
             if ($item->price_type === PriceType::Wholesale &&
                 $variant->hasWholesaleQtyThreshold() &&
                 $quantity < (float) $variant->wholesale_qty_threshold) {
-                throw new \RuntimeException(__('sale_invoice.wholesale_min_qty_breached', [
-                    'item' => $variant->name() ?? $variant->full_qualified_name,
-                    'min' => (float) $variant->wholesale_qty_threshold,
-                ]));
+                throw SaleInvoiceException::wholesaleMinQtyBreached(
+                    $variant->full_qualified_name,
+                    (float) $variant->wholesale_qty_threshold
+                );
             }
 
             $unitPrice = $variant->getBasePrice($item->price_type);
@@ -175,13 +176,13 @@ class SaleInvoiceService
             $unitDiscountValue = $item->monetary_unit_discount_amount;
 
             if ($unitDiscountValue > 0 && ! $isNegotiable) {
-                throw new \RuntimeException(__('sale_invoice.item_not_negotiable', ['item' => $variant->name()]));
+                throw SaleInvoiceException::itemNotNegotiable($variant->full_qualified_name);
             }
 
             // Assert Price Does not Go Below Minimum
             $unitPriceAfterUnitDiscount = $unitPrice - $unitDiscountValue;
             if ($unitDiscountValue > 0 && round($unitPriceAfterUnitDiscount, 2) < round($minPrice, 2)) {
-                throw new \RuntimeException(__('sale_invoice.item_below_minimum', ['item' => $variant->name(), 'min' => $minPrice]));
+                throw SaleInvoiceException::itemBelowMinimum($variant->full_qualified_name, $minPrice);
             }
 
             $lineTotalDiscount = $item->lineTotalDiscount();
@@ -270,7 +271,7 @@ class SaleInvoiceService
      *
      * @throws CashShiftException If back-office open shift is required and the finalizer has none open.
      * @throws InsufficientStockException If available stock is insufficient.
-     * @throws \RuntimeException If store boundary is violated or invoice has no items.
+     * @throws SaleInvoiceException If store boundary is violated, wholesale is disabled, or invoice has no items.
      * @throws Throwable
      */
     public function finalize(
@@ -301,7 +302,7 @@ class SaleInvoiceService
 
             // Guard: ensure the invoice actually has items or extra items before finalizing
             if ($invoice->items()->count() === 0 && $invoice->extraItems()->count() === 0) {
-                throw new \RuntimeException(__('sale_invoice.no_items_or_extras'));
+                throw SaleInvoiceException::noItemsOrExtras();
             }
 
             if ($channel === SaleChannel::BackOffice) {
@@ -321,16 +322,11 @@ class SaleInvoiceService
 
                 // Guard: ensure the variant actually belongs to the same store as the invoice
                 if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $invoice->store_id) {
-                    throw new \RuntimeException(
-                        // todo translate this msg
-                        "Variant [{$item->product_variant_id}] does not belong to store [{$invoice->store_id}]."
-                    );
+                    throw SaleInvoiceException::variantWrongStore((int) $item->product_variant_id, (int) $invoice->store_id);
                 }
 
                 if ($item->price_type === PriceType::Wholesale && ! $variant->wholesale_enabled) {
-                    throw new \RuntimeException(__('sale_invoice.wholesale_not_enabled', [
-                        'item' => $variant->name() ?? $variant->full_qualified_name,
-                    ]));
+                    throw SaleInvoiceException::wholesaleNotEnabled($variant->full_qualified_name);
                 }
 
                 // Record the stock-out movement via the immutable ledger
@@ -484,7 +480,7 @@ class SaleInvoiceService
      * - **Stock Impact:** Atomically records `MovementType::SaleReturn` stock-in ledger entries via `InventoryService`.
      *
      * @throws CashShiftException If back-office open shift or cash source rules are violated.
-     * @throws \RuntimeException If return quantities exceed original purchase or store boundary is violated.
+     * @throws SaleReturnException If return quantities exceed original purchase, items are missing, or store boundary is violated.
      * @throws Throwable
      */
     public function finalizeReturn(SaleReturnInvoice $return, ?int $userId = null): void
@@ -506,7 +502,7 @@ class SaleInvoiceService
             }
 
             if ($return->items()->count() === 0 && $return->extraItems()->count() === 0) {
-                throw new \RuntimeException(__('sale_return.no_items_or_extras'));
+                throw SaleReturnException::noItemsOrExtras();
             }
 
             // Intentional (D1): all sale returns (including POS F9 launches) follow back_office_require_open_shift under the 2-key model.
@@ -536,9 +532,7 @@ class SaleInvoiceService
 
                 // Guard: variant must belong to the return's store
                 if ((int) $variant->product->store_id !== (int) $return->store_id) {
-                    throw new \RuntimeException(
-                        "Variant [{$variant->id}] does not belong to store [{$return->store_id}]."
-                    );
+                    throw SaleReturnException::variantWrongStore((int) $variant->id, (int) $return->store_id);
                 }
 
                 $this->validateReturnLineQuantity($item);
@@ -629,29 +623,22 @@ class SaleInvoiceService
      * Note: The caller must eager load the `variant` relationship on the items
      * before calling this inside a loop to prevent N+1 query issues.
      *
-     * @throws \RuntimeException
+     * @throws SaleReturnException
      */
     private function validateReturnLineQuantity(SaleReturnInvoiceItem $item): void
     {
         $originalItem = $item->originalItem;
 
         if (! $originalItem) {
-            throw new \RuntimeException(
-                __('sale_return.missing_original_item', [
-                    'item_name' => $item->variant?->full_qualified_name ?? __('app.unknown_product'),
-                ])
-            );
+            throw SaleReturnException::missingOriginalItem($item->variant->full_qualified_name);
         }
 
         $remainingReturnable = $originalItem->getRemainingReturnableQuantity($item->id);
 
         if ((float) $item->quantity > $remainingReturnable) {
-
-            throw new \RuntimeException(
-                __('sale_return.exceeds_returnable_quantity_for_item', [
-                    'max' => $remainingReturnable,
-                    'item_name' => $item->variant?->full_qualified_name,
-                ])
+            throw SaleReturnException::exceedsReturnableQuantity(
+                $remainingReturnable,
+                $item->variant->full_qualified_name
             );
         }
     }

@@ -292,7 +292,7 @@ class SaleInvoiceServiceTest extends TestCase
 
         $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.wholesale_min_qty_breached', [
-            'item' => $wholesaleVariant->name(),
+            'item' => $wholesaleVariant->full_qualified_name,
             'min' => 10,
         ]));
 
@@ -656,7 +656,7 @@ class SaleInvoiceServiceTest extends TestCase
             $this->fail('Expected SaleInvoiceException in recalculateTotals() when wholesale_enabled is false.');
         } catch (SaleInvoiceException $e) {
             $this->assertSame(
-                __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->name()]),
+                __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->full_qualified_name]),
                 $e->getMessage()
             );
         }
@@ -667,7 +667,7 @@ class SaleInvoiceServiceTest extends TestCase
             $this->fail('Expected SaleInvoiceException in finalize() when wholesale_enabled is false.');
         } catch (SaleInvoiceException $e) {
             $this->assertSame(
-                __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->name()]),
+                __('sale_invoice.wholesale_not_enabled', ['item' => $disabledVariant->full_qualified_name]),
                 $e->getMessage()
             );
         }

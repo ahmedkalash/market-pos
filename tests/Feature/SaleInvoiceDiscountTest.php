@@ -129,7 +129,7 @@ class SaleInvoiceDiscountTest extends TestCase
         ]);
 
         $this->expectException(SaleInvoiceException::class);
-        $this->expectExceptionMessage(__('sale_invoice.item_below_minimum', ['item' => $this->variantNegotiable->name, 'min' => 80]));
+        $this->expectExceptionMessage(__('sale_invoice.item_below_minimum', ['item' => $this->variantNegotiable->full_qualified_name, 'min' => 80]));
 
         SaleInvoiceService::make()->recalculateTotals($invoice);
     }
@@ -152,7 +152,7 @@ class SaleInvoiceDiscountTest extends TestCase
         ]);
 
         $this->expectException(SaleInvoiceException::class);
-        $this->expectExceptionMessage(__('sale_invoice.item_not_negotiable', ['item' => $this->variantNonNegotiable->name]));
+        $this->expectExceptionMessage(__('sale_invoice.item_not_negotiable', ['item' => $this->variantNonNegotiable->full_qualified_name]));
 
         SaleInvoiceService::make()->recalculateTotals($invoice);
     }

@@ -206,7 +206,7 @@ class DomainExceptionContractsTest extends TestCase
 
         $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.item_not_negotiable', [
-            'item' => (string) $this->storeVariant->name(),
+            'item' => $this->storeVariant->full_qualified_name,
         ]));
         $service->recalculateTotals($nonNegInvoice);
     }

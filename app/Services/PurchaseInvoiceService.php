@@ -8,6 +8,7 @@ use App\Enums\MovementType;
 use App\Enums\PurchaseInvoiceStatus;
 use App\Enums\PurchaseReturnStatus;
 use App\Events\PurchaseReturnFinalized;
+use App\Exceptions\PurchaseInvoiceException;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
@@ -15,6 +16,7 @@ use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Handles the full transactional lifecycle of Purchase Invoices and Purchase Returns.
@@ -37,7 +39,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PurchaseInvoiceService
 {
-    public static function make(): self
+    public static function make(): static
     {
         return app(static::class);
     }
@@ -74,6 +76,7 @@ class PurchaseInvoiceService
     {
         DB::transaction(function () use ($invoice) {
             // Lock the invoice for update to prevent concurrent modifications
+            /** @var PurchaseInvoice $invoice */
             $invoice = PurchaseInvoice::with('items.variant.product.taxClass')
                 ->lockForUpdate()
                 ->findOrFail($invoice->id);
@@ -153,7 +156,7 @@ class PurchaseInvoiceService
      * - **Idempotency:** Re-checks status under pessimistic lock (`lockForUpdate()`); if already finalized, returns safely.
      * - **Stock Impact:** Atomically records `MovementType::Purchase` stock-in ledger entries via `InventoryService`.
      *
-     * @throws \RuntimeException If store boundaries are violated or invoice has no items.
+     * @throws PurchaseInvoiceException If store boundaries are violated or invoice has no items.
      * @throws Throwable
      */
     public function finalize(PurchaseInvoice $invoice): void
@@ -163,7 +166,7 @@ class PurchaseInvoiceService
             $invoice = PurchaseInvoice::query()->where('id', $invoice->id)->lockForUpdate()->firstOrFail();
             // todo: check if we need to lock the invoice items also to avoid concurrency issues like phantom reads or no consestant reads
             if ($invoice->items()->count() === 0 && $invoice->extraItems()->count() === 0) {
-                throw new \RuntimeException(__('purchase_invoice.no_items_or_extras'));
+                throw PurchaseInvoiceException::invoiceNoItemsOrExtras();
             }
 
             // Guard: re-check status inside the lock to prevent double-finalization
@@ -179,9 +182,7 @@ class PurchaseInvoiceService
 
                 // Guard: variant must belong to the invoice's store
                 if ((int) $variant->product->store_id != (int) $invoice->store_id) {
-                    throw new \RuntimeException(
-                        "Variant [{$variant->id}] does not belong to store [{$invoice->store_id}]."
-                    );
+                    throw PurchaseInvoiceException::invoiceVariantWrongStore((int) $variant->id, (int) $invoice->store_id);
                 }
 
                 // Update the variant's purchase_price BEFORE calling InventoryService
@@ -289,6 +290,7 @@ class PurchaseInvoiceService
     public function recalculateReturnTotals(PurchaseReturn $return): void
     {
         DB::transaction(function () use ($return) {
+            /** @var PurchaseReturn $return */
             $return = PurchaseReturn::query()->lockForUpdate()->findOrFail($return->id);
             $return->load('items.variant.product.taxClass');
 
@@ -361,7 +363,7 @@ class PurchaseInvoiceService
             }
 
             if ($return->items()->count() === 0 && $return->extraItems()->count() === 0) {
-                throw new \RuntimeException(__('purchase_return.no_items_or_extras'));
+                throw PurchaseInvoiceException::returnNoItemsOrExtras();
             }
 
             if ($return->original_invoice_id) {
@@ -377,9 +379,7 @@ class PurchaseInvoiceService
 
                 // Guard: variant must belong to the return's store
                 if ((int) $variant->product->store_id !== (int) $return->store_id) {
-                    throw new \RuntimeException(
-                        "Variant [{$variant->id}] does not belong to store [{$return->store_id}]."
-                    );
+                    throw PurchaseInvoiceException::returnVariantWrongStore((int) $variant->id, (int) $return->store_id);
                 }
 
                 // Guard: cannot return more than what remains un-returned on the original line or the current stock
@@ -451,7 +451,7 @@ class PurchaseInvoiceService
      * Validate that the return quantity on a line does not exceed the
      * remaining returnable quantity (original qty − already finalized return qty).
      *
-     * @throws \RuntimeException
+     * @throws PurchaseInvoiceException
      */
     private function validateReturnLineQuantity(PurchaseReturnItem $item): void
     {
@@ -465,11 +465,7 @@ class PurchaseInvoiceService
         $remainingReturnable = $originalItem->getRemainingReturnableQuantity($item->id);
 
         if ((float) $item->quantity > $remainingReturnable) {
-            throw new \RuntimeException(
-                __('purchase_return.exceeds_returnable_quantity', [
-                    'max' => $remainingReturnable,
-                ])
-            );
+            throw PurchaseInvoiceException::exceedsReturnableQuantity($remainingReturnable);
         }
     }
 }

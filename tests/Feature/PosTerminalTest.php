@@ -1129,7 +1129,7 @@ class PosTerminalTest extends TestCase
 
         $this->expectException(SaleInvoiceException::class);
         $this->expectExceptionMessage(__('sale_invoice.wholesale_min_qty_breached', [
-            'item' => $wholesaleVariant->name(),
+            'item' => $wholesaleVariant->full_qualified_name,
             'min' => 10,
         ]));
 
