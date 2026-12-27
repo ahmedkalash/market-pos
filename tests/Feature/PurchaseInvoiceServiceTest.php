@@ -599,4 +599,139 @@ class PurchaseInvoiceServiceTest extends TestCase
         $this->assertEquals(90, $returnItem->subtotal);
         $this->assertEquals(90, $returnItem->line_total);
     }
+
+    public function test_finalize_throws_invoice_variant_wrong_store_for_store_and_company_users_without_null_crash(): void
+    {
+        $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
+        $storeUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'is_active' => true,
+        ]);
+
+        Auth::logout();
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+        ]);
+        $otherVariant = ProductVariant::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+            'product_id' => $otherProduct->id,
+            'quantity' => 10,
+            'purchase_price' => 45.00,
+        ]);
+
+        $invoice = $this->createDraftInvoice();
+        $this->createItem($invoice->id, $otherVariant->id, 99.00, 3);
+
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+
+            // 1. Store-level user (BelongsToStore filters cross-store variant to null)
+            Auth::login($storeUser);
+            try {
+                PurchaseInvoiceService::make()->finalize($invoice);
+                $this->fail("Expected PurchaseInvoiceException::invoiceVariantWrongStore for store-level user in [{$locale}].");
+            } catch (PurchaseInvoiceException $e) {
+                $this->assertSame(__('purchase_invoice.finalize_failed'), $e->getTitle());
+                $this->assertSame(__('purchase_invoice.product_wrong_store'), $e->getMessage());
+                $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+            }
+
+            // 2. Company-level user ($variant->product->store_id !== $invoice->store_id)
+            Auth::login($this->user);
+            try {
+                PurchaseInvoiceService::make()->finalize($invoice);
+                $this->fail("Expected PurchaseInvoiceException::invoiceVariantWrongStore for company-level user in [{$locale}].");
+            } catch (PurchaseInvoiceException $e) {
+                $this->assertSame(__('purchase_invoice.finalize_failed'), $e->getTitle());
+                $this->assertSame(__('purchase_invoice.product_wrong_store'), $e->getMessage());
+                $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+            }
+        }
+
+        $this->assertSame(PurchaseInvoiceStatus::Draft, $invoice->fresh()->status);
+        $this->assertSame(10.0, (float) $otherVariant->fresh()->quantity);
+        $this->assertSame(45.0, (float) $otherVariant->fresh()->purchase_price);
+        $this->assertSame(0, InventoryMovement::query()->where('reference_id', $invoice->id)->where('reference_type', PurchaseInvoice::class)->count());
+    }
+
+    public function test_finalize_return_throws_return_variant_wrong_store_for_store_and_company_users_without_null_crash(): void
+    {
+        $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
+        $storeUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'is_active' => true,
+        ]);
+
+        Auth::logout();
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+        ]);
+        $otherVariant = ProductVariant::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+            'product_id' => $otherProduct->id,
+            'quantity' => 25,
+        ]);
+
+        $return = PurchaseReturn::create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+            'vendor_id' => $this->vendor->id,
+            'original_invoice_id' => null,
+            'status' => PurchaseReturnStatus::Draft,
+            'return_number' => 'PR-WRONG-STORE-1',
+            'returned_at' => now(),
+            'return_reason' => 'Cross-store test',
+        ]);
+
+        PurchaseReturnItem::create([
+            'purchase_return_id' => $return->id,
+            'original_item_id' => null,
+            'product_variant_id' => $otherVariant->id,
+            'quantity' => 2,
+            'unit_cost' => 50,
+            'unit_discount_amount' => 0,
+            'unit_prorated_global_discount' => 0,
+            'effective_unit_refund' => 50,
+            'subtotal' => 100,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 100,
+        ]);
+
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+
+            // 1. Store-level user (BelongsToStore filters cross-store variant to null)
+            Auth::login($storeUser);
+            try {
+                PurchaseInvoiceService::make()->finalizeReturn($return, $storeUser->id);
+                $this->fail("Expected PurchaseInvoiceException::returnVariantWrongStore for store-level user in [{$locale}].");
+            } catch (PurchaseInvoiceException $e) {
+                $this->assertSame(__('purchase_return.finalize_failed'), $e->getTitle());
+                $this->assertSame(__('purchase_return.product_wrong_store'), $e->getMessage());
+                $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+            }
+
+            // 2. Company-level user ($variant->product->store_id !== $return->store_id)
+            Auth::login($this->user);
+            try {
+                PurchaseInvoiceService::make()->finalizeReturn($return, $this->user->id);
+                $this->fail("Expected PurchaseInvoiceException::returnVariantWrongStore for company-level user in [{$locale}].");
+            } catch (PurchaseInvoiceException $e) {
+                $this->assertSame(__('purchase_return.finalize_failed'), $e->getTitle());
+                $this->assertSame(__('purchase_return.product_wrong_store'), $e->getMessage());
+                $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+            }
+        }
+
+        $this->assertSame(PurchaseReturnStatus::Draft, $return->fresh()->status);
+        $this->assertSame(25.0, (float) $otherVariant->fresh()->quantity);
+        $this->assertSame(0, InventoryMovement::query()->where('reference_id', $return->id)->where('reference_type', PurchaseReturn::class)->count());
+    }
 }

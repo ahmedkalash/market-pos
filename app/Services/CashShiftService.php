@@ -491,6 +491,6 @@ class CashShiftService
             ]);
 
             return $lockedShift->fresh(['store', 'user', 'closedBy']);
-        });
+        }, 3);
     }
 }

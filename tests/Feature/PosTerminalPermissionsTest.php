@@ -260,7 +260,8 @@ class PosTerminalPermissionsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Manager Discard Test',
-            ])
+            ]),
+            $manager->id
         );
 
         $component = Livewire::test(PosTerminal::class);
@@ -284,7 +285,8 @@ class PosTerminalPermissionsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Protected Draft',
-            ])
+            ]),
+            $posViewer->id
         );
 
         $cart = [[
@@ -369,7 +371,8 @@ class PosTerminalPermissionsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Existing Draft',
-            ])
+            ]),
+            $createOnlyUser->id
         );
 
         $cart = [[

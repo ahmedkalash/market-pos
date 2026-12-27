@@ -1683,7 +1683,7 @@ class PosTerminalTest extends TestCase
             globalDiscountAmount: 5.00
         );
 
-        $invoice = PosCheckoutService::make()->holdCart($cartItems, $metaData);
+        $invoice = PosCheckoutService::make()->holdCart($cartItems, $metaData, $this->user->id);
 
         $this->assertNotNull($invoice);
         $this->assertEquals(SaleInvoiceStatus::Draft, $invoice->status);
@@ -2702,7 +2702,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Other Store Draft',
-            ])
+            ]),
+            $otherUser->id
         );
         $this->actingAs($this->user);
 
@@ -2935,7 +2936,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Stock Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         // Later, physical stock drops to 2 (e.g. sold elsewhere)
@@ -3153,7 +3155,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Protected Store B',
-            ])
+            ]),
+            $otherUser->id
         );
         $this->actingAs($this->user);
 
@@ -3186,7 +3189,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Table VIP 99',
-            ])
+            ]),
+            $this->user->id
         );
 
         $response = $this->get("/print/invoice/sale_invoice/{$invoice->id}");
@@ -3374,7 +3378,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Schema Contract Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         $component = Livewire::test(PosTerminal::class);
@@ -3415,7 +3420,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Concurrent Cashier Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         $draftId = $invoice->id;
@@ -3458,7 +3464,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Concurrent Hold Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         $draftId = $invoice->id;
@@ -3494,7 +3501,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Already Finalized Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         // Simulate another cashier finalizing the draft (row still exists, but status is Finalized)
@@ -3542,7 +3550,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Store A Draft',
-            ])
+            ]),
+            $this->user->id
         );
 
         // Cashier user assigned to Store B
@@ -3569,7 +3578,12 @@ class PosTerminalTest extends TestCase
                 'draft_invoice_id' => $draftStoreA->id,
                 'shipping_cost' => 0,
             ])
-            ->assertNotified(__('pos.draft_not_found'))
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.checkout_failed'))
+                    ->body(__('pos.draft_not_found'))
+            )
             ->assertNotDispatched('draft-unlinked')
             ->assertNotDispatched('checkout-successful');
 
@@ -3600,7 +3614,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Store A Isolation Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         $userStoreB = User::factory()->create([
@@ -3625,7 +3640,12 @@ class PosTerminalTest extends TestCase
                 'draft_invoice_id' => $draftStoreA->id,
                 'shipping_cost' => 0,
             ])
-            ->assertNotified(__('pos.draft_not_found'))
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.cart_hold_failed'))
+                    ->body(__('pos.draft_not_found'))
+            )
             ->assertNotDispatched('draft-unlinked')
             ->assertNotDispatched('cart-held-successful');
 
@@ -3647,7 +3667,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Collision Block Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         // Finalize by another cashier
@@ -3726,7 +3747,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Dynamic Price Verification',
-            ])
+            ]),
+            $this->user->id
         );
 
         // 2. Retail price is updated to 35.00
@@ -3766,7 +3788,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Store A Held Cart',
-            ])
+            ]),
+            $this->user->id
         );
 
         Livewire::test(PosTerminal::class)
@@ -3806,7 +3829,8 @@ class PosTerminalTest extends TestCase
                 'customer_id' => $customer->id,
                 'payment_method' => 'card',
                 'hold_reference' => 'Draft B Waiting For Resumption',
-            ])
+            ]),
+            $this->user->id
         );
 
         $this->assertEquals(1, SaleInvoice::where('store_id', $this->store->id)->draft()->count());
@@ -3939,7 +3963,8 @@ class PosTerminalTest extends TestCase
                 'store_id' => $this->store->id,
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
-            ])
+            ]),
+            $this->user->id
         );
 
         $component = Livewire::test(PosTerminal::class);
@@ -4011,7 +4036,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Non-Negotiable Draft Rehydration Test',
-            ])
+            ]),
+            $this->user->id
         );
 
         $rehydrated = PosCheckoutService::make()->getDraftInvoiceForRehydration($draft->id, $this->store->id);
@@ -4404,7 +4430,8 @@ class PosTerminalTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
                 'hold_reference' => 'Inactive Later Draft',
-            ])
+            ]),
+            $this->user->id
         );
 
         // Manager deactivates the variant after the draft was parked
@@ -4487,7 +4514,8 @@ class PosTerminalTest extends TestCase
                 'store_id' => $this->store->id,
                 'company_id' => $this->company->id,
                 'payment_method' => 'cash',
-            ])
+            ]),
+            $this->user->id
         );
 
         $toggleableVariant->update(['wholesale_enabled' => false]);
@@ -4555,7 +4583,7 @@ class PosTerminalTest extends TestCase
             $cartDtos = array_map(fn (array $row): CartItemDTO => CartItemDTO::fromArray($row), $payload);
 
             try {
-                PosCheckoutService::make()->holdCart($cartDtos, $metaDto);
+                PosCheckoutService::make()->holdCart($cartDtos, $metaDto, $this->user->id);
                 $this->fail('Expected ValidationException when duplicate variant_id lines are passed to holdCart.');
             } catch (ValidationException $e) {
                 $this->assertSame(__('sale_invoice.duplicate_barcode'), $e->validator->errors()->first('cart'));

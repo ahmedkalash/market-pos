@@ -149,6 +149,18 @@ Feature
       - **Active/Inactive Status:** A toggle to disable unused units from appearing in dropdowns without deleting them and breaking historical records.
  
 — [ ] POS Terminal
+        - [v1.1] **Customer Scaling Optimization (`$customerList` On-Demand Search — Audit `2.3.6`):**
+          - **Current Behavior:** `ManagesPosStoreAndCatalog.php` (`#L50`, `#L391`, `#L430-L435`) loads all active company customers into the `#[Locked] public array $customerList = []` Livewire property on mount and store change, serializing the entire customer directory on every Livewire request while `pos-terminal.blade.php` (`#L198`) filters client-side.
+          - **Planned Fix for v1.1:**
+            - Replace full-table hydration with a bounded initial slice (e.g., recent/top 30–50 active customers) plus an on-demand `searchCustomers(string $query = ''): array` RPC (`runPosRpc(..., notifyOnError: false)`, `->limit(30)` matching `name` or `phone` under `BelongsToCompany` + `->active()`).
+            - Debounce Alpine's customer search input (~300ms) to call `searchCustomers()`, keeping `selectedCustomerId` / `selectedCustomerName` as the active selection source of truth (including draft rehydration) and updating Alpine directly when `createCustomer()` succeeds.
+            - Verify `(company_id, is_active, name)` / `phone` indexes on `customers` for fast `LIKE` lookups.
+        - [v1.1] **Refactor & Clean Code Standard for `PosTerminal` (including `HandlesPosCheckoutAndDrafts` Deduplication):**
+          - Perform a dedicated refactoring and clean-code standardization pass across `PosTerminal` traits (`app/Filament/Concerns/PosTerminal/*`) and Blade/Alpine (`resources/views/filament/pages/pos-terminal.blade.php`).
+          - Specifically extract the non-breaking inline duplication remaining inside `HandlesPosCheckoutAndDrafts.php` (`processCheckout()`, `holdCart()`, and Step 1 of `holdAndResumeDraft()`):
+            - `resolveCheckoutDraftPermission(array $metaData): string` — deduplicate the `'update_sale_invoice'` vs `'create_sale_invoice'` ternary.
+            - `buildValidatedCheckoutPayloads(array $cartData, array $metaData): array` — unify `(int) $this->storeId` / `(int) $this->user->company_id` injection, `validateCheckoutPayload()`, and `CartItemDTO` + `CheckoutMetaDataDTO` hydration (fixing missing `(int)` casts in `processCheckout()`).
+            - `refreshHeldCartsCount(): void` & `notifyHeldCartSuccess(...)` — unify `$heldCartsCount` refresh and `pos.cart_held_success` toast dispatch.
         - [Future_Version] Hotkeys: The cashier interface must be fully navigable via full keyboard shortcuts (F-keys, arrows, Enter) without ever touching a mouse.
         - [Future_Version] Performance Optimization - (Future Version):
                 In product search like [`PosTerminal`](./../app/Filament/Pages/PosTerminal.php#448)The combined `OR` condition between `fullNameSearch` and `barcodes` forces MySQL into full-table scans.

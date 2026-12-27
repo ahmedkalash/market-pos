@@ -180,6 +180,7 @@ return [
     'hold_cart' => 'Hold Cart',
     'hold_cart_tooltip' => 'Save active cart as a draft invoice and clear register (:key)',
     'draft_invoice_created' => 'Draft invoice #:number created',
+    'draft_invoice_updated' => 'Draft invoice #:number updated',
     'checkout_title' => 'Checkout',
     'payment_method' => 'Payment Method',
     'payment_cash' => 'Cash',

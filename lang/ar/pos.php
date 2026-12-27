@@ -180,6 +180,7 @@ return [
     'hold_cart' => 'تعليق السلة',
     'hold_cart_tooltip' => 'حفظ السلة الحالية كفاتورة مسودة وإفراغ الصندوق (:key)',
     'draft_invoice_created' => 'تم إنشاء فاتورة مسودة رقم :number',
+    'draft_invoice_updated' => 'تم تحديث الفاتورة المسودة رقم :number',
     'checkout_title' => 'إتمام عملية الدفع',
     'payment_method' => 'طريقة الدفع',
     'payment_cash' => 'نقدي',

@@ -795,19 +795,19 @@ Validates the entire payload strictly against the active tenant and store:
 - `cart.*.variant_id`: exists in `product_variants` where `company_id = $companyId` AND `store_id = $storeId`
 - `cart.*.qty`: required numeric `gt:0`
 - `cart.*.price_type`: required `Rule::enum(PriceType::class)`
-- `cart.*.discount_amount`: `required_with:cart.*.discount_type`, nullable numeric `min:0`
+- `cart.*.discount_amount`: `required_with:cart.*.discount_type`, nullable numeric `min:0`, `max:999999999.99` (`max:100` when `discount_type === 'percentage'`)
 - `cart.*.discount_type`: `required_with:cart.*.discount_amount`, nullable `Rule::enum(DiscountType::class)`
-- `meta.store_id`: required, `Rule::in([$storeId])`, exists in `stores` for `$companyId`
+- `meta.store_id`: required, `Rule::in([$storeId])`, exists in active `stores` (`is_active = true`) for `$companyId`
 - `meta.company_id`: required, `Rule::in([$companyId])`, exists in `companies`
 - `meta.customer_id`: nullable, exists in `customers` for `$companyId`
 - `meta.payment_method`: required `Rule::enum(PaymentMethod::class)`
-- `meta.global_discount_amount` / `global_discount_type`: mutually `required_with`, numeric `min:0` / enum
+- `meta.global_discount_amount` / `global_discount_type`: mutually `required_with`, numeric `min:0`, `max:999999999.99` (`max:100` when `global_discount_type === 'percentage'`) / enum
 - `meta.shipping_destination_id`: nullable, exists in `shipping_destinations` for `$companyId` & `$storeId`
-- `meta.shipping_cost`: nullable numeric `min:0`
+- `meta.shipping_cost`: nullable numeric `min:0`, `max:999999999.99`
 - `meta.shipping_address`: nullable string `max:65535`
-- `meta.draft_invoice_id`: nullable, exists in `sale_invoices` for `$companyId`
+- `meta.draft_invoice_id`: nullable, exists in `sale_invoices` for `$companyId` & `$storeId`
 - `meta.hold_reference`: nullable string `max:255`
-- `meta.extra_items`: nullable array; each has required `name` (`max:255`), required `amount` (`numeric`, `min:0`), required `action_type` (`Rule::enum(ExtraItemActionType::class)`), nullable `notes` (`max:65535`)
+- `meta.extra_items`: nullable array; each has required `name` (`max:255`), required `amount` (`numeric`, `gt:0`, `max:999999999.99`), required `action_type` (`Rule::enum(ExtraItemActionType::class)`), nullable `notes` (`max:65535`)
 
 ### 9.4 Server Execution & Client Completion
 
@@ -819,9 +819,9 @@ Validates the entire payload strictly against the active tenant and store:
 
 ## 10. POS Held Carts / Draft Parking Lifecycle
 
-- **Hold Cart (`F8`):** Opens `holdCart` modal with optional `hold_reference` (`max:255`). Supports **Hold Only (`Enter`)** and **Hold & Print Slip** (if `canPrintReceipt`). Calls `PosCheckoutService::holdCart()`:
-  - Validates cart stock availability under `lockForUpdate()`.
-  - Saves or updates the Draft (`status = draft`), deletes & recreates items/extras on update, and runs `SaleInvoiceService::recalculateTotals()`.
+- **Hold Cart (`F8`):** Opens `holdCart` modal with optional `hold_reference` (`max:255`). Supports **Hold Only (`Enter`)** and **Hold & Print Slip** (if `canPrintReceipt`). Calls `PosCheckoutService::holdCart($cartData, $metaData, $userId)`:
+  - Validates cart stock availability without acquiring `FOR UPDATE` row locks on `product_variants` (`lockVariants: false`).
+  - Saves or updates the Draft (`status = draft`, `created_by = $userId`), deletes & recreates items/extras on update, and runs `SaleInvoiceService::recalculateTotals()`.
   - **Does NOT deduct stock** and **does NOT require an open cash shift** (see S5).
 - **Held Carts List (`F6` / `Alt+H`):** Badge shows `heldCartsCount` (total Draft sale invoices in the active store). `getHeldInvoices()` returns up to **50** latest drafts with server-side search across:
   - `hold_reference`

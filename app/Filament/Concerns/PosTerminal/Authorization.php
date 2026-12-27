@@ -17,11 +17,7 @@ trait Authorization
         /** @var User|null $user */
         $user = Auth::user();
 
-        if (! $user || ! $user->can('access_pos')) {
-            return false;
-        }
-
-        if (! $user->isSuperAdmin() && blank($user->company_id)) {
+        if (! $user || ! $user->can('access_pos') || blank($user->company_id)) {
             return false;
         }
 

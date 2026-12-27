@@ -5,15 +5,18 @@ namespace Tests\Feature;
 use App\Actions\CreateDefaultCompanyRolesAction;
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
+use App\Enums\CashSource;
 use App\Enums\MovementType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\Roles;
 use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
+use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\SaleInvoiceException;
+use App\Exceptions\SaleReturnException;
 use App\Models\Company;
 use App\Models\InventoryMovement;
 use App\Models\Product;
@@ -21,6 +24,8 @@ use App\Models\ProductCategory;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceItem;
+use App\Models\SaleReturnInvoice;
+use App\Models\SaleReturnInvoiceItem;
 use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
@@ -30,6 +35,7 @@ use App\Services\PosCheckoutService;
 use App\Services\SaleInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class SaleInvoiceServiceTest extends TestCase
@@ -674,5 +680,154 @@ class SaleInvoiceServiceTest extends TestCase
 
         $this->assertSame(SaleInvoiceStatus::Draft, $invoice->fresh()->status);
         $this->assertSame(20.0, (float) $disabledVariant->fresh()->quantity);
+    }
+
+    public function test_recalculate_totals_throws_variant_wrong_store_for_store_and_company_users(): void
+    {
+        $otherStore = Store::factory()->create(['company_id' => $this->store->company_id]);
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+
+        Auth::logout();
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $otherStore->id,
+        ]);
+        $otherVariant = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $otherStore->id,
+            'product_id' => $otherProduct->id,
+        ]);
+
+        $invoice = SaleInvoice::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $this->store->id,
+            'status' => SaleInvoiceStatus::Draft,
+            'payment_method' => PaymentMethod::Cash,
+            'created_by' => $this->user->id,
+        ]);
+
+        SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $invoice->id,
+            'product_variant_id' => $otherVariant->id,
+            'quantity' => 2.000,
+            'unit_price' => 15.0000,
+            'price_type' => PriceType::Wholesale,
+            'subtotal' => 30.00,
+            'line_total' => 30.00,
+        ]);
+
+        // 1. Store-level user: BelongsToStore filters $item->variant to null
+        $this->actingAs($this->user);
+        try {
+            $this->service->recalculateTotals($invoice);
+            $this->fail('Expected SaleInvoiceException::variantWrongStore for store-level user.');
+        } catch (SaleInvoiceException $e) {
+            $this->assertSame(__('sale_invoice.product_wrong_store'), $e->getMessage());
+            $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+        }
+
+        // 2. Company-level user: $variant->product->store_id !== $invoice->store_id
+        $this->actingAs($companyAdmin);
+        try {
+            $this->service->recalculateTotals($invoice);
+            $this->fail('Expected SaleInvoiceException::variantWrongStore for company-level user.');
+        } catch (SaleInvoiceException $e) {
+            $this->assertSame(__('sale_invoice.product_wrong_store'), $e->getMessage());
+            $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+        }
+    }
+
+    public function test_finalize_return_throws_variant_wrong_store_for_store_and_company_users_without_null_crash(): void
+    {
+        $this->store->update(['back_office_require_open_shift' => false]);
+
+        $otherStore = Store::factory()->create(['company_id' => $this->store->company_id]);
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+
+        Auth::logout();
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $otherStore->id,
+        ]);
+        $otherVariant = ProductVariant::factory()->withStock(40)->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $otherStore->id,
+            'product_id' => $otherProduct->id,
+        ]);
+
+        $originalInvoice = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $this->store->id,
+            'payment_method' => PaymentMethod::Cash,
+            'created_by' => $this->user->id,
+            'finalized_by' => $this->user->id,
+        ]);
+
+        $originalItem = SaleInvoiceItem::factory()->create([
+            'sale_invoice_id' => $originalInvoice->id,
+            'product_variant_id' => $this->variant->id,
+            'quantity' => 5.000,
+            'unit_price' => 15.0000,
+            'subtotal' => 75.00,
+            'line_total' => 75.00,
+        ]);
+
+        $return = SaleReturnInvoice::factory()->create([
+            'company_id' => $this->store->company_id,
+            'store_id' => $this->store->id,
+            'original_invoice_id' => $originalInvoice->id,
+            'status' => SaleReturnStatus::Draft,
+            'refund_method' => PaymentMethod::Cash,
+            'refund_cash_source' => CashSource::StoreSafe,
+            'created_by' => $this->user->id,
+        ]);
+
+        SaleReturnInvoiceItem::factory()->create([
+            'sale_return_invoice_id' => $return->id,
+            'product_variant_id' => $otherVariant->id,
+            'original_item_id' => $originalItem->id,
+            'quantity' => 2.000,
+            'unit_price' => 15.0000,
+            'effective_unit_refund' => 15.0000,
+            'item_refund_total' => 30.00,
+        ]);
+
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+
+            // Store-level user (BelongsToStore filters Store B variant to null)
+            $this->actingAs($this->user);
+            try {
+                $this->service->finalizeReturn($return, $this->user->id);
+                $this->fail("Expected SaleReturnException::variantWrongStore for store-level user in [{$locale}].");
+            } catch (SaleReturnException $e) {
+                $this->assertSame(__('sale_return.finalize_failed'), $e->getTitle());
+                $this->assertSame(__('sale_return.product_wrong_store'), $e->getMessage());
+                $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+            }
+
+            // Company-level user ($variant->product->store_id !== $return->store_id)
+            $this->actingAs($companyAdmin);
+            try {
+                $this->service->finalizeReturn($return, $companyAdmin->id);
+                $this->fail("Expected SaleReturnException::variantWrongStore for company-level user in [{$locale}].");
+            } catch (SaleReturnException $e) {
+                $this->assertSame(__('sale_return.finalize_failed'), $e->getTitle());
+                $this->assertSame(__('sale_return.product_wrong_store'), $e->getMessage());
+                $this->assertSame(['variant_id' => $otherVariant->id, 'store_id' => $this->store->id], $e->context());
+            }
+        }
+
+        $this->assertSame(SaleReturnStatus::Draft, $return->fresh()->status);
+        $this->assertSame(40.0, (float) $otherVariant->fresh()->quantity);
+        $this->assertSame(0, InventoryMovement::query()->where('reference_id', $return->id)->where('reference_type', SaleReturnInvoice::class)->count());
     }
 }

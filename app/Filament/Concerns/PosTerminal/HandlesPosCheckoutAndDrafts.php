@@ -141,14 +141,15 @@ trait HandlesPosCheckoutAndDrafts
      */
     public function holdCart(array $cartData, array $metaData): void
     {
-        $draftPermission = filled($metaData['draft_invoice_id'] ?? null)
+        $isUpdatingDraft = filled($metaData['draft_invoice_id'] ?? null);
+        $draftPermission = $isUpdatingDraft
             ? 'update_sale_invoice'
             : 'create_sale_invoice';
 
         $this->runPosAction(
             logLabel: 'POS Hold Cart',
             failureTitle: __('pos.cart_hold_failed'),
-            callback: function () use ($cartData, $metaData): void {
+            callback: function () use ($cartData, $metaData, $isUpdatingDraft): void {
                 $metaData['store_id'] = (int) $this->storeId;
                 $metaData['company_id'] = (int) $this->user->company_id;
 
@@ -157,12 +158,12 @@ trait HandlesPosCheckoutAndDrafts
                 $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
                 $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
 
-                $invoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto);
+                $invoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto, $this->user->id);
 
                 Notification::make()
                     ->success()
                     ->title(__('pos.cart_held_success'))
-                    ->body(__('pos.draft_invoice_created', ['number' => $invoice->invoice_number]))
+                    ->body(__($isUpdatingDraft ? 'pos.draft_invoice_updated' : 'pos.draft_invoice_created', ['number' => $invoice->invoice_number]))
                     ->send();
 
                 $this->heldCartsCount = $this->storeId
@@ -243,7 +244,8 @@ trait HandlesPosCheckoutAndDrafts
      */
     public function holdAndResumeDraft(array $cartData, array $metaData, int $resumeDraftId): array
     {
-        $draftPermission = filled($metaData['draft_invoice_id'] ?? null)
+        $isUpdatingDraft = filled($metaData['draft_invoice_id'] ?? null);
+        $draftPermission = $isUpdatingDraft
             ? 'update_sale_invoice'
             : 'create_sale_invoice';
 
@@ -265,7 +267,7 @@ trait HandlesPosCheckoutAndDrafts
             $cartItems = array_map(fn (array $item): CartItemDTO => CartItemDTO::fromArray($item), $cartData);
             $metaDto = CheckoutMetaDataDTO::fromArray($metaData);
 
-            $heldInvoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto);
+            $heldInvoice = PosCheckoutService::make()->holdCart($cartItems, $metaDto, $this->user->id);
         } catch (BusinessLogicException $e) {
             Log::warning('POS Hold and Resume Hold Step Rejected', [
                 'company_id' => $this->user->company_id,
@@ -313,7 +315,7 @@ trait HandlesPosCheckoutAndDrafts
         Notification::make()
             ->success()
             ->title(__('pos.cart_held_success'))
-            ->body(__('pos.draft_invoice_created', ['number' => $heldInvoice->invoice_number]))
+            ->body(__($isUpdatingDraft ? 'pos.draft_invoice_updated' : 'pos.draft_invoice_created', ['number' => $heldInvoice->invoice_number]))
             ->send();
 
         $this->heldCartsCount = SaleInvoice::query()->filterByStore($this->storeId)->draft()->count();

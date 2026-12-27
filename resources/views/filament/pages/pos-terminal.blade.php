@@ -3139,7 +3139,6 @@
                         }
 
                         const created = response.data;
-                        this.customers.push(created);
                         this.selectCustomer(created);
                         this.closeModal();
                         this.playSound('action_success');
@@ -3961,7 +3960,6 @@
                         }
 
                         const created = response.data;
-                        this.shippingDestinations.push(created);
                         this.modalData.destinationId = String(created.id);
                         this.modalData.cost = parseFloat(created.cost) || 0;
                         this.modalData.address = created.name;

@@ -6,6 +6,7 @@ use App\Actions\CreateDefaultCompanyRolesAction;
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
 use App\DTOs\Pos\PosProductVariantDTO;
+use App\Enums\DiscountType;
 use App\Enums\ExtraItemActionType;
 use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
@@ -34,6 +35,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
@@ -319,7 +321,8 @@ class PosTerminalCoverageGapsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => PaymentMethod::Cash->value,
                 'hold_reference' => 'Existing Draft A',
-            ])
+            ]),
+            $this->companyAdmin->id
         );
         $targetDraftA = PosCheckoutService::make()->holdCart(
             [CartItemDTO::fromArray($cartA[0])],
@@ -328,7 +331,8 @@ class PosTerminalCoverageGapsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => PaymentMethod::Cash->value,
                 'hold_reference' => 'Target Draft A',
-            ])
+            ]),
+            $this->companyAdmin->id
         );
         $storeBCreator = $this->createUserWithPermissions(['access_pos', 'create_sale_invoice'], $this->storeB->id);
         $this->actingAs($storeBCreator);
@@ -344,7 +348,8 @@ class PosTerminalCoverageGapsTest extends TestCase
                 'company_id' => $this->company->id,
                 'payment_method' => PaymentMethod::Cash->value,
                 'hold_reference' => 'Target Draft B',
-            ])
+            ]),
+            $storeBCreator->id
         );
 
         // 1. User with create_sale_invoice (NO update_sale_invoice) cannot holdAndResumeDraft with draft_invoice_id set
@@ -439,7 +444,7 @@ class PosTerminalCoverageGapsTest extends TestCase
             Notification::make()
                 ->success()
                 ->title(__('pos.cart_held_success'))
-                ->body(__('pos.draft_invoice_created', ['number' => $existingDraftA->invoice_number]))
+                ->body(__('pos.draft_invoice_updated', ['number' => $existingDraftA->invoice_number]))
         );
 
         // 5. Step 1 ValidationException (integer-only UOM decimal qty) sends danger toast & keeps held count unchanged
@@ -1106,7 +1111,7 @@ class PosTerminalCoverageGapsTest extends TestCase
         });
 
         // 1. holdCart() orders by id ascending and does NOT lock variants with FOR UPDATE
-        PosCheckoutService::make()->holdCart($cart, $meta);
+        PosCheckoutService::make()->holdCart($cart, $meta, $this->companyAdmin->id);
 
         $holdVariantQuery = collect($queries)->first(
             static fn (string $sql): bool => str_contains($sql, 'order by') && ! str_contains($sql, 'update `product_variants`')
@@ -1217,7 +1222,8 @@ class PosTerminalCoverageGapsTest extends TestCase
                 'store_id' => $this->storeA->id,
                 'payment_method' => PaymentMethod::Cash->value,
                 'hold_reference' => 'Draft With Deleted Line',
-            ])
+            ]),
+            $this->companyAdmin->id
         );
 
         // Simulate missing variant row after draft creation
@@ -1279,5 +1285,349 @@ class PosTerminalCoverageGapsTest extends TestCase
 
         $this->assertNull($dto->image);
         $this->assertSame([], $queries);
+    }
+
+    public function test_pos_checkout_service_operates_without_auth_and_stamps_explicit_user_id(): void
+    {
+        $cashier = $this->createUserWithPermissions(
+            ['access_pos', 'create_sale_invoice', 'update_sale_invoice', 'finalize_sale_invoice'],
+            $this->storeA->id
+        );
+        $otherActor = $this->createUserWithPermissions(['access_pos', 'create_sale_invoice'], $this->storeA->id);
+
+        // 1. Completely unauthenticated context (queue job / CLI / artisan)
+        Auth::logout();
+        $this->assertNull(auth()->user());
+
+        $meta = CheckoutMetaDataDTO::fromArray([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'payment_method' => PaymentMethod::Cash->value,
+            'hold_reference' => 'Headless Hold',
+        ]);
+
+        $held = PosCheckoutService::make()->holdCart(
+            [CartItemDTO::fromArray(['variant_id' => $this->variantA->id, 'qty' => 2, 'price_type' => PriceType::Retail->value])],
+            $meta,
+            $cashier->id
+        );
+
+        $this->assertSame($cashier->id, $held->created_by);
+        $this->assertSame(SaleInvoiceStatus::Draft, $held->status);
+
+        $finalizedHeadless = PosCheckoutService::make()->checkout(
+            [CartItemDTO::fromArray(['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value])],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->company->id,
+                'store_id' => $this->storeA->id,
+                'payment_method' => PaymentMethod::Cash->value,
+            ]),
+            $cashier->id
+        );
+
+        $this->assertSame($cashier->id, $finalizedHeadless->created_by);
+        $this->assertSame($cashier->id, $finalizedHeadless->finalized_by);
+        $this->assertSame(SaleInvoiceStatus::Finalized, $finalizedHeadless->status);
+
+        // 2. Session auth belongs to otherActor while service is invoked explicitly for $cashier->id
+        $this->actingAs($otherActor);
+
+        $delegatedDraft = PosCheckoutService::make()->holdCart(
+            [CartItemDTO::fromArray(['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value])],
+            $meta,
+            $cashier->id
+        );
+        $delegatedSale = PosCheckoutService::make()->checkout(
+            [CartItemDTO::fromArray(['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value])],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->company->id,
+                'store_id' => $this->storeA->id,
+                'payment_method' => PaymentMethod::Cash->value,
+            ]),
+            $cashier->id
+        );
+
+        $this->assertSame($cashier->id, $delegatedDraft->created_by);
+        $this->assertSame($cashier->id, $delegatedSale->created_by);
+        $this->assertSame($cashier->id, $delegatedSale->finalized_by);
+    }
+
+    public function test_inactive_stores_are_excluded_from_pos_terminal_switching_persistence_and_validation(): void
+    {
+        Auth::logout();
+
+        $companyLevelAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $companyLevelAdmin->assignRole(Roles::COMPANY_ADMIN->value);
+        $this->actingAs($companyLevelAdmin);
+        setPermissionsTeamId($this->company->id);
+
+        $inactiveStore = Store::factory()->create([
+            'company_id' => $this->company->id,
+            'name_en' => 'Closed Outlet',
+            'name_ar' => 'فرع مغلق',
+            'is_active' => false,
+        ]);
+
+        // Pre-seed stale session pointing to a now-inactive store
+        $sessionKey = $companyLevelAdmin->posActiveStoreSessionKey();
+        session()->put($sessionKey, $inactiveStore->id);
+
+        $component = Livewire::test(PosTerminal::class);
+
+        // Persisted inactive store is evicted and excluded from the switcher list
+        $this->assertNull(session($sessionKey));
+        $this->assertNotSame($inactiveStore->id, $component->get('storeId'));
+        $storeIds = array_column($component->get('storeList'), 'id');
+        $this->assertContains($this->storeA->id, $storeIds);
+        $this->assertNotContains($inactiveStore->id, $storeIds);
+
+        // Company-level user cannot switch into inactive store
+        $component->call('changeStore', $inactiveStore->id)
+            ->assertNotified(__('pos.store_not_found'))
+            ->assertNoRedirect();
+        $this->assertNull(session($sessionKey));
+
+        // Direct createShippingDestination works while storeA is active, then rejects once deactivated
+        $component->call('changeStore', $this->storeA->id)->assertRedirect();
+        $activeComponent = Livewire::test(PosTerminal::class);
+        $shippingRes = $activeComponent->instance()->createShippingDestination([
+            'name' => 'Inactive Branch Zone',
+            'cost' => 15.00,
+        ]);
+        $this->assertTrue($shippingRes['success']);
+
+        $this->storeA->update(['is_active' => false]);
+
+        $inactiveStoreShipRes = $activeComponent->instance()->createShippingDestination([
+            'name' => 'Deactivated Store Zone',
+            'cost' => 10.00,
+        ]);
+        $this->assertFalse($inactiveStoreShipRes['success']);
+        $this->assertArrayHasKey('store_id', $inactiveStoreShipRes['errors']);
+
+        // Store-level user assigned to a deactivated store has storeId cleared and cannot validate checkout
+        $storeACashier = $this->createUserWithPermissions(
+            ['access_pos', 'create_sale_invoice', 'finalize_sale_invoice'],
+            $this->storeA->id
+        );
+        $this->actingAs($storeACashier);
+        setPermissionsTeamId($this->company->id);
+
+        $cashierComponent = Livewire::test(PosTerminal::class);
+        $this->assertNull($cashierComponent->get('storeId'));
+
+        session()->forget('filament.notifications');
+
+        $cashierComponent->call('processCheckout', [
+            ['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value],
+        ], ['payment_method' => PaymentMethod::Cash->value])
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.checkout_failed'))
+                    ->body(__('pos.select_store_first'))
+            );
+    }
+
+    public function test_validate_checkout_payload_and_shipping_destination_enforce_bounds_and_same_company_draft_scope(): void
+    {
+        $storeBDraft = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeB->id,
+            'created_by' => $this->companyAdmin->id,
+        ]);
+
+        $this->variantA->update([
+            'retail_price' => 500.00,
+            'retail_is_price_negotiable' => true,
+            'min_retail_price' => 0.00,
+        ]);
+
+        $component = Livewire::test(PosTerminal::class);
+        $validateMethod = new ReflectionMethod(PosTerminal::class, 'validateCheckoutPayload');
+
+        // 1. Same-company draft belonging to Store B is rejected for Store A checkout/hold
+        try {
+            $validateMethod->invoke(
+                $component->instance(),
+                [['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value]],
+                [
+                    'store_id' => $this->storeA->id,
+                    'company_id' => $this->company->id,
+                    'payment_method' => PaymentMethod::Cash->value,
+                    'draft_invoice_id' => $storeBDraft->id,
+                ]
+            );
+            $this->fail('Expected ValidationException for same-company cross-store draft_invoice_id.');
+        } catch (ValidationException $e) {
+            $this->assertSame(__('pos.draft_not_found'), $e->errors()['meta.draft_invoice_id'][0]);
+        }
+
+        // 2. Percentage discounts > 100 fail, while fixed discounts > 100 up to 999999999.99 pass
+        try {
+            $validateMethod->invoke(
+                $component->instance(),
+                [[
+                    'variant_id' => $this->variantA->id,
+                    'qty' => 1,
+                    'price_type' => PriceType::Retail->value,
+                    'discount_type' => DiscountType::Percentage->value,
+                    'discount_amount' => 100.01,
+                ]],
+                [
+                    'store_id' => $this->storeA->id,
+                    'company_id' => $this->company->id,
+                    'payment_method' => PaymentMethod::Cash->value,
+                    'global_discount_type' => DiscountType::Percentage->value,
+                    'global_discount_amount' => 150,
+                ]
+            );
+            $this->fail('Expected ValidationException when percentage discounts exceed 100.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('cart.0.discount_amount', $e->errors());
+            $this->assertArrayHasKey('meta.global_discount_amount', $e->errors());
+        }
+
+        $validateMethod->invoke(
+            $component->instance(),
+            [[
+                'variant_id' => $this->variantA->id,
+                'qty' => 1,
+                'price_type' => PriceType::Retail->value,
+                'discount_type' => DiscountType::Fixed->value,
+                'discount_amount' => 250,
+            ]],
+            [
+                'store_id' => $this->storeA->id,
+                'company_id' => $this->company->id,
+                'payment_method' => PaymentMethod::Cash->value,
+                'global_discount_type' => DiscountType::Fixed->value,
+                'global_discount_amount' => 125,
+                'shipping_cost' => 10,
+                'extra_items' => [
+                    ['name' => 'VIP Packing', 'amount' => 0.01, 'action_type' => ExtraItemActionType::Addition->value],
+                ],
+            ]
+        );
+
+        // 3. Zero extra item amount (gt:0) and oversized monetary amounts (> 999999999.99) fail
+        try {
+            $validateMethod->invoke(
+                $component->instance(),
+                [[
+                    'variant_id' => $this->variantA->id,
+                    'qty' => 1,
+                    'price_type' => PriceType::Retail->value,
+                    'discount_type' => DiscountType::Fixed->value,
+                    'discount_amount' => 1000000000.00,
+                ]],
+                [
+                    'store_id' => $this->storeA->id,
+                    'company_id' => $this->company->id,
+                    'payment_method' => PaymentMethod::Cash->value,
+                    'global_discount_type' => DiscountType::Fixed->value,
+                    'global_discount_amount' => 1000000000.00,
+                    'shipping_cost' => 1000000000.00,
+                    'extra_items' => [
+                        ['name' => 'Zero Fee', 'amount' => 0, 'action_type' => ExtraItemActionType::Addition->value],
+                        ['name' => 'Huge Fee', 'amount' => 1000000000.00, 'action_type' => ExtraItemActionType::Addition->value],
+                    ],
+                ]
+            );
+            $this->fail('Expected ValidationException for zero extra item amount and over-max money fields.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('cart.0.discount_amount', $e->errors());
+            $this->assertArrayHasKey('meta.global_discount_amount', $e->errors());
+            $this->assertArrayHasKey('meta.shipping_cost', $e->errors());
+            $this->assertArrayHasKey('meta.extra_items.0.amount', $e->errors());
+            $this->assertArrayHasKey('meta.extra_items.1.amount', $e->errors());
+        }
+
+        // 4. Shipping destination cost above 999999999.99 is rejected cleanly
+        $shipRes = $component->instance()->createShippingDestination([
+            'name' => 'Overflow Destination',
+            'cost' => 1000000000.00,
+        ]);
+        $this->assertFalse($shipRes['success']);
+        $this->assertArrayHasKey('cost', $shipRes['errors']);
+    }
+
+    public function test_pos_terminal_denies_tenantless_users_including_super_admin_and_safely_defaults_currency_symbol(): void
+    {
+        $tenantlessSuperAdmin = new class extends User
+        {
+            public function isSuperAdmin(): bool
+            {
+                return true;
+            }
+
+            public function can($abilities, $arguments = []): bool
+            {
+                return true;
+            }
+        };
+        $tenantlessSuperAdmin->id = 99999;
+        $tenantlessSuperAdmin->company_id = null;
+
+        $this->actingAs($tenantlessSuperAdmin);
+        $this->assertFalse(PosTerminal::canAccess());
+
+        // Also guard refreshStoreContext() when $user->company relation is unset
+        $this->actingAs($this->companyAdmin);
+        setPermissionsTeamId($this->company->id);
+
+        $component = Livewire::test(PosTerminal::class);
+        $instance = $component->instance();
+        $instance->user->setRelation('company', null);
+
+        (new ReflectionMethod(PosTerminal::class, 'refreshStoreContext'))->invoke($instance);
+        $this->assertSame('$', $instance->currencySymbol);
+    }
+
+    #[DataProvider('localeProvider')]
+    public function test_hold_cart_displays_created_or_updated_copy_matching_draft_mode_in_english_and_arabic(string $locale): void
+    {
+        App::setLocale($locale);
+
+        $component = Livewire::test(PosTerminal::class);
+
+        // 1. New hold shows draft_invoice_created
+        $component->call('holdCart', [
+            ['variant_id' => $this->variantA->id, 'qty' => 2, 'price_type' => PriceType::Retail->value],
+        ], [
+            'payment_method' => PaymentMethod::Cash->value,
+            'hold_reference' => 'Fresh Hold',
+        ])->assertDispatched('cart-held-successful');
+
+        $draft = SaleInvoice::query()->filterByStore($this->storeA->id)->draft()->latest('id')->firstOrFail();
+
+        $component->assertNotified(
+            Notification::make()
+                ->success()
+                ->title(__('pos.cart_held_success'))
+                ->body(__('pos.draft_invoice_created', ['number' => $draft->invoice_number]))
+        );
+
+        session()->forget('filament.notifications');
+
+        // 2. Updating the same draft shows draft_invoice_updated
+        $component->call('holdCart', [
+            ['variant_id' => $this->variantA->id, 'qty' => 3, 'price_type' => PriceType::Retail->value],
+        ], [
+            'payment_method' => PaymentMethod::Cash->value,
+            'draft_invoice_id' => $draft->id,
+            'hold_reference' => 'Updated Hold',
+        ])->assertDispatched('cart-held-successful');
+
+        $component->assertNotified(
+            Notification::make()
+                ->success()
+                ->title(__('pos.cart_held_success'))
+                ->body(__('pos.draft_invoice_updated', ['number' => $draft->invoice_number]))
+        );
     }
 }

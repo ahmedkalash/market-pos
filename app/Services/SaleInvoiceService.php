@@ -147,7 +147,14 @@ class SaleInvoiceService
         $totalItemsDiscount = 0.0;
 
         foreach ($invoice->items as $item) {
+            /** @var ?ProductVariant $variant */
             $variant = $item->variant;
+
+            // Guard: ensure the variant actually belongs to the same store as the invoice
+            if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $invoice->store_id) {
+                throw SaleInvoiceException::variantWrongStore((int) $item->product_variant_id, (int) $invoice->store_id);
+            }
+
             $quantity = (float) $item->quantity;
 
             if ($item->price_type === PriceType::Wholesale && ! $variant->wholesale_enabled) {
@@ -527,12 +534,12 @@ class SaleInvoiceService
             $return->load('items.variant.product', 'originalInvoice.items', 'extraItems');
 
             foreach ($return->items as $item) {
-                /** @var ProductVariant $variant */
+                /** @var ?ProductVariant $variant */
                 $variant = $item->variant;
 
-                // Guard: variant must belong to the return's store
-                if ((int) $variant->product->store_id !== (int) $return->store_id) {
-                    throw SaleReturnException::variantWrongStore((int) $variant->id, (int) $return->store_id);
+                // Guard: variant must belong to the return's store (handle BelongsToStore filtering cross-store variants to null)
+                if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $return->store_id) {
+                    throw SaleReturnException::variantWrongStore((int) $item->product_variant_id, (int) $return->store_id);
                 }
 
                 $this->validateReturnLineQuantity($item);

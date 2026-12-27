@@ -89,8 +89,9 @@ trait ManagesPosStoreAndCatalog
             logLabel: 'POS Change Store',
             failureTitle: __('pos.store_switch_failed'),
             callback: function () use ($newStoreId): void {
-                // Tenant boundary validation: Ensure the store belongs to the user's company
+                // Tenant boundary validation: Ensure the store belongs to the user's company and is active
                 $storeExists = Store::query()
+                    ->active()
                     ->where('id', $newStoreId)
                     ->exists();
                 if (! $storeExists) {
@@ -212,9 +213,9 @@ trait ManagesPosStoreAndCatalog
                 $validator = validator(
                     array_merge($data, ['store_id' => $this->storeId]),
                     [
-                        'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('company_id', $this->user->company_id)],
+                        'store_id' => ['required', 'integer', Rule::exists('stores', 'id')->where('company_id', $this->user->company_id)->where('is_active', true)],
                         'name' => ['required', 'string', 'max:255'],
-                        'cost' => ['required', 'numeric', 'min:0'],
+                        'cost' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
                     ],
                     [
                         'store_id.required' => __('pos.select_store_first'),
@@ -342,7 +343,7 @@ trait ManagesPosStoreAndCatalog
             return null;
         }
 
-        if (! Store::query()->where('id', $candidateStoreId)->exists()) {
+        if (! Store::query()->active()->where('id', $candidateStoreId)->exists()) {
             session()->forget($sessionKey);
 
             return null;
@@ -365,12 +366,17 @@ trait ManagesPosStoreAndCatalog
             $this->storeId = $newStoreId;
         }
 
-        $this->currencySymbol = $this->user->company->currency_symbol ?? '$';
+        $this->currencySymbol = $this->user->company?->currency_symbol ?? '$';
 
         $storesCollection = $this->stores();
         $this->storeList = $storesCollection->toArray();
 
         $activeStore = $this->storeId ? $storesCollection->firstWhere('id', $this->storeId) : null;
+
+        // Clear storeId for store-level users whose assigned store is inactive so downstream queries and RPC guards stay blocked.
+        if ($this->user->isStoreLevel() && ! $activeStore) {
+            $this->storeId = null;
+        }
         $this->storeName = $activeStore ? $activeStore['name'] : __('pos.select_store');
         $this->requireOpenShift = (bool) ($activeStore['pos_require_open_shift'] ?? false);
         $this->backOfficeRequireOpenShift = (bool) ($activeStore['back_office_require_open_shift'] ?? false);
@@ -430,7 +436,7 @@ trait ManagesPosStoreAndCatalog
 
     private function stores(): Collection|BaseCollection
     {
-        $storesQuery = Store::query();
+        $storesQuery = Store::query()->active();
         if ($this->user->isStoreLevel()) {
             $storesQuery->where('id', $this->user->store_id);
         }

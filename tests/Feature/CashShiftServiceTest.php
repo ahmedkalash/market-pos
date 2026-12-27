@@ -29,6 +29,7 @@ use App\Models\User;
 use App\Services\CashShiftService;
 use App\Services\PosCheckoutService;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -303,7 +304,8 @@ class CashShiftServiceTest extends TestCase
                 'store_id' => $this->store->id,
                 'payment_method' => PaymentMethod::Cash->value,
                 'hold_reference' => 'Table 5',
-            ])
+            ]),
+            $this->cashierA->id
         );
 
         // Draft must NOT attach cash_shift_id or affect Shift 1 expected cash
@@ -867,5 +869,117 @@ class CashShiftServiceTest extends TestCase
         $this->assertSame($this->company->id, $headlessShift->company_id);
         $this->assertSame($this->store->id, $headlessShift->store_id);
         $this->assertSame(CashShiftStatus::Open, $headlessShift->status);
+    }
+
+    public function test_close_shift_passes_three_deadlock_retry_attempts_and_closes_cleanly_after_transient_rollback(): void
+    {
+        $service = CashShiftService::make();
+
+        $this->actingAs($this->cashierA);
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 100.00, 'Opening note');
+
+        // Cash sale (100.00) so breakdown recalculates expected_cash = 200.00 on retry
+        $this->checkoutCart($this->cashierA, PaymentMethod::Cash, 1.0);
+
+        $realConnection = DB::connection();
+        $attemptsExecuted = 0;
+
+        DB::partialMock()
+            ->shouldReceive('transaction')
+            ->once()
+            ->withArgs(fn (\Closure $callback, int $attempts): bool => $attempts === 3)
+            ->andReturnUsing(function (\Closure $callback, int $attempts) use ($realConnection, &$attemptsExecuted): mixed {
+                for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+                    $attemptsExecuted = $attempt;
+
+                    try {
+                        return $realConnection->transaction(static fn () => $callback(), 1);
+                    } catch (DeadlockException $e) {
+                        if ($attempt >= $attempts) {
+                            throw $e;
+                        }
+                    }
+                }
+
+                return null;
+            });
+
+        $updatingEvent = 'eloquent.updating: '.CashShift::class;
+        $dispatcher = CashShift::getEventDispatcher();
+
+        $dispatcher->listen($updatingEvent, static function () use (&$attemptsExecuted): void {
+            if ($attemptsExecuted === 1) {
+                throw new DeadlockException('SQLSTATE[40001]: Deadlock found when trying to get lock', 1213);
+            }
+        });
+
+        try {
+            $closedShift = $service->closeShift($shift, $this->manager->id, 195.00, 'Closing note');
+        } finally {
+            $dispatcher->forget($updatingEvent);
+        }
+
+        $this->assertSame(2, $attemptsExecuted);
+        $this->assertSame(CashShiftStatus::Closed, $closedShift->status);
+        $this->assertNull($closedShift->open_lock);
+        $this->assertSame(200.0, (float) $closedShift->expected_cash);
+        $this->assertSame(195.0, (float) $closedShift->actual_cash);
+        $this->assertSame(-5.0, (float) $closedShift->variance);
+        $this->assertSame("Opening note\n---\nClosing note", $closedShift->notes);
+    }
+
+    public function test_close_shift_rethrows_when_all_deadlock_retry_attempts_are_exhausted(): void
+    {
+        $service = CashShiftService::make();
+
+        $this->actingAs($this->cashierA);
+        $shift = $service->openShift($this->store->id, $this->cashierA->id, 200.00, 'Still open');
+
+        $realConnection = DB::connection();
+        $attemptsExecuted = 0;
+
+        DB::partialMock()
+            ->shouldReceive('transaction')
+            ->once()
+            ->withArgs(fn (\Closure $callback, int $attempts): bool => $attempts === 3)
+            ->andReturnUsing(function (\Closure $callback, int $attempts) use ($realConnection, &$attemptsExecuted): mixed {
+                for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+                    $attemptsExecuted = $attempt;
+
+                    try {
+                        return $realConnection->transaction(static fn () => $callback(), 1);
+                    } catch (DeadlockException $e) {
+                        if ($attempt >= $attempts) {
+                            throw $e;
+                        }
+                    }
+                }
+
+                return null;
+            });
+
+        $updatingEvent = 'eloquent.updating: '.CashShift::class;
+        $dispatcher = CashShift::getEventDispatcher();
+
+        $dispatcher->listen($updatingEvent, static function (): void {
+            throw new DeadlockException('SQLSTATE[40001]: Persistent deadlock', 1213);
+        });
+
+        try {
+            $service->closeShift($shift, $this->manager->id, 200.00, 'Failed close');
+            $this->fail('Expected DeadlockException after 3 failed transaction attempts.');
+        } catch (DeadlockException $e) {
+            $this->assertStringContainsString('Persistent deadlock', $e->getMessage());
+        } finally {
+            $dispatcher->forget($updatingEvent);
+        }
+
+        $this->assertSame(3, $attemptsExecuted);
+        $freshShift = $shift->fresh();
+        $this->assertSame(CashShiftStatus::Open, $freshShift->status);
+        $this->assertSame(1, $freshShift->open_lock);
+        $this->assertNull($freshShift->closed_at);
+        $this->assertNull($freshShift->expected_cash);
+        $this->assertSame('Still open', $freshShift->notes);
     }
 }

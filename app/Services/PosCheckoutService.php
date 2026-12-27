@@ -14,7 +14,6 @@ use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceExtraItem;
 use App\Models\SaleInvoiceItem;
-use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -70,7 +69,7 @@ class PosCheckoutService
                 channel: SaleChannel::Pos,
             );
 
-            $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId, $activeShift?->id);
+            $invoice = $this->saveDraftInvoice($cartItems, $meta, $userId, $meta->draftInvoiceId, $activeShift?->id);
 
             SaleInvoiceService::make()->recalculateTotals($invoice);
             SaleInvoiceService::make()->finalize($invoice, SaleChannel::Pos, $userId);
@@ -95,7 +94,7 @@ class PosCheckoutService
      * @throws \RuntimeException If line calculations breach business rules.
      * @throws Throwable
      */
-    public function holdCart(array $cartData, CheckoutMetaDataDTO|array $metaData): SaleInvoice
+    public function holdCart(array $cartData, CheckoutMetaDataDTO|array $metaData, int $userId): SaleInvoice
     {
         $cartItems = array_map(
             fn ($item): CartItemDTO => $item instanceof CartItemDTO ? $item : CartItemDTO::fromArray($item),
@@ -103,8 +102,8 @@ class PosCheckoutService
         );
         $meta = $metaData instanceof CheckoutMetaDataDTO ? $metaData : CheckoutMetaDataDTO::fromArray($metaData);
 
-        return DB::transaction(function () use ($cartItems, $meta) {
-            $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId, lockVariants: false);
+        return DB::transaction(function () use ($cartItems, $meta, $userId) {
+            $invoice = $this->saveDraftInvoice($cartItems, $meta, $userId, $meta->draftInvoiceId, lockVariants: false);
 
             SaleInvoiceService::make()->recalculateTotals($invoice);
 
@@ -124,11 +123,12 @@ class PosCheckoutService
      * @param  array<CartItemDTO>  $cartItems
      * @return SaleInvoice The draft invoice.
      *
-     * @throws ValidationException
+     * @throws ValidationException|DraftInvoiceUnavailableException
      */
     private function saveDraftInvoice(
         array $cartItems,
         CheckoutMetaDataDTO $metaData,
+        int $userId,
         ?int $draftInvoiceId = null,
         ?int $cashShiftId = null,
         bool $lockVariants = true,
@@ -143,9 +143,6 @@ class PosCheckoutService
 
             $seenVariantIds[$item->variantId] = true;
         }
-
-        /** @var User|null $user */
-        $user = auth()->user();
 
         $storeId = $metaData->storeId;
         $companyId = $metaData->companyId;
@@ -195,7 +192,7 @@ class PosCheckoutService
                 'shipping_destination_id' => $metaData->shippingDestinationId,
                 'shipping_cost' => $metaData->shippingCost ?? 0.0,
                 'shipping_address' => $metaData->shippingAddress,
-                'created_by' => $user->id,
+                'created_by' => $userId,
                 'notes' => __('pos.created_via_terminal'),
             ]);
         }

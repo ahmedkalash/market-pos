@@ -55,14 +55,26 @@ trait Validation
                 'cart.*.variant_id' => ['required', 'integer', 'distinct', Rule::exists('product_variants', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
                 'cart.*.qty' => ['required', 'numeric', 'gt:0'],
                 'cart.*.price_type' => ['required', Rule::enum(PriceType::class)],
-                'cart.*.discount_amount' => ['required_with:cart.*.discount_type', 'nullable', 'numeric', 'min:0'],
+                'cart.*.discount_amount' => Rule::forEach(static function (mixed $value, string $attribute, array $data, mixed $context): array {
+                    $max = is_array($context) && ($context['discount_type'] ?? null) === DiscountType::Percentage->value
+                        ? 100
+                        : 999999999.99;
+
+                    return [
+                        'required_with:cart.*.discount_type',
+                        'nullable',
+                        'numeric',
+                        'min:0',
+                        "max:{$max}",
+                    ];
+                }),
                 'cart.*.discount_type' => ['required_with:cart.*.discount_amount', 'nullable', Rule::enum(DiscountType::class)],
 
                 'meta.store_id' => [
                     'required',
                     'integer',
                     Rule::in([$storeId]),
-                    Rule::exists('stores', 'id')->where('company_id', $companyId),
+                    Rule::exists('stores', 'id')->where('company_id', $companyId)->where('is_active', true),
                 ],
                 'meta.company_id' => [
                     'required',
@@ -72,16 +84,22 @@ trait Validation
                 ],
                 'meta.customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('company_id', $companyId)],
                 'meta.payment_method' => ['required', Rule::enum(PaymentMethod::class)],
-                'meta.global_discount_amount' => ['required_with:meta.global_discount_type', 'nullable', 'numeric', 'min:0'],
+                'meta.global_discount_amount' => [
+                    'required_with:meta.global_discount_type',
+                    'nullable',
+                    'numeric',
+                    'min:0',
+                    'max:'.(($metaData['global_discount_type'] ?? null) === DiscountType::Percentage->value ? 100 : 999999999.99),
+                ],
                 'meta.global_discount_type' => ['required_with:meta.global_discount_amount', 'nullable', Rule::enum(DiscountType::class)],
                 'meta.shipping_destination_id' => ['nullable', 'integer', Rule::exists('shipping_destinations', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
-                'meta.shipping_cost' => ['nullable', 'numeric', 'min:0'],
+                'meta.shipping_cost' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
                 'meta.shipping_address' => ['nullable', 'string', 'max:65535'],
-                'meta.draft_invoice_id' => ['nullable', 'integer', Rule::exists('sale_invoices', 'id')->where('company_id', $companyId)],
+                'meta.draft_invoice_id' => ['nullable', 'integer', Rule::exists('sale_invoices', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
                 'meta.hold_reference' => ['nullable', 'string', 'max:255'],
                 'meta.extra_items' => ['nullable', 'array'],
                 'meta.extra_items.*.name' => ['required', 'string', 'max:255'],
-                'meta.extra_items.*.amount' => ['required', 'numeric', 'min:0'],
+                'meta.extra_items.*.amount' => ['required', 'numeric', 'gt:0', 'max:999999999.99'],
                 'meta.extra_items.*.action_type' => ['required', Rule::enum(ExtraItemActionType::class)],
                 'meta.extra_items.*.notes' => ['nullable', 'string', 'max:65535'],
             ],

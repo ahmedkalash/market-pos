@@ -177,12 +177,12 @@ class PurchaseInvoiceService
             $invoice->load('items.variant.product.taxClass');
 
             foreach ($invoice->items as $item) {
-                /** @var ProductVariant $variant */
+                /** @var ?ProductVariant $variant */
                 $variant = $item->variant;
 
-                // Guard: variant must belong to the invoice's store
-                if ((int) $variant->product->store_id != (int) $invoice->store_id) {
-                    throw PurchaseInvoiceException::invoiceVariantWrongStore((int) $variant->id, (int) $invoice->store_id);
+                // Guard: variant must belong to the invoice's store (handle BelongsToStore filtering cross-store variants to null)
+                if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $invoice->store_id) {
+                    throw PurchaseInvoiceException::invoiceVariantWrongStore((int) $item->product_variant_id, (int) $invoice->store_id);
                 }
 
                 // Update the variant's purchase_price BEFORE calling InventoryService
@@ -374,12 +374,12 @@ class PurchaseInvoiceService
             $return->load('items.variant.product', 'originalInvoice.items');
 
             foreach ($return->items as $item) {
-                /** @var ProductVariant $variant */
+                /** @var ?ProductVariant $variant */
                 $variant = $item->variant;
 
-                // Guard: variant must belong to the return's store
-                if ((int) $variant->product->store_id !== (int) $return->store_id) {
-                    throw PurchaseInvoiceException::returnVariantWrongStore((int) $variant->id, (int) $return->store_id);
+                // Guard: variant must belong to the return's store (handle BelongsToStore filtering cross-store variants to null)
+                if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $return->store_id) {
+                    throw PurchaseInvoiceException::returnVariantWrongStore((int) $item->product_variant_id, (int) $return->store_id);
                 }
 
                 // Guard: cannot return more than what remains un-returned on the original line or the current stock
