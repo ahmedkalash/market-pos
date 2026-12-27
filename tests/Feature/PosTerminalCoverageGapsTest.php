@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Actions\CreateDefaultCompanyRolesAction;
 use App\DTOs\Checkout\CartItemDTO;
 use App\DTOs\Checkout\CheckoutMetaDataDTO;
+use App\DTOs\Pos\PosProductVariantDTO;
 use App\Enums\ExtraItemActionType;
 use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
@@ -33,8 +34,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
@@ -1071,5 +1074,210 @@ class PosTerminalCoverageGapsTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_save_draft_invoice_orders_variant_locks_by_id_and_skips_for_update_on_hold(): void
+    {
+        $secondVariant = ProductVariant::factory()->withStock(20)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'product_id' => $this->variantA->product_id,
+            'uom_id' => $this->integerUom->id,
+            'retail_price' => 30.00,
+            'is_active' => true,
+        ]);
+
+        // Pass variant IDs in descending order intentionally to verify ORDER BY id asc
+        $cart = [
+            CartItemDTO::fromArray(['variant_id' => $secondVariant->id, 'qty' => 1, 'price_type' => PriceType::Retail->value]),
+            CartItemDTO::fromArray(['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value]),
+        ];
+        $meta = CheckoutMetaDataDTO::fromArray([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'payment_method' => PaymentMethod::Cash->value,
+        ]);
+
+        $queries = [];
+        DB::listen(static function ($query) use (&$queries): void {
+            if (str_contains($query->sql, 'product_variants')) {
+                $queries[] = strtolower($query->sql);
+            }
+        });
+
+        // 1. holdCart() orders by id ascending and does NOT lock variants with FOR UPDATE
+        PosCheckoutService::make()->holdCart($cart, $meta);
+
+        $holdVariantQuery = collect($queries)->first(
+            static fn (string $sql): bool => str_contains($sql, 'order by') && ! str_contains($sql, 'update `product_variants`')
+        );
+        $this->assertNotNull($holdVariantQuery);
+        $this->assertStringNotContainsString('for update', $holdVariantQuery);
+
+        // 2. checkout() orders by id ascending AND locks variants with FOR UPDATE
+        $queries = [];
+        PosCheckoutService::make()->checkout($cart, $meta, $this->companyAdmin->id);
+
+        $checkoutVariantQuery = collect($queries)->first(
+            static fn (string $sql): bool => str_contains($sql, 'order by') && str_contains($sql, 'for update')
+        );
+        $this->assertNotNull($checkoutVariantQuery);
+    }
+
+    #[DataProvider('localeProvider')]
+    public function test_discard_draft_invoice_throws_localized_domain_exceptions_for_missing_cross_store_and_settled_drafts(string $locale): void
+    {
+        App::setLocale($locale);
+
+        $storeBDraft = SaleInvoice::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeB->id,
+            'created_by' => $this->companyAdmin->id,
+        ]);
+
+        $finalizedDraft = SaleInvoice::factory()->finalized()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'created_by' => $this->companyAdmin->id,
+            'finalized_by' => $this->companyAdmin->id,
+        ]);
+
+        $service = PosCheckoutService::make();
+
+        // 1. Non-existent draft -> DraftInvoiceUnavailableException::notFound() (non-conflict)
+        try {
+            $service->discardDraftInvoice(999999, $this->storeA->id);
+            $this->fail('Expected DraftInvoiceUnavailableException::notFound() for missing draft.');
+        } catch (DraftInvoiceUnavailableException $e) {
+            $this->assertFalse($e->isConflict());
+            $this->assertSame(__('pos.draft_not_found'), $e->getTitle());
+            $this->assertSame(__('pos.draft_not_found_hint'), $e->getMessage());
+        }
+
+        // 2. Cross-store draft -> DraftInvoiceUnavailableException::notFound() and Store B draft remains intact
+        try {
+            $service->discardDraftInvoice($storeBDraft->id, $this->storeA->id);
+            $this->fail('Expected DraftInvoiceUnavailableException::notFound() for cross-store draft.');
+        } catch (DraftInvoiceUnavailableException $e) {
+            $this->assertFalse($e->isConflict());
+            $this->assertSame(__('pos.draft_not_found_hint'), $e->getMessage());
+        }
+        $this->assertDatabaseHas('sale_invoices', ['id' => $storeBDraft->id]);
+
+        // 3. Already finalized draft -> DraftInvoiceUnavailableException::alreadySettled() (conflict)
+        try {
+            $service->discardDraftInvoice($finalizedDraft->id, $this->storeA->id);
+            $this->fail('Expected DraftInvoiceUnavailableException::alreadySettled() for finalized draft.');
+        } catch (DraftInvoiceUnavailableException $e) {
+            $this->assertTrue($e->isConflict());
+            $this->assertSame(__('pos.draft_already_settled_hint', ['key' => PosTerminal::SHORTCUTS['clear_cart']]), $e->getMessage());
+        }
+
+        // 4. Livewire PosTerminal RPC handles missing draft cleanly without Log::error or report()
+        Log::spy();
+        Exceptions::fake();
+
+        Livewire::test(PosTerminal::class)
+            ->call('discardDraftInvoice', 999999)
+            ->assertReturned(fn (array $res): bool => $res['success'] === false
+                && $res['message'] === __('pos.draft_not_found_hint'))
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.draft_discard_failed'))
+                    ->body(__('pos.draft_not_found_hint'))
+            );
+
+        Exceptions::assertNothingReported();
+        Log::shouldNotHaveReceived('error');
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    #[DataProvider('localeProvider')]
+    public function test_draft_rehydration_warns_cashier_when_draft_items_are_missing_in_english_and_arabic(string $locale): void
+    {
+        App::setLocale($locale);
+
+        $doomedVariant = ProductVariant::factory()->withStock(10)->create([
+            'company_id' => $this->company->id,
+            'store_id' => $this->storeA->id,
+            'product_id' => $this->variantA->product_id,
+            'uom_id' => $this->integerUom->id,
+            'retail_price' => 25.00,
+            'is_active' => true,
+        ]);
+
+        $draft = PosCheckoutService::make()->holdCart(
+            [
+                CartItemDTO::fromArray(['variant_id' => $this->variantA->id, 'qty' => 2, 'price_type' => PriceType::Retail->value]),
+                CartItemDTO::fromArray(['variant_id' => $doomedVariant->id, 'qty' => 1, 'price_type' => PriceType::Retail->value]),
+            ],
+            CheckoutMetaDataDTO::fromArray([
+                'company_id' => $this->company->id,
+                'store_id' => $this->storeA->id,
+                'payment_method' => PaymentMethod::Cash->value,
+                'hold_reference' => 'Draft With Deleted Line',
+            ])
+        );
+
+        // Simulate missing variant row after draft creation
+        Schema::disableForeignKeyConstraints();
+        $doomedVariant->delete();
+        Schema::enableForeignKeyConstraints();
+
+        // 1. Direct fetchDraftInvoice() warns cashier and includes warning metadata
+        $component = Livewire::test(PosTerminal::class);
+        $component->call('fetchDraftInvoice', $draft->id)
+            ->assertReturned(fn (array $res): bool => $res['success'] === true
+                && count($res['data']['cart_items']) === 1
+                && $res['data']['cart_items'][0]['variant_id'] === $this->variantA->id
+                && $res['data']['has_missing_items_warning'] === true
+                && $res['data']['missing_items_count'] === 1)
+            ->assertNotified(
+                Notification::make()
+                    ->warning()
+                    ->title(__('pos.draft_missing_items_title'))
+                    ->body(__('pos.draft_missing_items_warning', ['count' => 1]))
+            );
+
+        // 2. holdAndResumeDraft() emits Step 1 success AND Step 2 missing-items warning notification
+        $swapRes = $component->instance()->holdAndResumeDraft(
+            [['variant_id' => $this->variantA->id, 'qty' => 1, 'price_type' => PriceType::Retail->value]],
+            ['payment_method' => PaymentMethod::Cash->value, 'hold_reference' => 'Active Cart'],
+            $draft->id
+        );
+
+        $this->assertTrue($swapRes['success']);
+        $this->assertTrue($swapRes['data']['resumed_draft']['has_missing_items_warning']);
+        $this->assertSame(1, $swapRes['data']['resumed_draft']['missing_items_count']);
+
+        $notifications = new FilamentNotificationsComponent;
+        $notifications->mount();
+        $mounted = $notifications->notifications->values();
+        $this->assertCount(2, $mounted);
+
+        $heldInvoice = SaleInvoice::findOrFail($swapRes['data']['held_invoice_id']);
+        $this->assertSame(
+            collect(Notification::make()->success()->title(__('pos.cart_held_success'))->body(__('pos.draft_invoice_created', ['number' => $heldInvoice->invoice_number]))->toArray())->except(['id'])->toArray(),
+            collect($mounted[0]->toArray())->except(['id'])->toArray()
+        );
+        $this->assertSame(
+            collect(Notification::make()->warning()->title(__('pos.draft_missing_items_title'))->body(__('pos.draft_missing_items_warning', ['count' => 1]))->toArray())->except(['id'])->toArray(),
+            collect($mounted[1]->toArray())->except(['id'])->toArray()
+        );
+    }
+
+    public function test_pos_product_variant_dto_returns_null_image_without_probing_media_queries(): void
+    {
+        $loadedVariant = $this->variantA->fresh(['product.category', 'unitOfMeasure', 'barcodes']);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $dto = PosProductVariantDTO::fromModel($loadedVariant);
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertNull($dto->image);
+        $this->assertSame([], $queries);
     }
 }

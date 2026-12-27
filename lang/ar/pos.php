@@ -232,6 +232,8 @@ return [
     'unlink_draft' => 'فصل كعملية بيع جديدة',
     'draft_resumed_success' => 'تم استرجاع الفاتورة المسودة رقم :number إلى الصندوق',
     'draft_stock_warning' => 'بعض المنتجات في هذه المسودة أصبح مخزونها أقل مما كان وقت التعليق. يرجى مراجعة البنود.',
+    'draft_missing_items_title' => 'تمت إزالة بعض الأصناف المعلقة',
+    'draft_missing_items_warning' => 'تعذر استرجاع :count صنف/أصناف من هذه السلة المعلقة لأنها لم تعد موجودة في الكتالوج.',
     'more_items' => 'أخرى',
     'showing_latest_held_carts_hint' => 'يتم عرض أحدث :count سلة معلقة. استخدم شريط البحث للعثور على أي مسودة أقدم.',
     'search_results_count_hint' => 'تم العثور على :count سلة معلقة مطابقة لـ ":query"',

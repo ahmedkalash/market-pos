@@ -232,6 +232,8 @@ return [
     'unlink_draft' => 'Detach as New Sale',
     'draft_resumed_success' => 'Draft invoice :number resumed into register',
     'draft_stock_warning' => 'Some items in this draft have less available stock than when held. Please review line items.',
+    'draft_missing_items_title' => 'Some Held Items Were Removed',
+    'draft_missing_items_warning' => ':count item(s) from this held draft are no longer available in the catalog and could not be restored.',
     'more_items' => 'more',
     'showing_latest_held_carts_hint' => 'Showing latest :count held carts. Use the search bar to locate any older draft.',
     'search_results_count_hint' => 'Found :count matching held carts for ":query"',

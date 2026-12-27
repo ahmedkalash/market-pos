@@ -321,6 +321,7 @@ trait HandlesPosCheckoutAndDrafts
         // Step 2: Fetch the target draft; keep held_invoice_id in error data so Alpine clears the held cart.
         try {
             $draftData = PosCheckoutService::make()->getDraftInvoiceForRehydration($resumeDraftId, (int) $this->storeId);
+            $this->notifyIfDraftHasMissingItems($draftData);
 
             return RpcResponse::success(data: [
                 'resumed_draft' => $draftData,
@@ -447,6 +448,7 @@ trait HandlesPosCheckoutAndDrafts
             permissions: ['access_pos'],
             callback: function () use ($invoiceId): array {
                 $draftData = PosCheckoutService::make()->getDraftInvoiceForRehydration($invoiceId, $this->storeId);
+                $this->notifyIfDraftHasMissingItems($draftData);
 
                 return RpcResponse::success(data: $draftData);
             },
@@ -454,6 +456,25 @@ trait HandlesPosCheckoutAndDrafts
             notifyOnError: true,
             context: ['invoice_id' => $invoiceId],
         );
+    }
+
+    /**
+     * Warn the cashier when resumed draft lines reference variants that no longer exist.
+     *
+     * @param  array<string, mixed>  $draftData
+     */
+    private function notifyIfDraftHasMissingItems(array $draftData): void
+    {
+        $missingCount = (int) ($draftData['missing_items_count'] ?? 0);
+        if ($missingCount <= 0) {
+            return;
+        }
+
+        Notification::make()
+            ->warning()
+            ->title(__('pos.draft_missing_items_title'))
+            ->body(__('pos.draft_missing_items_warning', ['count' => $missingCount]))
+            ->send();
     }
 
     /**

@@ -31,6 +31,7 @@ use App\Models\User;
 use App\Services\CashShiftService;
 use App\Services\PosCheckoutService;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -469,9 +470,15 @@ class PosTerminalExceptionRegressionTest extends TestCase
             ->call('fetchDraftInvoice', $finalizedDraft->id)
             ->assertReturned(fn (array $res): bool => $res['success'] === false
                 && $res['message'] === DraftInvoiceUnavailableException::alreadySettled()->getMessage())
+            ->assertNotified(Notification::make()
+                ->danger()
+                ->title(__('pos.draft_resume_failed'))
+                ->body(DraftInvoiceUnavailableException::alreadySettled()->getMessage()))
             ->call('fetchDraftInvoice', $foreignStoreDraft->id)
             ->assertReturned(fn (array $res): bool => $res['success'] === false
                 && $res['message'] === DraftInvoiceUnavailableException::notFound()->getMessage());
+
+        session()->forget('filament.notifications');
 
         // Real CashShiftService conflict & validation paths
         $shift = CashShiftService::make()->openShift($this->store->id, $this->cashier->id, 100.00);
@@ -509,12 +516,26 @@ class PosTerminalExceptionRegressionTest extends TestCase
         Exceptions::assertNothingReported();
         Log::shouldNotHaveReceived('error');
 
-        // discardDraftInvoice on settled draft (until Batch 2) masks ModelNotFoundException and preserves the finalized record
+        // discardDraftInvoice on settled draft raises DraftInvoiceUnavailableException::alreadySettled(), logs warning, and preserves finalized record
         Livewire::test(PosTerminal::class)
             ->call('discardDraftInvoice', $finalizedDraft->id)
             ->assertReturned(fn (array $res): bool => $res['success'] === false
-                && $res['message'] === __('pos.unexpected_error'));
+                && $res['message'] === DraftInvoiceUnavailableException::alreadySettled()->getMessage())
+            ->assertNotified(
+                Notification::make()
+                    ->danger()
+                    ->title(__('pos.draft_discard_failed'))
+                    ->body(DraftInvoiceUnavailableException::alreadySettled()->getMessage())
+            );
         $this->assertSame(SaleInvoiceStatus::Finalized, $finalizedDraft->fresh()->status);
+
+        Exceptions::assertNothingReported();
+        Log::shouldNotHaveReceived('error');
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'POS Discard Draft Invoice Conflict'
+                && ($ctx['invoice_id'] ?? null) === $finalizedDraft->id
+                && ($ctx['exception'] ?? null) === DraftInvoiceUnavailableException::class)
+            ->once();
 
         // Public customerList & shippingDestinationList stay unmutated when DB throws inside transaction
         Event::listen('eloquent.creating: '.Customer::class, static function (): void {

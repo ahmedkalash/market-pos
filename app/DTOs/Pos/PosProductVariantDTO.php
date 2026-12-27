@@ -45,9 +45,6 @@ final readonly class PosProductVariantDTO implements Arrayable
     public static function fromModel(ProductVariant $variant): self
     {
         $product = $variant->product;
-        $image = ($product && method_exists($product, 'getFirstMediaUrl')
-            ? $product->getFirstMediaUrl('image', 'thumb')
-            : null) ?: null;
 
         return new self(
             id: $variant->id,
@@ -67,7 +64,7 @@ final readonly class PosProductVariantDTO implements Arrayable
             allowedDecimals: $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
             stock: (float) $variant->quantity,
             barcodes: $variant->getAllBarcodesAsArray(),
-            image: $image,
+            image: null,
             isActive: $variant->isFullyActive(),
         );
     }

@@ -104,7 +104,7 @@ class PosCheckoutService
         $meta = $metaData instanceof CheckoutMetaDataDTO ? $metaData : CheckoutMetaDataDTO::fromArray($metaData);
 
         return DB::transaction(function () use ($cartItems, $meta) {
-            $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId);
+            $invoice = $this->saveDraftInvoice($cartItems, $meta, $meta->draftInvoiceId, lockVariants: false);
 
             SaleInvoiceService::make()->recalculateTotals($invoice);
 
@@ -118,8 +118,8 @@ class PosCheckoutService
      * ### Transaction Boundary: Required Outer Transaction (Boundary: `required`)
      * - **Manages Transaction:** No. This is an internal helper that MUST execute inside an active
      *   database transaction (provided by `checkout()` or `holdCart()`).
-     * - **Concurrency:** Acquires a pessimistic lock (`lockForUpdate()`) on all purchased product variants
-     *   to prevent concurrent stock and price changes during draft assembly.
+     * - **Concurrency:** Locks variants in ascending ID order when `$lockVariants` is true (`checkout()`),
+     *   and skips row locks on `holdCart()` since holding does not deduct stock.
      *
      * @param  array<CartItemDTO>  $cartItems
      * @return SaleInvoice The draft invoice.
@@ -131,6 +131,7 @@ class PosCheckoutService
         CheckoutMetaDataDTO $metaData,
         ?int $draftInvoiceId = null,
         ?int $cashShiftId = null,
+        bool $lockVariants = true,
     ): SaleInvoice {
         $seenVariantIds = [];
         foreach ($cartItems as $item) {
@@ -203,7 +204,8 @@ class PosCheckoutService
         $variants = ProductVariant::whereIn('id', $variantIds)
             ->with('product')
             ->filterByStore($storeId)
-            ->lockForUpdate()
+            ->orderBy('id')
+            ->when($lockVariants, static fn ($query) => $query->lockForUpdate())
             ->get()
             ->keyBy('id');
 
@@ -388,10 +390,13 @@ class PosCheckoutService
         $cartItems = [];
         $hasStockWarning = false;
         $hasInactiveWarning = false;
+        $missingItemsCount = 0;
 
         foreach ($invoice->items as $item) {
             $variant = $item->variant;
             if (! $variant) {
+                $missingItemsCount++;
+
                 continue;
             }
 
@@ -439,6 +444,8 @@ class PosCheckoutService
             'cart_items' => $cartItems,
             'has_stock_warning' => $hasStockWarning,
             'has_inactive_warning' => $hasInactiveWarning,
+            'has_missing_items_warning' => $missingItemsCount > 0,
+            'missing_items_count' => $missingItemsCount,
         ];
     }
 
@@ -451,17 +458,24 @@ class PosCheckoutService
      * - **Rollback:** Automatically rolls back on query, lock, or deletion failure.
      * - **Cascade:** Database foreign keys automatically cascade deletion to items and extra items.
      *
-     *
-     * @throws Throwable
+     * @throws DraftInvoiceUnavailableException|Throwable
      */
     public function discardDraftInvoice(int $invoiceId, int $storeId): bool
     {
-        return DB::transaction(function () use ($invoiceId, $storeId) {
+        return DB::transaction(function () use ($invoiceId, $storeId): bool {
+            /** @var SaleInvoice|null $invoice */
             $invoice = SaleInvoice::where('id', $invoiceId)
                 ->filterByStore($storeId)
-                ->draft()
                 ->lockForUpdate()
-                ->firstOrFail();
+                ->first();
+
+            if (! $invoice) {
+                throw DraftInvoiceUnavailableException::notFound();
+            }
+
+            if (! $invoice->isDraft()) {
+                throw DraftInvoiceUnavailableException::alreadySettled();
+            }
 
             return (bool) $invoice->delete();
         });
