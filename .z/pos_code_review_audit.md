@@ -1,10 +1,10 @@
 # POS Core Architecture, Code Review Audit & Decision Log
 
-> **Last Updated:** 2026-12-26
+> **Last Updated:** 2026-12-27
 >
-> **Purpose & Status Sync (Verified Against Live Codebase):** This file is both the **active remediation tracker** and the **living architecture documentation & historical decision log** for POS Core (`PosTerminal` + 7 `Concerns\PosTerminal\*` traits, `CashShiftService`, `PosCheckoutService`, and coupled Invoice/Return services & Filament action infrastructure). Active items (**Still Open**, **Partially Fixed**, **Mostly Fixed**, **Still Dormant**) live in **Sections 1–5**; completed items live in **Section 6**; architectural decisions and rejected alternatives live in **Section 7 (`AR-1` to `AR-8`)**.
+> **Purpose & Status Sync (Verified Against Live Codebase):** This file is both the **active remediation tracker** and the **living architecture documentation & historical decision log** for POS Core (`PosTerminal` + 7 `Concerns\PosTerminal\*` traits, `CashShiftService`, `PosCheckoutService`, and coupled Invoice/Return services & Filament action infrastructure). Active items (**Still Open**, **Partially Fixed**, **Mostly Fixed**) live in **Sections 1–5**; completed or intentionally skipped items live in **Section 6**; architectural decisions and rejected alternatives live in **Section 7 (`AR-1` to `AR-10`)**.
 >
-> **For Future Developers & Fresh AI Sessions:** Read **Section 7 (Historical Decision Log `AR-1`–`AR-8`)** before refactoring, consolidating traits, changing `$slug`/getter overrides on `PosTerminal`, or changing `BusinessLogicException` / `holdAndResumeDraft()` / `CashShiftService` behavior. Intentional architectural choices documented there are **not bugs** and must not be undone without explicit approval.
+> **For Future Developers & Fresh AI Sessions:** Read **Section 7 (Historical Decision Log `AR-1`–`AR-10`)** before refactoring, consolidating traits, changing `$slug`/getter overrides on `PosTerminal`, or changing `BusinessLogicException` / `holdAndResumeDraft()` / `CashShiftService` behavior. Intentional architectural choices documented there are **not bugs** and must not be undone without explicit approval.
 
 **Reviewed Core Files:**
 - [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php) (53-line Livewire Page shell composed from 7 cohesive `Concerns\PosTerminal\*` traits + `WithPagination`):
@@ -39,24 +39,16 @@
 ### 2.1 [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php)
 
 > [!TIP]
-> Items **2.1.1 – 2.1.3** (alongside **2.1.5 – 2.1.6**) are resolved and archived in [Section 6](#6-completed--fully-fixed-archive).
-
-4. **InnoDB `REPEATABLE READ` Snapshot Nuance in `closeShift()` → `getShiftBreakdown()` — `STILL OPEN`:**
-   - [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L250-L430): `summarizeSales()`, `summarizeCashMovements()`, and `summarizeReturns()` still execute non-locking `SELECT` queries without `sharedLock()` / `lockForUpdate()`.
+> All Section 2.1 items (**2.1.1 – 2.1.6**, including intentionally skipped **2.1.4** per `AR-9`) are closed and archived in [Section 6](#6-completed--fully-fixed-archive). Only the `DB::transaction(..., 3)` retry enhancement on `closeShift()` remains active under **Section 3.5**.
 
 ### 2.2 [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php)
-1. **Deadlock Risk, Unnecessary Locking, Active-Flag Gap & Lazy Load in `saveDraftInvoice()` — `PARTIALLY FIXED`:**
-   - **Fixed:** [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L198-L219) now eager-loads `->with('product')` (eliminating the lazy load on `$variant->full_qualified_name`) and enforces `$variant->isFullyActive()` (blocking inactive variants and variants under inactive products during checkout, hold, and held-draft finalization).
-   - **Still Open:** `ProductVariant::whereIn('id', $variantIds)->with('product')->filterByStore($storeId)->lockForUpdate()->get()` ([L198-L203](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L198-L203)) still lacks `->orderBy('id')` and still acquires `lockForUpdate()` on `product_variants` during `holdCart()`.
-2. **`discardDraftInvoice()` Throws Raw `ModelNotFoundException` — `STILL OPEN`:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L459-L464) still uses `->draft()->firstOrFail()` instead of throwing localized `DraftInvoiceUnavailableException`.
+
+> [!TIP]
+> Items **2.2.1**, **2.2.2**, **2.2.4**, and **2.2.5** are resolved and archived in [Section 6](#6-completed--fully-fixed-archive).
+
 3. **Implicit `auth()` Coupling — `PARTIALLY FIXED`:**
-   - **Fixed:** `checkout()` ([L67](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L67)) now accepts `int $userId` and passes it to `CashShiftService` and `SaleInvoiceService::finalize()`.
-   - **Still Open:** `holdCart()` ([L104](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L104)) and `saveDraftInvoice()` ([L130](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L130), [L193](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L193)) still read `auth()->user()->id` without a null check or `?int $userId` parameter.
-4. **Silently Dropped Missing Variants on Draft Rehydration — `STILL OPEN`:**
-   - [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php#L378-L381) still `continue`s silently if `$item->variant` is null (deleted/inaccessible), without returning a warning flag to the cashier (though `has_inactive_warning` was added for inactive variants).
-5. **Forward N+1 Trap on Product Images — `STILL DORMANT`:**
-   - [PosProductVariantDTO.php](file:///d:/Herd/markt_pos/app/DTOs/Pos/PosProductVariantDTO.php#L48) still checks `method_exists($product, 'getFirstMediaUrl')`, and [Product.php](file:///d:/Herd/markt_pos/app/Models/Product.php) still does not use `InteractsWithMedia`. Safe today, but `product.media` should be eager-loaded whenever media is enabled on `Product`.
+   - **Fixed:** `checkout()` now accepts `int $userId` and passes it to `CashShiftService` and `SaleInvoiceService::finalize()`.
+   - **Still Open:** `holdCart()` and `saveDraftInvoice()` still read `auth()->user()->id` without a null check or `?int $userId` parameter.
 
 ### 2.3 [PosTerminal.php](file:///d:/Herd/markt_pos/app/Filament/Pages/PosTerminal.php) & Concerns (+ Alpine Interaction Side Effects)
 1. **Duplicate Customer & Shipping Destination Entries After Quick-Create — `STILL OPEN`:**
@@ -105,7 +97,7 @@
      - `Validation` (`115 lines`) — `sanitizeValidatedInput()`, `validateCheckoutPayload()`.
      - `InteractsWithPosExecution` (`200 lines`) — `dispatchSound()`, `hasActiveStore()`, `runPosAction()`, `runPosRpc()`, `handleBusinessLogicException()`, `logUnexpectedException()`.
      - `ManagesPosStoreAndCatalog` (`484 lines`) — `#[Locked]` store/reference state, locale switch, catalog filtering/pagination, barcode scan, quick-create RPCs, and reference data loaders.
-     - `HandlesPosCheckoutAndDrafts` (`535 lines`) — `#[Locked] $heldCartsCount`, `processCheckout()`, `holdCart()`, `holdAndResumeDraft()`, held-cart CRUD/rehydration, extra item presets, and `getLocalizedCartLabels()`.
+     - `HandlesPosCheckoutAndDrafts` — `#[Locked] $heldCartsCount`, `processCheckout()`, `holdCart()`, `holdAndResumeDraft()`, held-cart CRUD/rehydration (with `notifyIfDraftHasMissingItems()` warning toast), extra item presets, and `getLocalizedCartLabels()`.
      - `HandlesPosCashShifts` (`272 lines`) — `#[Locked]` shift state properties, `openCashShift()`, `recordCashMovement()`, `closeCashShift()`, `refreshActiveShiftState()`.
      - `HandlesPosSaleReturns` (`112 lines`) — `lookupReturnableInvoice()`, `getRecentReturnableInvoices()`, `formatReturnableInvoicePayload()`.
   3. **Minor remaining duplication (deferred to Batch 3):** Inline checkout/hold payload hydration (`$metaData['store_id']`, `CartItemDTO::fromArray`, `validateCheckoutPayload`, `heldCartsCount` refresh) still repeats across `processCheckout()`, `holdCart()`, and Step 1 of `holdAndResumeDraft()` inside `HandlesPosCheckoutAndDrafts`.
@@ -116,17 +108,16 @@
 
 ### Batch 1 — Critical Correctness & Security *(Next Up: Item 1 — `2.3.1`)*
 - [ ] **NEXT (`2.3.1`):** Remove duplicate customer / shipping destination `.push()` in [pos-terminal.blade.php](file:///d:/Herd/markt_pos/resources/views/filament/pages/pos-terminal.blade.php#L3142) (`#L3964`).
-- [ ] Complete remaining `PosCheckoutService::saveDraftInvoice()` locking improvements (`->orderBy('id')`, skip `lockForUpdate()` on `holdCart()`, pass `?int $userId`).
+- [ ] Pass `?int $userId` explicitly to [PosCheckoutService::holdCart()](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php) and `saveDraftInvoice()` (`2.2.3`), decoupling them from implicit `auth()`.
 - [ ] Guard `$variant` nullability in [SaleInvoiceService::finalizeReturn()](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L532), [PurchaseInvoiceService::finalize()](file:///d:/Herd/markt_pos/app/Services/PurchaseInvoiceService.php#L183), and [PurchaseInvoiceService::finalizeReturn()](file:///d:/Herd/markt_pos/app/Services/PurchaseInvoiceService.php#L379) (`if (! $variant || ! $variant->product || ...)`) matching [SaleInvoiceService::finalize()](file:///d:/Herd/markt_pos/app/Services/SaleInvoiceService.php#L321) — currently a store-level user finalizing an invoice/return referencing a hidden cross-store variant crashes with `ErrorException: Attempt to read property "product" on null` instead of throwing `variantWrongStore`.
 
 ### Batch 2 — Transaction & Validation Edge-Case Hardening
-- [ ] Update `discardDraftInvoice()` to throw localized `DraftInvoiceUnavailableException`.
 - [ ] Filter `Store::active()` in `stores()`, `changeStore()`, and `resolvePersistedStoreId()`; fix percentage `max:100`, `extra_items.amount` `gt:0`, numeric `max:` bounds, `draft_invoice_id` store scope, and draft-update toast copy.
-- [ ] Add `DB::transaction(..., 3)` in `CashShiftService::closeShift()` & locking/current-read option in `getShiftBreakdown()`.
+- [ ] Add `DB::transaction(..., 3)` retry in [CashShiftService::closeShift()](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php) (`3.5`; note `2.1.4` `sharedLock()` on `getShiftBreakdown()` was intentionally skipped per `AR-9`).
 
 ### Batch 3 — Cleanup & Comprehensive PHPUnit Coverage
 - [ ] Deduplicate checkout/hold orchestration in [HandlesPosCheckoutAndDrafts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCheckoutAndDrafts.php).
-- [ ] Add PHPUnit tests for remaining open bugs (e.g., `discardDraftInvoice` race, remaining validation bounds).
+- [ ] Add PHPUnit tests for remaining open bugs (e.g., remaining validation bounds, store active filtering, `$userId` decoupling).
 
 ### Deferred Architecture Discussions (Review Later)
 - [ ] **Redesign / Rename [FinalizeActionRunner.php](file:///d:/Herd/markt_pos/app/Support/FinalizeActionRunner.php) (Naming & `operation` Parameter Smell):**
@@ -137,7 +128,7 @@
   - *Trade-off to decide:* Keeping them unified is simple while no caller catches return rejections separately from invoice rejections (`BusinessLogicException` handles both). Splitting out `PurchaseReturnException` (matching the `PurchaseReturn` model name) removes `invoice*` / `return*` method prefixes and matches `SaleReturnException` symmetry if callers or purchase-return rules expand.
 
 ### Failing Tests Triage (Full Suite Triage + Live `PosTerminal` Re-verification)
-> **Focused `PosTerminal*` Suites (2026-12-26, post trait split):** `108 passed (1,488 assertions)` across all 12 focused suites (`PosTerminalRunPosActionTest`, `PosTerminalCoverageGapsTest`, `PosTerminalRunPosRpcTest`, `PosTerminalExceptionHandlingTest`, `PosTerminalExceptionRegressionTest`, `PosTerminalCashShiftTest`, `PosTerminalPermissionsTest`, `PosTerminalReturnTest`, `PosTerminalBarcodeScanTest`, `PosTerminalFractionalQuantityTest`, `PosTerminalLocaleTest`, `PosTerminalSoundTest`). `PosTerminalTest` (verified pre-split after `runPosAction`/`runPosRpc` refactor): `127 passed (691 assertions)`, with only the 3 pre-existing triage failures below.
+> **Latest Batch Verification (2026-12-27, post `2.2.1`/`2.2.2`/`2.2.4`/`2.2.5` fixes):** `67 passed (1,141 assertions)` across `PosProductVariantDTOTest`, `PosTerminalCoverageGapsTest`, `PosTerminalExceptionRegressionTest`, `PosTerminalExceptionHandlingTest`, `PosTerminalRunPosRpcTest`, `PosTerminalRunPosActionTest`, and `PosTerminalPermissionsTest`. Previously verified **Focused `PosTerminal*` Suites (2026-12-26, post trait split):** `108 passed (1,488 assertions)` across all 12 focused suites (`PosTerminalRunPosActionTest`, `PosTerminalCoverageGapsTest`, `PosTerminalRunPosRpcTest`, `PosTerminalExceptionHandlingTest`, `PosTerminalExceptionRegressionTest`, `PosTerminalCashShiftTest`, `PosTerminalPermissionsTest`, `PosTerminalReturnTest`, `PosTerminalBarcodeScanTest`, `PosTerminalFractionalQuantityTest`, `PosTerminalLocaleTest`, `PosTerminalSoundTest`). `PosTerminalTest` (verified pre-split after `runPosAction`/`runPosRpc` refactor): `127 passed (691 assertions)`, with only the 3 pre-existing triage failures below.
 - [ ] **1. Exception Title Mismatch in `PosTerminal` & `PosTerminalTest` (2 failing tests — UX behavior review deferred):**
   - `PosTerminalTest::test_checkout_and_hold_reject_global_discount_on_non_negotiable_variant` ([L4026](file:///d:/Herd/markt_pos/tests/Feature/PosTerminalTest.php#L4026))
   - `PosTerminalTest::test_checkout_rejects_stale_global_discount_breaching_minimum_total_and_accepts_valid_negotiable_discount` ([L4081](file:///d:/Herd/markt_pos/tests/Feature/PosTerminalTest.php#L4081))
@@ -195,12 +186,36 @@
   - **2.1.3:** Resolved `$store = Store::query()->active()->findOrFail($storeId);` inside `openShift()` and passed `'company_id' => $store->company_id` explicitly on creation (working seamlessly in both authenticated requests and headless jobs/tests).
 - **Tests:** Verified in `CashShiftServiceTest`, `DomainExceptionContractsTest`, and `PosTerminalCashShiftTest`.
 
+### 2.1.4 InnoDB `REPEATABLE READ` Snapshot Nuance in `closeShift()` → `getShiftBreakdown()` — `CLOSED (INTENTIONALLY SKIPPED)` *(Decision `AR-9`)*
+- **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php) (`closeShift()` / `getShiftBreakdown()`)
+- **Resolution:** Closed as intentionally skipped without adding `sharedLock()` or a `SERIALIZABLE`/`transaction` wrapper solely for UI reads (`AR-9`). In `closeShift()`, `$shift->lockForUpdate()` already locks the shift row before any plain `SELECT` in `getShiftBreakdown()` runs, and no callers wrap `closeShift()` inside an outer open transaction where stale snapshots could affect committed balances.
+
 ### 2.1.5 Silent Monetary Drop When New `PaymentMethod` or `CashMovementType` Cases Are Added — `FIXED`
 - **Where:** [CashShiftService.php](file:///d:/Herd/markt_pos/app/Services/CashShiftService.php#L250-L430)
 - **Resolution:** Dynamic enum-driven initialization (`PaymentMethod::cases()`, `CashMovementType::cases()`), `$type->isInflow()`, `getRawOriginal(...)`, and loud `\RuntimeException` on invalid values.
 
 ### 2.1.6 Dead Code `CashShiftException::storeMismatch()` — `FIXED`
 - **Resolution:** Removed unused factory method from [CashShiftException.php](file:///d:/Herd/markt_pos/app/Exceptions/CashShiftException.php).
+
+### 2.2.1 Deadlock Risk & Unnecessary Variant Locking in `PosCheckoutService::saveDraftInvoice()` — `FIXED` *(Decision `AR-10`)*
+- **Where:** [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php) (`holdCart()`, `saveDraftInvoice()`)
+- **Resolution:** Added `bool $lockVariants = true` to `saveDraftInvoice()`, passed `lockVariants: false` from `holdCart()` (since holding never deducts stock), and applied `->orderBy('id')->when($lockVariants, static fn ($query) => $query->lockForUpdate())` when loading variants so finalized checkouts always lock rows in deterministic ascending ID order and holds never block concurrent checkouts.
+- **Tests:** `PosTerminalCoverageGapsTest::test_save_draft_invoice_orders_variants_and_skips_for_update_lock_when_holding_cart`.
+
+### 2.2.2 `discardDraftInvoice()` Throws Raw `ModelNotFoundException` — `FIXED` *(Decision `AR-10`)*
+- **Where:** [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php) (`discardDraftInvoice()`)
+- **Resolution:** `discardDraftInvoice()` now locks the matching store-scoped `SaleInvoice` inside a transaction without filtering `->draft()` first: missing/cross-store drafts throw `DraftInvoiceUnavailableException::notFound()`, while already finalized/non-draft invoices throw `DraftInvoiceUnavailableException::alreadySettled()`.
+- **Tests:** `PosTerminalCoverageGapsTest::test_discard_draft_invoice_throws_localized_domain_exceptions_when_missing_or_settled`, `PosTerminalExceptionRegressionTest::test_unmocked_pos_rpcs_enforce_real_conflicts_validation_and_rollback_public_lists`.
+
+### 2.2.4 Missing Variant Notification on Draft Rehydration — `FIXED` *(Decision `AR-10`)*
+- **Where:** [PosCheckoutService.php](file:///d:/Herd/markt_pos/app/Services/PosCheckoutService.php) (`getDraftInvoiceForRehydration()`), [HandlesPosCheckoutAndDrafts.php](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCheckoutAndDrafts.php) (`notifyIfDraftHasMissingItems()`), [lang/en/pos.php](file:///d:/Herd/markt_pos/lang/en/pos.php), and [lang/ar/pos.php](file:///d:/Herd/markt_pos/lang/ar/pos.php)
+- **Resolution:** `getDraftInvoiceForRehydration()` counts skipped `$item->variant === null` rows and returns `'has_missing_items_warning' => $missingItemsCount > 0` and `'missing_items_count' => $missingItemsCount`. Both `fetchDraftInvoice()` and Step 2 of `holdAndResumeDraft()` call `notifyIfDraftHasMissingItems()` to emit a warning Filament notification (`pos.draft_missing_items_title` / `pos.draft_missing_items_warning`) when lines were omitted.
+- **Tests:** `PosTerminalCoverageGapsTest::test_draft_rehydration_warns_cashier_when_draft_items_are_missing_in_english_and_arabic`.
+
+### 2.2.5 Dead Product Media Check in `PosProductVariantDTO` (Forward N+1 Trap) — `FIXED` *(Decision `AR-10`)*
+- **Where:** [PosProductVariantDTO.php](file:///d:/Herd/markt_pos/app/DTOs/Pos/PosProductVariantDTO.php) (`fromModel()`)
+- **Resolution:** Removed the speculative `method_exists($product, 'getFirstMediaUrl')` check and passed `image: null` (`Option A`). When product images are officially introduced later, eager-load `product.media` alongside enabling Spatie Media Library on `Product`.
+- **Tests:** `PosProductVariantDTOTest`, `PosTerminalCoverageGapsTest::test_pos_product_variant_dto_resolves_null_image_without_extra_media_queries`.
 
 ### 2.3.2 Stale `$this->requireOpenShift` After Store Setting Changes — `FIXED`
 - **Where:** [HandlesPosCashShifts::refreshActiveShiftState()](file:///d:/Herd/markt_pos/app/Filament/Concerns/PosTerminal/HandlesPosCashShifts.php#L211-L217)
@@ -212,7 +227,7 @@
 
 ---
 
-## 7. Historical Decision Log (`AR-1` to `AR-8`)
+## 7. Historical Decision Log (`AR-1` to `AR-10`)
 
 | ID | Topic | Chosen Decision | Rejected Alternatives & Why |
 | :--- | :--- | :--- | :--- |
@@ -224,3 +239,5 @@
 | **AR-6** | **Trait-Only `PosTerminal` Modularization (Evolved Option C + Domain Split)** | Split `PosTerminal.php` (~1,911 lines → 53-line shell) purely using PHP traits under `App\Filament\Concerns\PosTerminal\` with `@mixin PosTerminal`: preserving the user's `ComponentSettings`, `Authorization`, and `Validation` traits untouched, and organizing remaining members into `InteractsWithPosExecution`, `ManagesPosStoreAndCatalog`, `HandlesPosCheckoutAndDrafts`, `HandlesPosCashShifts`, and `HandlesPosSaleReturns`. | **Splitting modals into child Livewire components (Option 3):** Breaks reactive `$wire` coupling between Alpine and server state (`$wire.customerList`, `$wire.activeShift`, shortcuts `F2`–`F9`), adding network round-trips and state sync bugs (`rules-3.md`). **External service/validator classes right now (Option 2):** Deferred to avoid extra indirection and keep pure trait-only cohesion first. **Combining Shifts & Returns in `HandlesPosShiftsAndReturns`:** Replaced with separate `HandlesPosCashShifts` and `HandlesPosSaleReturns` traits because Cash Shifts and Sale Returns share different models, services, and permissions (`$backOfficeRequireOpenShift` in `Store` sync is their only surface overlap). |
 | **AR-7** | **Transaction Statefulness & Guarded `ValidatesBeforeFinalizeConfirmation` Cleanup** | Use `try / finally` around `$this->shouldFinalize = true` in `ValidatesBeforeFinalizeConfirmation::runWithFinalize()` and always pass `onRollback` + `halt(true)` in `FinalizeActionRunner`. | **Removing `try / finally` and resetting `$this->shouldFinalize = false` inline after callback:** If validation or `Halt` throws before the end of the method, `$this->shouldFinalize` stays `true` for the rest of the Livewire lifecycle. Calling `$this->halt()` without `true` commits partial parent Filament transactions (`rules-1.md`). |
 | **AR-8** | **Intentionally Omit `is_finite()` Guards vs. Reason & Active-Store Guards in `CashShiftService` (`2.1.1`–`2.1.3`)** | Intentionally drop `is_finite()` checks in `CashShiftService`, validate empty/whitespace `$reason` via `CashShiftException::invalidReason()`, and load `$store = Store::query()->active()->findOrFail($storeId)` in `openShift()` to pass `'company_id' => $store->company_id` explicitly. | **Adding `! is_finite()` guards across service methods:** Redundant defensive clutter because PHP `float` parameters reject `null` (`TypeError`) and Laravel's `numeric` / `decimal:0,2` rules + `json_decode` reject `INF`/`NAN` at the HTTP/Livewire boundary. **Using `\InvalidArgumentException` for blank `$reason`:** `CashShiftException::invalidReason()` keeps domain error contracts & bilingual EN/AR messaging uniform. **Relying solely on `BelongsToCompany::creating` for `company_id`:** Breaks headless queue/artisan callers (`auth()->hasUser() === false`), whereas reading `$store->company_id` from the required `Store::active()` query costs zero extra queries. |
+| **AR-9** | **Skip `REPEATABLE READ` `sharedLock()` on `CashShiftService::getShiftBreakdown()` (`2.1.4`)** | Intentionally skip adding `sharedLock()` or forcing read transactions around `getShiftBreakdown()` (`summarizeSales()`, `summarizeCashMovements()`, `summarizeReturns()`). Keep locking strictly on `closeShift()`'s `$shift->lockForUpdate()`. | **Adding `sharedLock()` / locking all shift breakdown reads:** In `closeShift()`, `$shift->lockForUpdate()` already executes before `getShiftBreakdown()`, and no callers wrap `closeShift()` in a parent transaction today. Any minor read skew during standalone breakdown viewing is temporary (resolved on refresh) and does not cause lost updates or corrupted persisted close totals. Adding `sharedLock()` across summary queries adds lock contention for negligible gain until parent transactions are ever introduced. |
+| **AR-10** | **`PosCheckoutService` Lock Ordering, Conflict Exceptions, Missing-Item Warning & DTO Image Cleanup (`2.2.1`, `2.2.2`, `2.2.4`, `2.2.5`)** | Order variants with `->orderBy('id')` and lock conditionally (`bool $lockVariants = true`, `false` from `holdCart()`); throw localized `DraftInvoiceUnavailableException` (`notFound` / `alreadySettled`) in `discardDraftInvoice()`; return missing-item warning counts from `getDraftInvoiceForRehydration()` with `Notification::warning()`; remove speculative `method_exists($product, 'getFirstMediaUrl')` check in `PosProductVariantDTO` (`image: null`). | **Locking variants during `holdCart()`:** Holds never decrement inventory, so `FOR UPDATE` locks needlessly block concurrent cashiers finalizing overlapping carts. **Dropping `alreadySettled` vs. `notFound` distinction on `discardDraftInvoice()`:** Using `->draft()->firstOrFail()` leaked `ModelNotFoundException` (generic 404/unexpected error) instead of explaining to cashiers whether a held draft was already paid/voided or missing. **Silently skipping null-variant draft lines or auto-deleting FK rows:** Soft-warning preserves existing item data while alerting the cashier to missing items. **Keeping dead `getFirstMediaUrl` DTO hook:** `Product` has no media trait today; Option A eliminates premature dead code until `product.media` eager-loading is formally added. |
