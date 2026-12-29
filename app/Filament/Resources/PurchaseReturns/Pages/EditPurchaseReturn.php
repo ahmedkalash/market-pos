@@ -2,25 +2,22 @@
 
 namespace App\Filament\Resources\PurchaseReturns\Pages;
 
-use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
+use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
-use Livewire\Attributes\Locked;
+use Illuminate\Database\Eloquent\Model;
 
 class EditPurchaseReturn extends EditRecord
 {
-    use ValidatesBeforeFinalizeConfirmation;
+    use SavesAndFinalizesDocument;
 
     protected static string $resource = PurchaseReturnResource::class;
-
-    #[Locked]
-    public bool $shouldFinalize = false;
 
     protected function getFormActions(): array
     {
@@ -54,7 +51,7 @@ class EditPurchaseReturn extends EditRecord
     /**
      * Prevent editing finalized returns — redirect back to view.
      */
-    public function mount(int|string $record): void
+    public function mount(int | string $record): void
     {
         parent::mount($record);
 
@@ -95,37 +92,39 @@ class EditPurchaseReturn extends EditRecord
 
     /**
      * @throws Halt
+     * @throws Cancel
      */
     protected function afterSave(): void
     {
-        /** @var PurchaseReturn $return */
-        $return = $this->record;
+        $this->recalculateDraftDocument();
+        $this->finalizeDocumentIfRequested();
+    }
 
-        FinalizeActionRunner::run(
-            callback: static fn () => PurchaseInvoiceService::make()->recalculateReturnTotals($return),
-            record: $return,
-            logContextPrefix: 'Purchase Return Edit',
-            failureNotificationTitle: __('purchase_return.recalculate_failed'),
-            operation: 'Recalculate',
-        );
+    /**
+     * @throws \Throwable
+     */
+    protected function recalculateDocumentTotals(Model $document): void
+    {
+        /** @var PurchaseReturn $document */
+        PurchaseInvoiceService::make()->recalculateReturnTotals($document);
+    }
 
-        if ($this->shouldFinalize) {
-            $this->shouldFinalize = false;
+    /**
+     * @throws \Throwable
+     */
+    protected function finalizeDocument(Model $document): void
+    {
+        /** @var PurchaseReturn $document */
+        PurchaseInvoiceService::make()->finalizeReturn($document);
+    }
 
-            $this->authorize('finalize_purchase_return');
-            FinalizeActionRunner::run(
-                callback: static function () use ($return): void {
-                    PurchaseInvoiceService::make()->finalizeReturn($return);
+    protected function finalizeDocumentPermission(): string
+    {
+        return 'finalize_purchase_return';
+    }
 
-                    Notification::make()
-                        ->success()
-                        ->title(__('purchase_return.finalize_success'))
-                        ->send();
-                },
-                record: $return,
-                logContextPrefix: 'Purchase Return Edit &',
-                failureNotificationTitle: __('purchase_return.finalize_failed'),
-            );
-        }
+    protected function documentTranslationFile(): string
+    {
+        return 'purchase_return';
     }
 }

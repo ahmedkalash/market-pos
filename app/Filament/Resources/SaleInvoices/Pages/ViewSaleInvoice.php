@@ -4,11 +4,11 @@ namespace App\Filament\Resources\SaleInvoices\Pages;
 
 use App\Enums\InvoiceType;
 use App\Enums\SaleChannel;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\ViewRecord;
@@ -18,7 +18,7 @@ class ViewSaleInvoice extends ViewRecord
 {
     protected static string $resource = SaleInvoiceResource::class;
 
-    protected function resolveRecord(int|string $key): SaleInvoice
+    protected function resolveRecord(int | string $key): SaleInvoice
     {
         /** @var SaleInvoice $record */
         $record = parent::resolveRecord($key);
@@ -30,25 +30,16 @@ class ViewSaleInvoice extends ViewRecord
     {
         return [
             // ----- Draft-only actions -----
-            Action::make('finalize')
+            FinalizeDocumentAction::make()
                 ->label(__('sale_invoice.finalize'))
-                ->icon('heroicon-o-check-badge')
-                ->color('success')
-                ->requiresConfirmation()
                 ->modalHeading(__('sale_invoice.finalize_confirm_title'))
                 ->modalDescription(__('sale_invoice.finalize_confirm_body'))
                 ->modalSubmitActionLabel(__('sale_invoice.finalize'))
-                ->successNotificationTitle(__('sale_invoice.finalized_success'))
+                ->successNotificationTitle(__('sale_invoice.finalize_success'))
+                ->failureNotificationTitle(__('sale_invoice.finalize_failed'))
                 ->authorize('finalize_sale_invoice')
-                ->visible(fn (SaleInvoice $record): bool => $record->isDraft())
-                ->action(function (SaleInvoice $record): void {
-                    FinalizeActionRunner::run(
-                        callback: fn () => SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id()),
-                        record: $record,
-                        logContextPrefix: 'Sale Invoice View',
-                        failureNotificationTitle: __('sale_invoice.finalize_failed'),
-                    );
-
+                ->using(fn (SaleInvoice $record) => SaleInvoiceService::make()->finalize($record, SaleChannel::BackOffice, (int) Auth::id()))
+                ->after(function (SaleInvoice $record): void {
                     $record->refresh();
                     $record->load(['cashShift.user']);
                     $this->refreshFormData([

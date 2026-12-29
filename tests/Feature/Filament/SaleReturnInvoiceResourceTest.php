@@ -38,6 +38,7 @@ use App\Services\SaleInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
@@ -411,18 +412,21 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertNotified(__('sale_return.finalize_failed'));
         $this->assertSame(SaleReturnStatus::Draft, $nullSourceDraft->fresh()->status);
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Table Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === ListSaleReturnInvoices::class
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
 
         CashShiftService::make()->closeShift($shift, $this->user->id, 200.00);
 
-        // Unexpected Throwable inside View finalize -> error log + reported + generic message
+        // Unexpected Throwable inside View finalize -> context attached + reported once + generic message
         $rawException = new \Exception('SQLSTATE[40001]: secret return trace');
         $mock = Mockery::mock(SaleInvoiceService::class)->makePartial();
         $mock->shouldReceive('finalizeReturn')->andThrow($rawException);
         $this->instance(SaleInvoiceService::class, $mock);
 
+        Context::flush();
         Exceptions::fake();
 
         Livewire::test(ViewSaleReturnInvoice::class, ['record' => $cashDraft->getKey()])
@@ -430,14 +434,14 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertNotified(__('sale_return.finalize_failed'));
 
         Exceptions::assertReported(\Exception::class);
-        Log::shouldHaveReceived('error')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return View Finalize Failed'
-                && ($ctx['company_id'] ?? null) === $this->company->id
-                && ($ctx['store_id'] ?? null) === $this->store->id
-                && ($ctx['record_type'] ?? null) === SaleReturnInvoice::class
-                && ($ctx['record_id'] ?? null) === $cashDraft->id
-                && ($ctx['user_id'] ?? null) === $this->user->id)
-            ->once();
+        Log::shouldNotHaveReceived('error');
+        $this->assertSame('finalize', Context::get('operation'));
+        $this->assertSame($this->company->id, Context::get('company_id'));
+        $this->assertSame($this->store->id, Context::get('store_id'));
+        $this->assertSame(SaleReturnInvoice::class, Context::get('document_type'));
+        $this->assertSame($cashDraft->id, Context::get('document_id'));
+        $this->assertSame($this->user->id, Context::get('user_id'));
+        $this->assertSame(ViewSaleReturnInvoice::class, Context::get('origin'));
 
         // SaleReturnException (quantity exceeded) inside Table finalize -> warning log + user message
         $qtyException = SaleReturnException::exceedsReturnableQuantity(10.0, 'Sample Product');
@@ -449,7 +453,9 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->callAction(TestAction::make('finalize')->table($cashDraft))
             ->assertNotified(__('sale_return.finalize_failed'));
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Table Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === ListSaleReturnInvoices::class
                 && ($ctx['exception'] ?? null) === SaleReturnException::class
                 && ($ctx['message'] ?? null) === $qtyException->getMessage())
             ->once();
@@ -463,15 +469,18 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->callAction('finalize')
             ->assertNotified(__('sale_return.finalize_failed'));
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Edit & Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === EditSaleReturnInvoice::class
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
 
-        // Unexpected Throwable inside Create & Finalize -> error log + reported + rollback (record null)
+        // Unexpected Throwable inside Create & Finalize -> context attached + reported once + rollback (record null)
         $createMock = Mockery::mock(SaleInvoiceService::class)->makePartial();
         $createMock->shouldReceive('finalizeReturn')->andThrow(new \Exception('DB crash on create'));
         $this->instance(SaleInvoiceService::class, $createMock);
 
+        Context::flush();
         Exceptions::fake();
 
         $createFinalizeAction = TestAction::make('createAndFinalize')
@@ -502,12 +511,12 @@ class SaleReturnInvoiceResourceTest extends TestCase
             ->assertNotified(__('sale_return.finalize_failed'));
 
         Exceptions::assertReported(\Exception::class);
-        Log::shouldHaveReceived('error')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Create & Finalize Failed'
-                && ($ctx['company_id'] ?? null) === $this->company->id
-                && ($ctx['store_id'] ?? null) === $this->store->id
-                && ($ctx['user_id'] ?? null) === $this->user->id)
-            ->once();
+        Log::shouldNotHaveReceived('error');
+        $this->assertSame('finalize', Context::get('operation'));
+        $this->assertSame($this->company->id, Context::get('company_id'));
+        $this->assertSame($this->store->id, Context::get('store_id'));
+        $this->assertSame($this->user->id, Context::get('user_id'));
+        $this->assertSame(CreateSaleReturnInvoice::class, Context::get('origin'));
     }
 
     public function test_thermal_return_receipt_prints_refund_method_for_sale_return_only(): void

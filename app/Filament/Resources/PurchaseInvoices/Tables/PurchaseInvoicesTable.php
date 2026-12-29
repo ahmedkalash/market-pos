@@ -5,11 +5,11 @@ namespace App\Filament\Resources\PurchaseInvoices\Tables;
 use App\Enums\InvoiceReturnStatus;
 use App\Enums\InvoiceType;
 use App\Enums\PurchaseInvoiceStatus;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseInvoice;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
@@ -427,22 +427,14 @@ class PurchaseInvoicesTable
             ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([
                 ActionGroup::make([
-                    Action::make('finalize')
+                    FinalizeDocumentAction::make()
                         ->label(__('purchase_invoice.finalize'))
                         ->modalHeading(__('purchase_invoice.finalize'))
                         ->modalDescription(__('purchase_invoice.finalize_confirmation'))
-                        ->icon('heroicon-o-check-circle')
-                        ->color('success')
-                        ->requiresConfirmation()
+                        ->successNotificationTitle(__('purchase_invoice.finalize_success'))
+                        ->failureNotificationTitle(__('purchase_invoice.finalize_failed'))
                         ->authorize('finalize_purchase_invoice')
-                        ->visible(fn (PurchaseInvoice $record): bool => ! $record->isFinalized())
-                        ->successNotificationTitle(__('purchase_invoice.finalized_success'))
-                        ->action(fn (PurchaseInvoice $record) => FinalizeActionRunner::run(
-                            callback: fn () => PurchaseInvoiceService::make()->finalize($record),
-                            record: $record,
-                            logContextPrefix: 'Purchase Invoice Table',
-                            failureNotificationTitle: __('purchase_invoice.finalize_failed'),
-                        )),
+                        ->using(fn (PurchaseInvoice $record) => PurchaseInvoiceService::make()->finalize($record)),
 
                     Action::make('returnItems')
                         ->label(__('purchase_invoice.return_items'))

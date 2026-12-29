@@ -179,7 +179,9 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         Exceptions::assertNothingReported();
         Log::shouldNotHaveReceived('error');
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Create & Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === CreateSaleInvoice::class
                 && ($ctx['exception'] ?? null) === InsufficientStockException::class)
             ->once();
 
@@ -197,7 +199,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
             ])
             ->callAction($createFinalize)
             ->assertHasNoFormErrors()
-            ->assertNotified(__('sale_invoice.finalized_success'));
+            ->assertNotified(__('sale_invoice.finalize_success'));
 
         $this->assertSame(1, SaleInvoice::query()->count());
         $created = SaleInvoice::query()->firstOrFail();
@@ -232,7 +234,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $notifications = array_values(session()->get('filament.notifications', []));
         $last = end($notifications);
         $this->assertSame(__('sale_invoice.recalculate_failed'), $last['title'] ?? null);
-        $this->assertSame(__('pos.unexpected_error'), $last['body'] ?? null);
+        $this->assertSame(__('app.unexpected_error'), $last['body'] ?? null);
         $this->assertStringNotContainsString($secretError, (string) ($last['body'] ?? ''));
     }
 
@@ -299,7 +301,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $notifications = array_values(session()->get('filament.notifications', []));
         $last = end($notifications);
         $this->assertSame(__('sale_invoice.finalize_failed'), $last['title'] ?? null);
-        $this->assertSame(__('pos.unexpected_error'), $last['body'] ?? null);
+        $this->assertSame(__('app.unexpected_error'), $last['body'] ?? null);
         $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
         $this->assertSame(PaymentMethod::Cash, $draft->fresh()->payment_method);
     }
@@ -379,7 +381,9 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         Exceptions::assertNothingReported();
         Log::shouldNotHaveReceived('error');
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Return Create & Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === CreateSaleReturnInvoice::class
                 && ($ctx['exception'] ?? null) === SaleReturnException::class)
             ->once();
 
@@ -445,7 +449,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $notifications = array_values(session()->get('filament.notifications', []));
         $last = end($notifications);
         $this->assertSame(__('sale_return.finalize_failed'), $last['title'] ?? null);
-        $this->assertSame(__('pos.unexpected_error'), $last['body'] ?? null);
+        $this->assertSame(__('app.unexpected_error'), $last['body'] ?? null);
 
         $draftReturn->refresh();
         $this->assertSame(SaleReturnStatus::Draft, $draftReturn->status);
@@ -553,7 +557,9 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $this->assertSame(1.0, (float) $draftReturnItem->fresh()->quantity);
         $this->assertSame(5.0, (float) $this->variant->fresh()->quantity);
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Purchase Return Edit & Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === EditPurchaseReturn::class
                 && ($ctx['exception'] ?? null) === PurchaseInvoiceException::class)
             ->once();
         Log::shouldNotHaveReceived('error');
@@ -677,7 +683,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $notifications = array_values(session()->get('filament.notifications', []));
         $last = end($notifications);
         $this->assertSame(__('purchase_invoice.finalize_failed'), $last['title'] ?? null);
-        $this->assertSame(__('pos.unexpected_error'), $last['body'] ?? null);
+        $this->assertSame(__('app.unexpected_error'), $last['body'] ?? null);
 
         $mockSale = Mockery::mock(SaleInvoiceService::class)->makePartial();
         $mockSale->shouldReceive('finalize')->andThrow(new RuntimeException('Secret view sale failure'));
@@ -690,7 +696,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $notifications = array_values(session()->get('filament.notifications', []));
         $last = end($notifications);
         $this->assertSame(__('sale_invoice.finalize_failed'), $last['title'] ?? null);
-        $this->assertSame(__('pos.unexpected_error'), $last['body'] ?? null);
+        $this->assertSame(__('app.unexpected_error'), $last['body'] ?? null);
 
         $this->assertSame(PurchaseInvoiceStatus::Draft, $draftPurchase->fresh()->status);
         $this->assertSame(PurchaseReturnStatus::Draft, $draftReturn->fresh()->status);
@@ -770,7 +776,9 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         Exceptions::assertNothingReported();
         Log::shouldNotHaveReceived('error');
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Create Recalculate Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'recalculate'
+                && ($ctx['origin'] ?? null) === CreateSaleInvoice::class
                 && ($ctx['exception'] ?? null) === SaleInvoiceException::class)
             ->once();
 
@@ -841,7 +849,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $finalizeComponent
             ->callAction($createFinalize)
             ->assertHasNoFormErrors()
-            ->assertNotified(__('sale_invoice.finalized_success'));
+            ->assertNotified(__('sale_invoice.finalize_success'));
 
         $this->assertSame(3, SaleInvoice::query()->count());
         $this->assertSame(4.0, (float) $this->variant->fresh()->quantity);
@@ -1021,7 +1029,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $piFinalizeComponent
             ->callAction($createFinalize)
             ->assertHasNoFormErrors()
-            ->assertNotified(__('purchase_invoice.finalized_success'));
+            ->assertNotified(__('purchase_invoice.finalize_success'));
 
         $this->assertSame(2, PurchaseInvoice::query()->count());
         $this->assertSame(9.0, (float) $this->variant->fresh()->quantity);
@@ -1157,7 +1165,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
 
     public function test_halt_transaction_rollback_flag_rolls_back_when_enabled_and_commits_when_disabled(): void
     {
-        // 1. Rollback ENABLED (FinalizeActionRunner's Halt::rollBackDatabaseTransaction(true)):
+        // 1. Rollback ENABLED (HandlesDocumentOperationFailures's Halt::rollBackDatabaseTransaction(true)):
         // Filament inserts the SaleInvoice & SaleInvoiceItem before afterCreate(); Halt(true) rolls BOTH back.
         $rollbackOnPage = new class extends CreateSaleInvoice
         {
@@ -1186,7 +1194,7 @@ class InvoiceExceptionRollbackUxTest extends TestCase
         $this->assertSame(0, SaleInvoiceItem::query()->count());
 
         // 2. Rollback DISABLED (Halt::rollBackDatabaseTransaction(false), i.e., bare $this->halt()):
-        // Proves why FinalizeActionRunner MUST pass rollBackDatabaseTransaction(true) — otherwise Filament commits the row!
+        // Proves why HandlesDocumentOperationFailures MUST pass rollBackDatabaseTransaction(true) — otherwise Filament commits the row!
         $rollbackOffPage = new class extends CreateSaleInvoice
         {
             protected function afterCreate(): void

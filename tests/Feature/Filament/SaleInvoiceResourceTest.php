@@ -29,6 +29,7 @@ use App\Services\SaleInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -195,7 +196,9 @@ class SaleInvoiceResourceTest extends TestCase
 
         $this->assertSame(1, SaleInvoice::query()->count());
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Create & Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === CreateSaleInvoice::class
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
 
@@ -203,7 +206,9 @@ class SaleInvoiceResourceTest extends TestCase
             ->callAction($editFinalizeAction)
             ->assertNotified(__('sale_invoice.finalize_failed'));
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Edit & Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === EditSaleInvoice::class
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
 
@@ -211,7 +216,9 @@ class SaleInvoiceResourceTest extends TestCase
             ->callAction('finalize')
             ->assertNotified(__('sale_invoice.finalize_failed'));
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice View Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === ViewSaleInvoice::class
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
 
@@ -219,32 +226,35 @@ class SaleInvoiceResourceTest extends TestCase
             ->callAction(TestAction::make('finalize')->table($draft))
             ->assertNotified(__('sale_invoice.finalize_failed'));
         Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice Table Finalize Rejected'
+            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Document operation rejected'
+                && ($ctx['operation'] ?? null) === 'finalize'
+                && ($ctx['origin'] ?? null) === ListSaleInvoices::class
                 && ($ctx['exception'] ?? null) === CashShiftException::class)
             ->once();
 
         $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
         $this->assertSame($startingStock, (float) $this->variant->fresh()->quantity);
 
-        // 3. Unexpected Exception logs structured error, reports, and hides raw detail
+        // 3. Unexpected Exception attaches structured context, reports once, and hides raw detail
         $mock = Mockery::mock(SaleInvoiceService::class)->makePartial();
         $mock->shouldReceive('finalize')->andThrow(new \Exception('SQLSTATE[40001]: secret deadlock'));
         $this->instance(SaleInvoiceService::class, $mock);
 
+        Context::flush();
         Exceptions::fake();
         Livewire::test(ViewSaleInvoice::class, ['record' => $draft->getKey()])
             ->callAction('finalize')
             ->assertNotified(__('sale_invoice.finalize_failed'));
 
         Exceptions::assertReported(\Exception::class);
-        Log::shouldHaveReceived('error')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Sale Invoice View Finalize Failed'
-                && ($ctx['company_id'] ?? null) === $this->cashier->company_id
-                && ($ctx['store_id'] ?? null) === $this->store->id
-                && ($ctx['record_type'] ?? null) === SaleInvoice::class
-                && ($ctx['record_id'] ?? null) === $draft->id
-                && ($ctx['user_id'] ?? null) === $this->cashier->id)
-            ->once();
+        Log::shouldNotHaveReceived('error');
+        $this->assertSame('finalize', Context::get('operation'));
+        $this->assertSame($this->cashier->company_id, Context::get('company_id'));
+        $this->assertSame($this->store->id, Context::get('store_id'));
+        $this->assertSame(SaleInvoice::class, Context::get('document_type'));
+        $this->assertSame($draft->id, Context::get('document_id'));
+        $this->assertSame($this->cashier->id, Context::get('user_id'));
+        $this->assertSame(ViewSaleInvoice::class, Context::get('origin'));
 
         // Restore real service, open shift -> finalize succeeds & ViewSaleInvoice displays #shift_id
         app()->forgetInstance(SaleInvoiceService::class);
@@ -347,7 +357,7 @@ class SaleInvoiceResourceTest extends TestCase
             ])
             ->callAction($createFinalizeAction)
             ->assertNotified(__('sale_invoice.no_items_or_extras'))
-            ->assertNotNotified(__('sale_invoice.finalized_success'))
+            ->assertNotNotified(__('sale_invoice.finalize_success'))
             ->assertSet('shouldFinalize', false);
 
         $component

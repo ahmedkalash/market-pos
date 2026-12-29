@@ -27,6 +27,7 @@ use App\Services\PurchaseInvoiceService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -181,7 +182,7 @@ class PurchaseFinalizeValidationTest extends TestCase
             ])
             ->callAction($createFinalize)
             ->assertNotified(__('purchase_invoice.no_items_or_extras'))
-            ->assertNotNotified(__('purchase_invoice.finalized_success'))
+            ->assertNotNotified(__('purchase_invoice.finalize_success'))
             ->assertSet('shouldFinalize', false);
 
         $component
@@ -213,7 +214,7 @@ class PurchaseFinalizeValidationTest extends TestCase
         Livewire::test(EditPurchaseInvoice::class, ['record' => $draft->getKey()])
             ->callAction($editFinalize)
             ->assertHasNoFormErrors()
-            ->assertNotified(__('purchase_invoice.finalized_success'));
+            ->assertNotified(__('purchase_invoice.finalize_success'));
 
         $this->assertSame(PurchaseInvoiceStatus::Finalized, $draft->fresh()->status);
         $this->assertSame(25.0, (float) $this->variant->fresh()->quantity);
@@ -234,7 +235,7 @@ class PurchaseFinalizeValidationTest extends TestCase
             ])
             ->callAction($createFinalize)
             ->assertHasNoFormErrors()
-            ->assertNotified(__('purchase_invoice.finalized_success'));
+            ->assertNotified(__('purchase_invoice.finalize_success'));
 
         $this->assertSame(28.0, (float) $this->variant->fresh()->quantity);
     }
@@ -370,6 +371,7 @@ class PurchaseFinalizeValidationTest extends TestCase
         $mock->shouldReceive('finalizeReturn')->andThrow(new RuntimeException($secretError));
         $this->instance(PurchaseInvoiceService::class, $mock);
 
+        Context::flush();
         Log::spy();
         Exceptions::fake();
 
@@ -397,13 +399,13 @@ class PurchaseFinalizeValidationTest extends TestCase
         $this->assertSame(0, PurchaseInvoice::query()->count());
 
         Exceptions::assertReported(RuntimeException::class);
-        Log::shouldHaveReceived('error')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Purchase Invoice Create & Finalize Failed'
-                && ($ctx['company_id'] ?? null) === $this->company->id
-                && ($ctx['store_id'] ?? null) === $this->store->id
-                && ($ctx['user_id'] ?? null) === $this->admin->id
-                && ($ctx['error'] ?? null) === $secretError)
-            ->once();
+        Log::shouldNotHaveReceived('error');
+        $this->assertSame('finalize', Context::get('operation'));
+        $this->assertSame(PurchaseInvoice::class, Context::get('document_type'));
+        $this->assertSame($this->company->id, Context::get('company_id'));
+        $this->assertSame($this->store->id, Context::get('store_id'));
+        $this->assertSame($this->admin->id, Context::get('user_id'));
+        $this->assertSame(CreatePurchaseInvoice::class, Context::get('origin'));
 
         // Also test PurchaseReturn Edit unexpected failure logs error and stays Draft
         app()->forgetInstance(PurchaseInvoiceService::class);
@@ -449,6 +451,8 @@ class PurchaseFinalizeValidationTest extends TestCase
             'line_total' => 50,
         ]);
 
+        Context::flush();
+        Exceptions::fake();
         $this->instance(PurchaseInvoiceService::class, $mock);
         $editFinalize = TestAction::make('finalize')
             ->schemaComponent('form-actions', schema: 'content');
@@ -459,10 +463,11 @@ class PurchaseFinalizeValidationTest extends TestCase
             ->assertSet('shouldFinalize', false);
 
         $this->assertSame(PurchaseReturnStatus::Draft, $draftReturn->fresh()->status);
-        Log::shouldHaveReceived('error')
-            ->withArgs(fn (string $msg, array $ctx): bool => $msg === 'Purchase Return Edit & Finalize Failed'
-                && ($ctx['record_id'] ?? null) === $draftReturn->id
-                && ($ctx['error'] ?? null) === $secretError)
-            ->once();
+        Exceptions::assertReported(RuntimeException::class);
+        Log::shouldNotHaveReceived('error');
+        $this->assertSame('finalize', Context::get('operation'));
+        $this->assertSame(PurchaseReturn::class, Context::get('document_type'));
+        $this->assertSame($draftReturn->id, Context::get('document_id'));
+        $this->assertSame(EditPurchaseReturn::class, Context::get('origin'));
     }
 }

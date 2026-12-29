@@ -3,11 +3,11 @@
 namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 
 use App\Enums\InvoiceType;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Services\SaleInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -19,7 +19,7 @@ class ViewSaleReturnInvoice extends ViewRecord
 {
     protected static string $resource = SaleReturnInvoiceResource::class;
 
-    protected function resolveRecord(int|string $key): SaleReturnInvoice
+    protected function resolveRecord(int | string $key): SaleReturnInvoice
     {
         /** @var SaleReturnInvoice $record */
         $record = parent::resolveRecord($key);
@@ -30,29 +30,20 @@ class ViewSaleReturnInvoice extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('finalize')
+            FinalizeDocumentAction::make()
                 ->label(__('app.finalize'))
                 ->modalHeading(__('sale_return.finalize_confirm_title'))
-                ->modalDescription(fn (SaleReturnInvoice $record): string|HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
+                ->modalDescription(fn (SaleReturnInvoice $record): string | HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
                     baseDescription: __('sale_return.finalize_confirm_body'),
                     storeId: $record->store_id,
                     refundMethod: $record->refund_method,
                     refundCashSource: $record->refund_cash_source,
                 ))
                 ->successNotificationTitle(__('sale_return.finalize_success'))
-                ->icon('heroicon-o-check-badge')
-                ->color('success')
-                ->requiresConfirmation()
+                ->failureNotificationTitle(__('sale_return.finalize_failed'))
                 ->authorize('finalize_sale_return')
-                ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized())
-                ->action(function (SaleReturnInvoice $record): void {
-                    FinalizeActionRunner::run(
-                        callback: fn () => SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id()),
-                        record: $record,
-                        logContextPrefix: 'Sale Return View',
-                        failureNotificationTitle: __('sale_return.finalize_failed'),
-                    );
-
+                ->using(fn (SaleReturnInvoice $record) => SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id()))
+                ->after(function (SaleReturnInvoice $record): void {
                     $record->refresh();
                     $record->load(['cashShift.user']);
                     $this->refreshFormData([

@@ -3,26 +3,25 @@
 namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
 use App\Enums\SequenceType;
-use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
+use App\Exceptions\PurchaseInvoiceException;
+use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SequenceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
-use Livewire\Attributes\Locked;
+use Illuminate\Database\Eloquent\Model;
+use Throwable;
 
 class CreatePurchaseInvoice extends CreateRecord
 {
-    use ValidatesBeforeFinalizeConfirmation;
+    use SavesAndFinalizesDocument;
 
     protected static string $resource = PurchaseInvoiceResource::class;
-
-    #[Locked]
-    public bool $shouldFinalize = false;
 
     protected function getFormActions(): array
     {
@@ -100,43 +99,40 @@ class CreatePurchaseInvoice extends CreateRecord
 
     /**
      * @throws Halt
+     * @throws Cancel
      */
     protected function afterCreate(): void
     {
-        /** @var PurchaseInvoice $invoice */
-        $invoice = $this->record;
+        $this->recalculateDraftDocument();
+        $this->finalizeDocumentIfRequested();
+    }
 
-        $clearRecord = function (): void {
-            $this->record = null;
-        };
+    /**
+     * @throws Throwable
+     */
+    protected function recalculateDocumentTotals(Model $document): void
+    {
+        /** @var PurchaseInvoice $document */
+        PurchaseInvoiceService::make()->recalculateTotals($document);
+    }
 
-        FinalizeActionRunner::run(
-            callback: static fn () => PurchaseInvoiceService::make()->recalculateTotals($invoice),
-            record: $invoice,
-            logContextPrefix: 'Purchase Invoice Create',
-            failureNotificationTitle: __('purchase_invoice.recalculate_failed'),
-            operation: 'Recalculate',
-            onRollback: $clearRecord,
-        );
+    /**
+     * @throws Throwable
+     * @throws PurchaseInvoiceException
+     */
+    protected function finalizeDocument(Model $document): void
+    {
+        /** @var PurchaseInvoice $document */
+        PurchaseInvoiceService::make()->finalize($document);
+    }
 
-        if ($this->shouldFinalize) {
-            $this->shouldFinalize = false;
+    protected function finalizeDocumentPermission(): string
+    {
+        return 'finalize_purchase_invoice';
+    }
 
-            $this->authorize('finalize_purchase_invoice');
-            FinalizeActionRunner::run(
-                callback: static function () use ($invoice): void {
-                    PurchaseInvoiceService::make()->finalize($invoice);
-
-                    Notification::make()
-                        ->success()
-                        ->title(__('purchase_invoice.finalized_success'))
-                        ->send();
-                },
-                record: $invoice,
-                logContextPrefix: 'Purchase Invoice Create &',
-                failureNotificationTitle: __('purchase_invoice.finalize_failed'),
-                onRollback: $clearRecord,
-            );
-        }
+    protected function documentTranslationFile(): string
+    {
+        return 'purchase_invoice';
     }
 }

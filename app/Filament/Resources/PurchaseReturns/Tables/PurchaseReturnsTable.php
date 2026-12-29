@@ -4,10 +4,10 @@ namespace App\Filament\Resources\PurchaseReturns\Tables;
 
 use App\Enums\InvoiceType;
 use App\Enums\PurchaseReturnStatus;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Models\PurchaseReturn;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
@@ -285,22 +285,14 @@ class PurchaseReturnsTable
             ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([
                 ActionGroup::make([
-                    Action::make('finalize')
+                    FinalizeDocumentAction::make()
                         ->label(__('purchase_return.finalize'))
-                        ->icon('heroicon-o-check-badge')
-                        ->color('success')
-                        ->requiresConfirmation()
                         ->modalHeading(__('purchase_return.finalize_confirm_title'))
                         ->modalDescription(__('purchase_return.finalize_confirm_body'))
-                        ->authorize('finalize_purchase_return')
-                        ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized())
                         ->successNotificationTitle(__('purchase_return.finalize_success'))
-                        ->action(fn (PurchaseReturn $record) => FinalizeActionRunner::run(
-                            callback: fn () => PurchaseInvoiceService::make()->finalizeReturn($record),
-                            record: $record,
-                            logContextPrefix: 'Purchase Return Table',
-                            failureNotificationTitle: __('purchase_return.finalize_failed'),
-                        )),
+                        ->failureNotificationTitle(__('purchase_return.finalize_failed'))
+                        ->authorize('finalize_purchase_return')
+                        ->using(fn (PurchaseReturn $record) => PurchaseInvoiceService::make()->finalizeReturn($record)),
 
                     Action::make('print_thermal')
                         ->label(__('app.print_receipt'))

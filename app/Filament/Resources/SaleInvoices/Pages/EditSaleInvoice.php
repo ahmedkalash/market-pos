@@ -3,26 +3,27 @@
 namespace App\Filament\Resources\SaleInvoices\Pages;
 
 use App\Enums\SaleChannel;
-use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
+use App\Exceptions\CashShiftException;
+use App\Exceptions\InsufficientStockException;
+use App\Exceptions\SaleInvoiceException;
+use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Attributes\Locked;
+use Throwable;
 
 class EditSaleInvoice extends EditRecord
 {
-    use ValidatesBeforeFinalizeConfirmation;
+    use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleInvoiceResource::class;
-
-    #[Locked]
-    public bool $shouldFinalize = false;
 
     protected function getFormActions(): array
     {
@@ -56,7 +57,7 @@ class EditSaleInvoice extends EditRecord
     /**
      * Prevent editing finalized invoices — redirect back to view.
      */
-    public function mount(int|string $record): void
+    public function mount(int | string $record): void
     {
         parent::mount($record);
 
@@ -97,40 +98,47 @@ class EditSaleInvoice extends EditRecord
 
     /**
      * @throws Halt
+     * @throws Cancel
      */
     protected function afterSave(): void
     {
-        /** @var SaleInvoice $invoice */
-        $invoice = $this->record;
-
-        FinalizeActionRunner::run(
-            callback: static fn () => SaleInvoiceService::make()->recalculateTotals($invoice),
-            record: $invoice,
-            logContextPrefix: 'Sale Invoice Edit',
-            failureNotificationTitle: __('sale_invoice.recalculate_failed'),
-            operation: 'Recalculate',
-        );
+        $this->recalculateDraftDocument();
 
         // Hydrate server-computed totals back into the form
         $this->refreshFormData(['subtotal', 'extra_items_total', 'total_amount', 'total_before_tax', 'total_tax_amount']);
 
-        if ($this->shouldFinalize) {
-            $this->shouldFinalize = false;
+        $this->finalizeDocumentIfRequested();
+    }
 
-            $this->authorize('finalize_sale_invoice');
-            FinalizeActionRunner::run(
-                callback: static function () use ($invoice): void {
-                    SaleInvoiceService::make()->finalize($invoice, SaleChannel::BackOffice, (int) Auth::id());
+    /**
+     * @throws Throwable
+     * @throws SaleInvoiceException
+     */
+    protected function recalculateDocumentTotals(Model $document): void
+    {
+        /** @var SaleInvoice $document */
+        SaleInvoiceService::make()->recalculateTotals($document);
+    }
 
-                    Notification::make()
-                        ->success()
-                        ->title(__('sale_invoice.finalized_success'))
-                        ->send();
-                },
-                record: $invoice,
-                logContextPrefix: 'Sale Invoice Edit &',
-                failureNotificationTitle: __('sale_invoice.finalize_failed'),
-            );
-        }
+    /**
+     * @throws Throwable
+     * @throws CashShiftException
+     * @throws InsufficientStockException
+     * @throws SaleInvoiceException
+     */
+    protected function finalizeDocument(Model $document): void
+    {
+        /** @var SaleInvoice $document */
+        SaleInvoiceService::make()->finalize($document, SaleChannel::BackOffice, (int) Auth::id());
+    }
+
+    protected function finalizeDocumentPermission(): string
+    {
+        return 'finalize_sale_invoice';
+    }
+
+    protected function documentTranslationFile(): string
+    {
+        return 'sale_invoice';
     }
 }

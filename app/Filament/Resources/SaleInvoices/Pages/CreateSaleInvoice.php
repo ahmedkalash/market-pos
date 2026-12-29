@@ -4,27 +4,28 @@ namespace App\Filament\Resources\SaleInvoices\Pages;
 
 use App\Enums\SaleChannel;
 use App\Enums\SequenceType;
-use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
+use App\Exceptions\CashShiftException;
+use App\Exceptions\InsufficientStockException;
+use App\Exceptions\SaleInvoiceException;
+use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
 use App\Services\SequenceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Attributes\Locked;
+use Throwable;
 
 class CreateSaleInvoice extends CreateRecord
 {
-    use ValidatesBeforeFinalizeConfirmation;
+    use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleInvoiceResource::class;
-
-    #[Locked]
-    public bool $shouldFinalize = false;
 
     protected function getFormActions(): array
     {
@@ -100,43 +101,43 @@ class CreateSaleInvoice extends CreateRecord
 
     /**
      * @throws Halt
+     * @throws Cancel
      */
     protected function afterCreate(): void
     {
-        /** @var SaleInvoice $invoice */
-        $invoice = $this->record;
+        $this->recalculateDraftDocument();
+        $this->finalizeDocumentIfRequested();
+    }
 
-        $clearRecord = function (): void {
-            $this->record = null;
-        };
+    /**
+     * @throws Throwable
+     * @throws SaleInvoiceException
+     */
+    protected function recalculateDocumentTotals(Model $document): void
+    {
+        /** @var SaleInvoice $document */
+        SaleInvoiceService::make()->recalculateTotals($document);
+    }
 
-        FinalizeActionRunner::run(
-            callback: static fn () => SaleInvoiceService::make()->recalculateTotals($invoice),
-            record: $invoice,
-            logContextPrefix: 'Sale Invoice Create',
-            failureNotificationTitle: __('sale_invoice.recalculate_failed'),
-            operation: 'Recalculate',
-            onRollback: $clearRecord,
-        );
+    /**
+     * @throws Throwable
+     * @throws CashShiftException
+     * @throws InsufficientStockException
+     * @throws SaleInvoiceException
+     */
+    protected function finalizeDocument(Model $document): void
+    {
+        /** @var SaleInvoice $document */
+        SaleInvoiceService::make()->finalize($document, SaleChannel::BackOffice, (int) Auth::id());
+    }
 
-        if ($this->shouldFinalize) {
-            $this->shouldFinalize = false;
+    protected function finalizeDocumentPermission(): string
+    {
+        return 'finalize_sale_invoice';
+    }
 
-            $this->authorize('finalize_sale_invoice');
-            FinalizeActionRunner::run(
-                callback: static function () use ($invoice): void {
-                    SaleInvoiceService::make()->finalize($invoice, SaleChannel::BackOffice, (int) Auth::id());
-
-                    Notification::make()
-                        ->success()
-                        ->title(__('sale_invoice.finalized_success'))
-                        ->send();
-                },
-                record: $invoice,
-                logContextPrefix: 'Sale Invoice Create &',
-                failureNotificationTitle: __('sale_invoice.finalize_failed'),
-                onRollback: $clearRecord,
-            );
-        }
+    protected function documentTranslationFile(): string
+    {
+        return 'sale_invoice';
     }
 }

@@ -5,31 +5,31 @@ namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
 use App\Enums\SequenceType;
-use App\Filament\Concerns\ValidatesBeforeFinalizeConfirmation;
+use App\Exceptions\CashShiftException;
+use App\Exceptions\SaleReturnException;
+use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
 use App\Services\SequenceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
+use Throwable;
 
 /** @property SaleReturnInvoice|null $record */
 class CreateSaleReturnInvoice extends CreateRecord
 {
-    use ValidatesBeforeFinalizeConfirmation;
+    use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleReturnInvoiceResource::class;
-
-    #[Locked]
-    public bool $shouldFinalize = false;
 
     #[On('cash-shift-updated')]
     public function refreshCashShiftState(): void
@@ -125,43 +125,41 @@ class CreateSaleReturnInvoice extends CreateRecord
 
     /**
      * @throws Halt
+     * @throws Cancel
      */
     protected function afterCreate(): void
     {
-        /** @var SaleReturnInvoice $return */
-        $return = $this->record;
+        $this->recalculateDraftDocument();
+        $this->finalizeDocumentIfRequested();
+    }
 
-        $clearRecord = function (): void {
-            $this->record = null;
-        };
+    /**
+     * @throws Throwable
+     */
+    protected function recalculateDocumentTotals(Model $document): void
+    {
+        /** @var SaleReturnInvoice $document */
+        SaleInvoiceService::make()->recalculateReturnTotals($document);
+    }
 
-        FinalizeActionRunner::run(
-            callback: static fn () => SaleInvoiceService::make()->recalculateReturnTotals($return),
-            record: $return,
-            logContextPrefix: 'Sale Return Create',
-            failureNotificationTitle: __('sale_return.recalculate_failed'),
-            operation: 'Recalculate',
-            onRollback: $clearRecord,
-        );
+    /**
+     * @throws CashShiftException
+     * @throws Throwable
+     * @throws SaleReturnException
+     */
+    protected function finalizeDocument(Model $document): void
+    {
+        /** @var SaleReturnInvoice $document */
+        SaleInvoiceService::make()->finalizeReturn($document, userId: (int) Auth::id());
+    }
 
-        if ($this->shouldFinalize) {
-            $this->shouldFinalize = false;
+    protected function finalizeDocumentPermission(): string
+    {
+        return 'finalize_sale_return';
+    }
 
-            $this->authorize('finalize_sale_return');
-            FinalizeActionRunner::run(
-                callback: static function () use ($return): void {
-                    SaleInvoiceService::make()->finalizeReturn($return, userId: (int) Auth::id());
-
-                    Notification::make()
-                        ->success()
-                        ->title(__('sale_return.finalize_success'))
-                        ->send();
-                },
-                record: $return,
-                logContextPrefix: 'Sale Return Create &',
-                failureNotificationTitle: __('sale_return.finalize_failed'),
-                onRollback: $clearRecord,
-            );
-        }
+    protected function documentTranslationFile(): string
+    {
+        return 'sale_return';
     }
 }

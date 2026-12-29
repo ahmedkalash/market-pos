@@ -3,10 +3,10 @@
 namespace App\Filament\Resources\PurchaseReturns\Pages;
 
 use App\Enums\InvoiceType;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\ViewRecord;
@@ -18,25 +18,17 @@ class ViewPurchaseReturn extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('finalize')
+            FinalizeDocumentAction::make()
                 ->label(__('purchase_return.finalize'))
-                ->icon('heroicon-o-check-badge')
-                ->color('success')
-                ->requiresConfirmation()
                 ->modalHeading(__('purchase_return.finalize_confirm_title'))
                 ->modalDescription(__('purchase_return.finalize_confirm_body'))
                 ->modalSubmitActionLabel(__('purchase_return.finalize'))
                 ->successNotificationTitle(__('purchase_return.finalize_success'))
+                ->failureNotificationTitle(__('purchase_return.finalize_failed'))
                 ->authorize('finalize_purchase_return')
-                ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized())
-                ->action(function (PurchaseReturn $record): void {
-                    FinalizeActionRunner::run(
-                        callback: fn () => PurchaseInvoiceService::make()->finalizeReturn($record),
-                        record: $record,
-                        logContextPrefix: 'Purchase Return View',
-                        failureNotificationTitle: __('purchase_return.finalize_failed'),
-                    );
-
+                ->using(fn (PurchaseReturn $record) => PurchaseInvoiceService::make()->finalizeReturn($record))
+                ->after(function (PurchaseReturn $record): void {
+                    $record->refresh();
                     $this->refreshFormData([
                         'status',
                         'finalized_at',

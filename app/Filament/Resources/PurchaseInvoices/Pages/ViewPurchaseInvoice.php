@@ -3,11 +3,11 @@
 namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
 use App\Enums\InvoiceType;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\ViewRecord;
@@ -20,25 +20,17 @@ class ViewPurchaseInvoice extends ViewRecord
     {
         return [
             // ----- Draft-only actions -----
-            Action::make('finalize')
+            FinalizeDocumentAction::make()
                 ->label(__('purchase_invoice.finalize'))
-                ->icon('heroicon-o-check-badge')
-                ->color('success')
-                ->requiresConfirmation()
                 ->modalHeading(__('purchase_invoice.finalize_confirm_title'))
                 ->modalDescription(__('purchase_invoice.finalize_confirm_body'))
                 ->modalSubmitActionLabel(__('purchase_invoice.finalize'))
-                ->successNotificationTitle(__('purchase_invoice.finalized_success'))
+                ->successNotificationTitle(__('purchase_invoice.finalize_success'))
+                ->failureNotificationTitle(__('purchase_invoice.finalize_failed'))
                 ->authorize('finalize_purchase_invoice')
-                ->visible(fn (PurchaseInvoice $record): bool => $record->isDraft())
-                ->action(function (PurchaseInvoice $record): void {
-                    FinalizeActionRunner::run(
-                        callback: fn () => PurchaseInvoiceService::make()->finalize($record),
-                        record: $record,
-                        logContextPrefix: 'Purchase Invoice View',
-                        failureNotificationTitle: __('purchase_invoice.finalize_failed'),
-                    );
-
+                ->using(fn (PurchaseInvoice $record) => PurchaseInvoiceService::make()->finalize($record))
+                ->after(function (PurchaseInvoice $record): void {
+                    $record->refresh();
                     $this->refreshFormData([
                         'status',
                         'finalized_at',

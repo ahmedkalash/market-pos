@@ -6,12 +6,12 @@ use App\Enums\CashSource;
 use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
+use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
-use App\Support\FinalizeActionRunner;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -380,27 +380,19 @@ class SaleReturnInvoicesTable
             ])
             ->recordActions([
                 ActionGroup::make([
-                    Action::make('finalize')
+                    FinalizeDocumentAction::make()
                         ->label(__('sale_invoice.finalize'))
                         ->modalHeading(__('sale_return.finalize_confirm_title'))
-                        ->modalDescription(fn (SaleReturnInvoice $record): string|HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
+                        ->modalDescription(fn (SaleReturnInvoice $record): string | HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
                             baseDescription: __('sale_return.finalize_confirmation'),
                             storeId: $record->store_id,
                             refundMethod: $record->refund_method,
                             refundCashSource: $record->refund_cash_source,
                         ))
                         ->successNotificationTitle(__('sale_return.finalize_success'))
-                        ->icon('heroicon-o-check-circle')
-                        ->color('success')
-                        ->requiresConfirmation()
+                        ->failureNotificationTitle(__('sale_return.finalize_failed'))
                         ->authorize('finalize_sale_return')
-                        ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized())
-                        ->action(fn (SaleReturnInvoice $record) => FinalizeActionRunner::run(
-                            callback: fn () => SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id()),
-                            record: $record,
-                            logContextPrefix: 'Sale Return Table',
-                            failureNotificationTitle: __('sale_return.finalize_failed'),
-                        )),
+                        ->using(fn (SaleReturnInvoice $record) => SaleInvoiceService::make()->finalizeReturn($record, userId: (int) Auth::id())),
                     ViewAction::make()
                         ->authorize('view_sale_return'),
 

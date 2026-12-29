@@ -212,6 +212,7 @@ return [
     'search_by_product' => 'البحث باسم المنتج أو الباركود',
     'search_by_product_placeholder' => 'اكتب للبحث...',
     'finalize' => 'اعتماد',
+    'finalized_successfully' => 'تم الاعتماد بنجاح.',
     'unknown_product' => 'منتج غير معروف',
     'unknown' => 'غير معروف',
     'success' => 'تم',
@@ -243,6 +244,7 @@ return [
     'thank_you_visit' => 'شكراً لزيارتكم!',
     'draft_invoice_disclaimer' => 'مسودة / ليست فاتورة نهائية',
     'operation_failed' => 'فشلت العملية',
+    'unexpected_error' => 'حدث خطأ غير متوقع',
     'validation_error' => 'يرجى تصحيح الحقول المطلوبة أولاً',
 
     // Shared Back-Office Barcode Scanner

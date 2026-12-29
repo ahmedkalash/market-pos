@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Contracts\FinalizableDocument;
 use App\Enums\PurchaseReturnStatus;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class PurchaseReturn extends Model
+class PurchaseReturn extends Model implements FinalizableDocument
 {
     use BelongsToCompany, BelongsToStore;
 

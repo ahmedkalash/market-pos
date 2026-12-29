@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Contracts\FinalizableDocument;
 use App\Enums\DiscountType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleInvoiceReturnStatus;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class SaleInvoice extends Model
+class SaleInvoice extends Model implements FinalizableDocument
 {
     use BelongsToCompany, BelongsToStore, HasFactory;
 

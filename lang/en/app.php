@@ -211,6 +211,7 @@ return [
     'search_by_product' => 'Search by Product Name or Barcode',
     'search_by_product_placeholder' => 'Type to search...',
     'finalize' => 'Finalize',
+    'finalized_successfully' => 'Finalized successfully.',
     'unknown_product' => 'Unknown Product',
     'unknown' => 'Unknown',
     'success' => 'Success',
@@ -242,6 +243,7 @@ return [
     'thank_you_visit' => 'Thank you for your visit!',
     'draft_invoice_disclaimer' => 'DRAFT / NOT A FINAL RECEIPT',
     'operation_failed' => 'Operation Failed',
+    'unexpected_error' => 'An unexpected error occurred',
     'validation_error' => 'Please fix the highlighted errors',
 
     // Shared Back-Office Barcode Scanner
