@@ -546,9 +546,9 @@ Wrapped in `Fieldset::make('global_disable')` with `wire:loading.attr="disabled"
 
 | Page | Actions & Key Lifecycle Behavior |
 | :--- | :--- |
-| **`CreateSaleReturnInvoice`** | Form actions: `createAndFinalize` (uses `ValidatesBeforeFinalizeConfirmation`, plain `__('sale_return.finalize_confirm_body')`, `->authorize(['create_sale_return', 'finalize_sale_return'])`), `save_as_draft`, `cancel`. `mutateFormDataBeforeCreate()` sets `created_by`, `return_number` (`SequenceService::next(SaleReturn)`), clears `refund_cash_source` if non-cash or no open shift. `afterValidate()` strips `qty <= 0` rows and allows extra-items-only (halts if both empty). `afterCreate()` calls `recalculateReturnTotals()`, optionally authorizes & runs `finalizeReturn()`, resets `$this->record = null; $this->halt(true)` on **any** error (with 3-tier logging), redirects to `view`. Listens to `cash-shift-updated`. |
-| **`EditSaleReturnInvoice`** | `mount()` aborts `403` on finalized records. Header actions: `finalize` (uses `ValidatesBeforeFinalizeConfirmation` + dynamic `finalizeModalDescription()` amber warning) and `delete` (`delete_sale_return`). `mutateFormDataBeforeSave()` clears `refund_cash_source` **only** when non-cash. `afterValidate()` same as Create. `afterSave()` calls `recalculateReturnTotals()`, optionally authorizes & runs `finalizeReturn()`, halts with `$this->halt(true)` on error, redirects to `view`. Listens to `cash-shift-updated`. |
-| **`ViewSaleReturnInvoice`** | `resolveRecord()` eager-loads `cashShift.user`. Header actions: Draft-only `finalize` (dynamic `finalizeModalDescription()` + `FinalizeActionRunner::run()` + `refreshFormData()`), `print_thermal` (opens new tab), Draft-only `edit`, Draft-only `delete`. |
+| **`CreateSaleReturnInvoice`** | Form actions: `createAndFinalize` (uses `SavesAndFinalizesDocument`, plain `__('sale_return.finalize_confirm_body')`, `->authorize(['create_sale_return', 'finalize_sale_return'])`), `save_as_draft`, `cancel`. `mutateFormDataBeforeCreate()` sets `created_by`, `return_number` (`SequenceService::next(SaleReturn)`), clears `refund_cash_source` if non-cash or no open shift. `afterValidate()` strips `qty <= 0` rows and allows extra-items-only (halts if both empty). `afterCreate()` calls `recalculateReturnTotals()`, optionally authorizes & runs `finalizeReturn()`, resets `$this->record = null;` via `beforeDocumentOperationRollback()` before `$this->halt(true)` on **any** error (with unified failure logging), redirects to `view`. Listens to `cash-shift-updated`. |
+| **`EditSaleReturnInvoice`** | `mount()` aborts `403` on finalized records. Header actions: `finalize` (uses `SavesAndFinalizesDocument` + dynamic `finalizeModalDescription()` amber warning) and `delete` (`delete_sale_return`). `mutateFormDataBeforeSave()` clears `refund_cash_source` **only** when non-cash. `afterValidate()` same as Create. `afterSave()` calls `recalculateReturnTotals()`, optionally authorizes & runs `finalizeReturn()`, halts with `$this->halt(true)` on error, redirects to `view`. Listens to `cash-shift-updated`. |
+| **`ViewSaleReturnInvoice`** | `resolveRecord()` eager-loads `cashShift.user`. Header actions: Draft-only `finalize` (dynamic `finalizeModalDescription()` + `FinalizeDocumentAction` + `refreshFormData()`), `print_thermal` (opens new tab), Draft-only `edit`, Draft-only `delete`. |
 | **`ListSaleReturnInvoices`** | Standard header `CreateAction`. |
 
 ### 9.4 Table (`SaleReturnInvoicesTable`)
@@ -572,7 +572,7 @@ Wrapped in `Fieldset::make('global_disable')` with `wire:loading.attr="disabled"
   15. `created_at` (dateTime, sortable)
   16. `updated_at` (dateTime, toggleable hidden by default)
 - **All 14 Modal Filters (4-column layout):** `store_id` (company-level), `return_number`, `original_invoice_number`, `customer_id`, `product_barcode`, `product_name`, `status` (multiple), `refund_method` (multiple), `refund_cash_source` (multiple), `created_by` (multiple), `finalized_by` (multiple), `customer_phone`, `total_refund_amount` (`min_amount`/`max_amount`), `created_at` (`created_from`/`created_until`).
-- **Record Actions (`ActionGroup`):** `finalize` (draft only, `FinalizeActionRunner` + dynamic `finalizeModalDescription()` using base `__('sale_return.finalize_confirmation')`), `View`, `print_thermal`, `Edit` (draft only), `Delete` (draft only).
+- **Record Actions (`ActionGroup`):** `finalize` (draft only, `FinalizeDocumentAction` + dynamic `finalizeModalDescription()` using base `__('sale_return.finalize_confirmation')`), `View`, `print_thermal`, `Edit` (draft only), `Delete` (draft only).
 - **Bulk Actions:** `toolbarActions` renders `DeleteBulkAction`, which is blocked by `SaleReturnInvoiceResource::canDeleteAny() => false`.
 
 ---
@@ -674,8 +674,8 @@ Matches `PosCheckoutService::checkout()`, `SaleInvoiceService::finalize()`, and 
 | Enum | `app/Enums/SaleReturnStatus.php` | `Draft` / `Finalized` enum with label & color |
 | Enum | `app/Enums/CashSource.php` | `Drawer` / `StoreSafe` enum |
 | Exception | `app/Exceptions/SaleReturnException.php` | `refundMethodRequired()`, `originalInvoiceNotFinalized()` |
-| Support | `app/Support/FinalizeActionRunner.php` | Shared 3-tier logging, toast & `Halt(true)` rollback |
-| Trait | `app/Filament/Concerns/ValidatesBeforeFinalizeConfirmation.php` | Pre-modal validation + safe `$shouldFinalize` reset |
+| Action | `app/Filament/Actions/FinalizeDocumentAction.php` | Shared Table/View finalize action with `Context::add()` + `report($e)` & `Halt(true)` rollback *(see `document_lifecycle_and_finalization_rules.md`)* |
+| Traits | `app/Filament/Concerns/SavesAndFinalizesDocument.php` & `HandlesDocumentOperationFailures.php` | Pre-modal validation, atomic save/finalize, `$shouldFinalize` reset & rollback handling |
 | Resource | `app/Filament/Resources/SaleReturnInvoices/SaleReturnInvoiceResource.php` | Permissions, nav badge, page routing |
 | Form | `app/Filament/Resources/SaleReturnInvoices/Schemas/SaleReturnInvoiceForm.php` | Lookup, proration hydration, repeater, extra items, summary, `finalizeModalDescription()` |
 | Table | `app/Filament/Resources/SaleReturnInvoices/Tables/SaleReturnInvoicesTable.php` | 16 columns, 14 modal filters, `ActionGroup` |
@@ -709,7 +709,7 @@ Matches `PosCheckoutService::checkout()`, `SaleInvoiceService::finalize()`, and 
 2. Implement `SaleReturnStatus`, `CashSource`, `SaleReturnException`, and reuse `PaymentMethod`, `ExtraItemActionType`, `SaleInvoiceReturnStatus`, and `MovementType::SaleReturn` (Section 3).
 3. Implement `calculateRefundBreakdown()`, `recalculateReturnTotals()`, `finalizeReturn()`, `resolveReturnCashSource()`, `syncInvoiceReturnStatus()`, and `validateReturnLineQuantity()` honoring the canonical lock order and idempotency guard (Sections 4–7 & 11).
 4. Register all 8 `sale_return` permissions and exact default role grants, restricting `override_sale_return_refund_amount` to `company_admin` (Section 8).
-5. Build `SaleReturnInvoiceResource`, `SaleReturnInvoiceForm` (4 sections, live proration, auto-clamp qty, `minValue(0)` negative-total check, dynamic amber no-shift warning), `SaleReturnInvoicesTable` (16 columns, 14 filters), and the 4 pages with `ValidatesBeforeFinalizeConfirmation` and `FinalizeActionRunner` (Section 9).
+5. Build `SaleReturnInvoiceResource`, `SaleReturnInvoiceForm` (4 sections, live proration, auto-clamp qty, `minValue(0)` negative-total check, dynamic amber no-shift warning), `SaleReturnInvoicesTable` (16 columns, 14 filters), and the 4 pages with `SavesAndFinalizesDocument` and `FinalizeDocumentAction` (Section 9).
 6. Wire `cash-shift-updated` listeners on Create & Edit pages plus the `SaleReturnInvoicesRelationManager` tab inside `CashShiftResource`.
 7. Add the `sale_return` thermal receipt branch in `PrintInvoiceController` and `print/thermal/return.blade.php` (Section 10).
 8. Verify every edge case in Section 12 using the 9 PHPUnit suites mapped in Section 15.

@@ -650,7 +650,7 @@ Extra items are invoice-level adjustments independent of products, inventory, an
 
 | Computed Property | Required Permissions |
 | :--- | :--- |
-| `canAccess()` *(page gate)* | `access_pos` AND (`isSuperAdmin()` OR `filled(company_id)`) |
+| `canAccess()` *(page gate)* | `access_pos` AND `filled(company_id)` (no `isSuperAdmin()` bypass — see `AR-11`) |
 | `canCheckout` | `access_pos` + (`create_sale_invoice` OR `update_sale_invoice`) + `finalize_sale_invoice` |
 | `canHoldCart` | `access_pos` + (`create_sale_invoice` OR `update_sale_invoice`) |
 | `canDiscardDraft` | `access_pos` + `delete_sale_invoice` |
@@ -684,14 +684,16 @@ Extra items are invoice-level adjustments independent of products, inventory, an
 - **Slug / URL:** `pos` (`/app/pos`)
 - **Layout:** `filament-panels::components.layout.base` (full-screen, hides panel sidebar/topbar)
 - **View:** `resources/views/filament/pages/pos-terminal.blade.php`
+- **Assets:** Dedicated Vite entry `resources/css/pos.css` (compiled Tailwind v4 with custom POS palette + self-hosted `@phosphor-icons/web` `regular`/`bold`/`fill` weights; zero external CDN dependencies).
+- **Navigation Boundary:** Excluded from Filament panel SPA mode via `CompanyPanelProvider::spaUrlExceptions()` (`PosTerminal::getUrl()`), so navigating into `/app/pos` performs a clean full page load matching its standalone `layout.base` shell.
 - **Split Screen:** `40%` Left Cart Panel + `60%` Right Product Catalog Panel, `dir` set dynamically from locale (`rtl` for `ar`, `ltr` for `en`).
 
 ### 8.2 State Ownership Boundary
 
 | Owner | State | Notes |
 | :--- | :--- | :--- |
-| **Livewire (Server)** | `#[Locked]` `storeId`, `requireOpenShift`, `backOfficeRequireOpenShift`, `activeShift`, `activeShiftMovements`; plus `storeName`, `currencySymbol`, `storeList`, `categoryList`, `customerList`, `shippingDestinationList`, `paymentMethodList`, `heldCartsCount`, `search`, `categoryId`, `perPage = 10`, `minBarcodeSearchLength = 5` | Exposed to Alpine via reactive `$wire` getters — never duplicated into stale local arrays |
-| **Alpine.js (`posSystem()`)** | `cart`, `extraItems`, `globalDiscountAmount`, `globalDiscountType`, `shippingCost`, `shippingDestinationId`, `shippingAddress`, `paymentMethod`, `selectedCustomerId`, `selectedCustomerName`, `selectedCategoryId`, `resumedInvoiceId`, `resumedInvoiceNumber`, `resumedHoldReference`, `activeModal`, `modalData`, `checkoutModalData`, `showSuccessModal`, loading guards (`isProcessing`, `isSavingCustomer`, `isSavingShift`, `isSearchingReturn`, `isLoadingRecentReturns`, `isLoadingHeldInvoices`) | Zero `wire:model` bindings on cart items — eliminates latency & DOM morphing collisions |
+| **Livewire (Server)** | `#[Locked]` `storeId`, `storeName`, `currencySymbol`, `storeList`, `categoryList`, `customerList`, `shippingDestinationList`, `paymentMethodList`, `perPage = 10`, `heldCartsCount`, `requireOpenShift`, `backOfficeRequireOpenShift`, `activeShift`, `activeShiftMovements`; plus `search`, `categoryId` | Exposed to Alpine via reactive `$wire` getters — never duplicated into stale local arrays |
+| **Alpine.js (`posSystem()`)** | `cart`, `extraItems`, `globalDiscountAmount`, `globalDiscountType`, `shippingCost`, `shippingDestinationId`, `shippingAddress`, `paymentMethod`, `selectedCustomerId`, `selectedCustomerName`, `selectedCategoryId`, `resumedInvoiceId`, `resumedInvoiceNumber`, `resumedHoldReference`, `activeModal`, `modalData`, `checkoutModalData`, `showSuccessModal`, loading guards (`isProcessing`, `isSavingCustomer`, `isSavingDestination`, `isSavingShift`, `isSearchingReturn`, `isLoadingRecentReturns`, `isLoadingHeldInvoices`) | Zero `wire:model` bindings on cart items — eliminates latency & DOM morphing collisions |
 
 ### 8.3 Standardized `RpcResponse` & `RpcHandler` Contract
 
@@ -710,7 +712,10 @@ Every RPC method returns the envelope built by `App\Support\RpcResponse`:
 
 - Factories: `RpcResponse::success(data:)`, `RpcResponse::fromValidator($validator)`, `RpcResponse::error(message:, errors:)`.
 - **No duplicate success messages:** When a backend method dispatches a Filament toast notification, it omits `message` from `RpcResponse::success()`.
-- **Client routing (`RpcHandler.handle(response, targetState, knownFields)`):** Errors matching `knownFields` render only beneath their input fields; unmapped/server errors render in `targetState.error` at the top modal banner.
+- **Client routing (`window.RpcHandler.handle(response, targetState, knownFields)`):** Errors matching `knownFields` render only beneath their input fields; unmapped/server errors render in `targetState.error` at the top modal banner.
+- **Morph- & SPA-safe registration:** `window.RpcHandler`, `window.createDefaultModalData`, and `window.registerPosSystemComponent` use idempotent `window.*` guards so re-evaluation never throws `Identifier has already been declared` and `posSystem` registers whether Alpine has initialized yet or not.
+- **Strict decimal inputs & shared payload builders:** Item Discount, Global Discount, Shipping Cost, and Extra Items use `type="text" inputmode="decimal"` (matching New Destination `default_cost`) with `parseNonNegativeNumber()` enforcing `/^-?(?:\d+(?:\.\d+)?|\.\d+)$/` (rejecting empty, negative, malformed text, and out-of-range values with zero silent empty-to-zero coercion or clamping). `buildFormattedCart()` and `buildCheckoutMetaData()` pass raw `globalDiscountAmount` / `shippingCost` (never `parseFloat(...) || 0`). *(Cash Shift modal inputs intentionally remain `type="number"` for now — validated server-side by Laravel.)*
+- **Double-submit guards:** All mutating RPC buttons (`isProcessing`, `isSavingCustomer`, `isSavingDestination`, `isSavingShift`) guard against duplicate clicks with disabled states and spinners.
 - **Reactive error clearing:** Uses immutable object destructuring (`const { [field]: _, ...rest } = this.errors; this.errors = rest;`) for Alpine v3 proxy tracking.
 - **String sanitization (`sanitizeValidatedInput()`):** Because Livewire action arguments bypass HTTP `TrimStrings`/`ConvertEmptyStringsToNull` middleware, all RPC methods trim strings and convert blank strings to `null` before persistence.
 - **DB transaction isolation:** Public component arrays (`$this->customerList[]`, `$this->shippingDestinationList[]`) are mutated only **after** `DB::transaction()` commits.
@@ -719,18 +724,19 @@ Every RPC method returns the envelope built by `App\Support\RpcResponse`:
 
 | Method | Auth Gate | Tx Boundary | Return / Output | Side Effects |
 | :--- | :--- | :--- | :--- | :--- |
-| `changeStore($newStoreId)` | `canAccess()` + `isCompanyLevel()` | Read-only | void + toast on error | Persists session key, calls `refreshStoreContext()` |
+| `changeStore($newStoreId)` | `canAccess()` + `isCompanyLevel()` | Read-only | Full reload redirect | Validates active store in company, persists session key, redirects with `navigate: false` (`BD-4`) |
 | `switchLocale($locale)` | `canAccess()` | None | Full reload redirect | Calls `LocaleService::setCurrentLocale()` + `LanguageSwitch` |
+| `scanBarcode($barcode)` | `runPosRpc(['access_pos'])` | Read-only | `RpcResponse` (`status`, `barcode`, `product`) | Exact B-Tree lookup via `BarcodeLookupService::lookup()` (`BD-3`); omits toast spam |
 | `processCheckout($cartData, $metaData)` | `create`/`update_sale_invoice` + `finalize_sale_invoice` | Delegated (`PosCheckoutService`) | void + `checkout-successful` event | Finalizes invoice, updates `heldCartsCount`, refreshes shift on error |
 | `holdCart($cartData, $metaData)` | `create`/`update_sale_invoice` | Delegated (`PosCheckoutService`) | void + `cart-held-successful` event | Saves/updates Draft, updates `heldCartsCount` |
-| `holdAndResumeDraft($cartData, $metaData, $resumeDraftId)` | `create`/`update_sale_invoice` | Delegated (`PosCheckoutService`) | `RpcResponse` (`resumed_draft`, `held_invoice_*`) | Holds current cart, updates `heldCartsCount`, returns target draft |
+| `holdAndResumeDraft($cartData, $metaData, $resumeDraftId)` | `create`/`update_sale_invoice` | Delegated (`PosCheckoutService`) | `RpcResponse` (`resumed_draft`, `held_invoice_id`) | Holds current cart (Step 1), updates `heldCartsCount`, then fetches target draft (Step 2) (`AR-2`) |
 | `createShippingDestination($data)` | `create_shipping_destination` | Self (`DB::transaction`) | `RpcResponse` (`id`, `name`, `cost`) | Inserts active destination, appends to `$shippingDestinationList` |
 | `createCustomer($data)` | `create_customer` | Self (`DB::transaction`) | `RpcResponse` (`id`, `name`, `phone`, `email`, `address`) | Inserts active customer, appends to `$customerList` |
 | `getExtraItemPresets()` | `canAccess()` + `storeId` | Read-only | raw `array` | Active `SaleInvoice` presets for store |
 | `getHeldInvoices(?$search)` | `access_pos` | Read-only | `RpcResponse` (list) | Refreshes `heldCartsCount` when `$search` is blank |
 | `fetchDraftInvoice($invoiceId)` | `access_pos` | Read-only | `RpcResponse` (rehydration payload) | Evaluates live stock warnings |
 | `discardDraftInvoice($invoiceId)` | `delete_sale_invoice` | Delegated | `RpcResponse` (`invoice_id`) | Deletes Draft + cascades items/extras, refreshes `heldCartsCount` |
-| `getLocalizedCartLabels($variantIds)` | `canAccess()` + `storeId` | Read-only | `RpcResponse` (`variants`) | Returns localized `name` and `uom_name` map |
+| `getLocalizedCartLabels($variantIds)` | `runPosRpc(['access_pos'])` | Read-only | `RpcResponse` (`variants`) | Returns localized `name` and `uom_name` map scoped to active store |
 | `openCashShift($data)` | `manage_own_cash_shift` | Delegated (`CashShiftService`) | `RpcResponse` (`shift`, `movements`) | Opens shift, refreshes `activeShift` state |
 | `recordCashMovement($data)` | `manage_own_cash_shift` | Delegated (`CashShiftService`) | `RpcResponse` (`movements`) | Inserts manual movement, refreshes movements |
 | `closeCashShift($data)` | `manage_own_cash_shift` | Delegated (`CashShiftService`) | `RpcResponse` (`shift_id`, `show_summary`, `summary`) | Blind close; returns breakdown only if `canViewShiftSummary` |
@@ -739,12 +745,10 @@ Every RPC method returns the envelope built by `App\Support\RpcResponse`:
 
 ### 8.5 Catalog Search & Pagination
 
-- `perPage = 10` active `ProductVariant` rows scoped to `storeId` (forces `filterByStore(0)` when a company-level admin has not selected a store).
+- `perPage = 10` `ProductVariant` rows scoped to `storeId` (forces `filterByStore(0)` when a company-level admin has not selected a store).
 - Optional `categoryId` filter (`filterByCategory()`).
-- Debounced search (`wire:model.live.debounce.500ms="search"`) with **Fast-Path Numeric Barcode Lookup**:
-  1. If `ctype_digit($term)` AND `strlen($term) >= $minBarcodeSearchLength` (`5`), query `ProductBarcode` with prefix match `barcode LIKE "{$term}%"`, scoped to `$storeId`, limited to `100` variant IDs.
-  2. If barcode matches are non-empty, filter variants by `whereIn('id', $barcodeVariantIds)`.
-  3. Otherwise fall back gracefully to `ProductVariant::fullNameSearch($term)` (matches variant or parent product EN/AR names).
+- **Name-only catalog search (`#searchInput`, `F3`):** Alpine `searchQuery` updates `$wire.set('search', ...)` after debounce and queries `ProductVariant::fullNameSearch($term)` (matches variant or parent product EN/AR names). Default browsing hides inactive variants/products; actively searching surfaces inactive rows with an Inactive badge so cashiers see why an item cannot be sold.
+- **Exact barcode scanning (`#barcodeInput`, `F2` + global `Enter`-terminated HID wedge):** Handled by the FIFO `scanQueue` → `scanBarcode()` RPC → `BarcodeLookupService::lookup()` (`BD-3`, `BD-5`).
 - Sliding 3-page pagination rendered by `resources/views/filament/pages/pos/catalog-pagination.blade.php` with Prev/Next and a floating loading pill.
 
 ### 8.6 Complete Inventory of All 15 POS Modals
@@ -823,7 +827,7 @@ Validates the entire payload strictly against the active tenant and store:
   - Validates cart stock availability without acquiring `FOR UPDATE` row locks on `product_variants` (`lockVariants: false`).
   - Saves or updates the Draft (`status = draft`, `created_by = $userId`), deletes & recreates items/extras on update, and runs `SaleInvoiceService::recalculateTotals()`.
   - **Does NOT deduct stock** and **does NOT require an open cash shift** (see S5).
-- **Held Carts List (`F6` / `Alt+H`):** Badge shows `heldCartsCount` (total Draft sale invoices in the active store). `getHeldInvoices()` returns up to **50** latest drafts with server-side search across:
+- **Held Carts List (`F6` / `Alt+H`):** Badge shows `heldCartsCount` (total Draft sale invoices in the active store). `getHeldInvoices()` scopes via `->filterByStore($storeId)`, escapes SQL `LIKE` wildcards (`\`, `%`, `_`) via `escapeLikeWildcards()`, and returns up to **50** latest drafts with server-side search across:
   - `hold_reference`
   - `invoice_number`
   - customer `name` / `phone`
@@ -850,7 +854,8 @@ Validates the entire payload strictly against the active tenant and store:
 
 | Key | Action | Scope / Suppression |
 | :--- | :--- | :--- |
-| `F2` | Focus product/barcode search input | Suppressed when any modal is open |
+| `F2` | Focus dedicated barcode input (`#barcodeInput`) | Suppressed when any modal is open |
+| `F3` | Focus product name search input (`#searchInput`) | Suppressed when any modal is open |
 | `F4` | Open Confirm Clear Cart modal | Suppressed when any modal is open |
 | `F6` / `Alt+H` | Open Held Carts List modal | Suppressed when any modal is open |
 | `F8` | Open Hold Cart modal | Requires `canHoldCart`; suppressed when any modal is open |
@@ -930,20 +935,21 @@ Files: `app/Enums/SoundType.php`, `config/pos_sounds.php`, `resources/views/comp
 
 ### 12.3 Pages & Transactional Lifecycle Safety
 
-- **`ValidatesBeforeFinalizeConfirmation` Trait:**
+- **`SavesAndFinalizesDocument` Trait (`HandlesDocumentOperationFailures`):**
   - `validateFormBeforeFinalizeConfirmation()` runs inside `mountUsing()` so invalid/missing required fields appear immediately with a danger toast **before** the finalize confirmation modal opens.
   - `runWithFinalize(Closure $callback)` sets `#[Locked] public bool $shouldFinalize = true` and resets it in `finally`.
+  - Create pages clear `$this->record = null` inside `beforeDocumentOperationRollback()` before `$this->halt(true)`. *(Full contract: `document_lifecycle_and_finalization_rules.md` / `AR-14`.)*
 - **`CreateSaleInvoice`:**
   - `mutateFormDataBeforeCreate()` sets `created_by` and generates `invoice_number` via `SequenceService::next($companyId, SequenceType::SaleInvoice)`.
   - `afterValidate()` filters out `items` with `quantity <= 0` and halts if both `items` and `extraItems` are empty (extra-items-only invoices are allowed).
-  - `afterCreate()` calls `SaleInvoiceService::recalculateTotals()`. If `$shouldFinalize` is true, authorizes `finalize_sale_invoice` and calls `finalize(SaleChannel::BackOffice, Auth::id())`. On **any** exception: sets `$this->record = null;` and calls `$this->halt(true)` to roll back the transaction and prevent Livewire 404 hydration crashes.
+  - `afterCreate()` calls `SaleInvoiceService::recalculateTotals()`. If `$shouldFinalize` is true, authorizes `finalize_sale_invoice` and calls `finalize(SaleChannel::BackOffice, Auth::id())`. On **any** exception: `beforeDocumentOperationRollback()` sets `$this->record = null;` and calls `$this->halt(true)` to roll back the transaction and prevent Livewire 404 hydration crashes.
 - **`EditSaleInvoice`:**
   - `mount()` redirects finalized invoices straight to `view`.
   - `afterValidate()` matches Create.
   - `afterSave()` calls `recalculateTotals()`, refreshes computed fields into form state, and optionally finalizes under `SaleChannel::BackOffice`. On failure, calls `$this->halt(true)`.
 - **`ViewSaleInvoice`:**
   - Eager-loads `cashShift.user` in `resolveRecord()`.
-  - Header actions: Draft-only `Finalize` (via `FinalizeActionRunner::run()`), `Edit`, `Delete`; Always `Print Receipt`; Finalized-only `Create Return`.
+  - Header actions: Draft-only `Finalize` (via `FinalizeDocumentAction`), `Edit`, `Delete`; Always `Print Receipt`; Finalized-only `Create Return`.
 
 ### 12.4 Table (`SaleInvoicesTable`)
 
@@ -951,7 +957,7 @@ Files: `app/Enums/SoundType.php`, `config/pos_sounds.php`, `resources/views/comp
 - Default sort: `created_at desc`.
 - **Columns:** `invoice_number` (searchable, copyable), `store.name` (company-level only), `customer.name` (`Walk-In` placeholder), `status` (badge), `return_status` (badge, toggleable), `payment_method` (badge, toggleable), `cash_shift_id` (badge, toggleable hidden by default, `displayLabel()`, `__('cash_shift.no_linked_shift')` placeholder, clickable link when `view_cash_shift`), `grand_total_discount` (danger badge, hidden by default), `extra_items_total` (info badge, hidden by default), `total_amount` (success badge, copyable), `createdBy.name`, `created_at`, `finalizedBy.name` (hidden), `finalized_at` (hidden), `updated_at` (hidden).
 - **Modal Filters (16 total, 4-column layout):** `store_id`, `invoice_number`, `created_by`, `finalized_by`, `product_barcode`, `product_name`, `has_notes` (ternary), `status`, `return_status`, `payment_method`, `customer_id`, `customer_phone`, `grand_total_discount` range, `total_amount` range, `created_at` range, `finalized_at` range.
-- **Record Actions (`ActionGroup`):** `Finalize` (draft only, `FinalizeActionRunner`), `View`, `Print Receipt`, `Create Return` (finalized only), `Edit` (draft only), `Delete` (draft only).
+- **Record Actions (`ActionGroup`):** `Finalize` (draft only, `FinalizeDocumentAction`), `View`, `Print Receipt`, `Create Return` (finalized only), `Edit` (draft only), `Delete` (draft only).
 
 ---
 
@@ -1036,6 +1042,7 @@ Both `PosCheckoutService::checkout()` and `SaleInvoiceService::finalize()` use `
 - **S7:** Dropping quantity below `wholesale_qty_threshold` in POS intentionally blocks checkout with an inline warning rather than silently switching to Retail.
 - **S8:** POS validates stock on UI, Hold, and Checkout; Back-Office intentionally defers stock validation until Finalization so drafts can be prepared ahead of stock arrival.
 - **S9:** `SaleInvoiceService::recalculateTotals()` always overwrites `unit_price` from `ProductVariant::getBasePrice()` — client prices are preview-only.
+- **S11:** **Draft sequence numbering & accepted gaps in v1.0:** All 4 document types (`SaleInvoice`, `SaleReturnInvoice`, `PurchaseInvoice`, `PurchaseReturn`) consume `SequenceService::next()` on Draft creation and allow hard-deleting Drafts, so discarded drafts can leave sequence gaps in v1.0. Two-stage gap-free official numbering (assigning sequence numbers only on Finalize) is intentionally deferred to Phase 6 (Reports & Tax) in `Out of Scope for v1.md`.
 
 ### Known Technical Notes from Live Code (Documented Accurately)
 
@@ -1065,10 +1072,12 @@ Both `PosCheckoutService::checkout()` and `SaleInvoiceService::finalize()` use `
 | Exception | `app/Exceptions/DraftInvoiceUnavailableException.php` | Stale/missing held draft conflicts |
 | Exception | `app/Exceptions/InsufficientStockException.php` | Stock deficit exception |
 | Support | `app/Support/RpcResponse.php` | Standardized Livewire ↔ Alpine RPC envelope |
-| Support | `app/Support/FinalizeActionRunner.php` | Shared Filament finalize logging, toast & `Halt(true)` rollback |
-| Trait | `app/Filament/Concerns/ValidatesBeforeFinalizeConfirmation.php` | Pre-modal form validation + safe `$shouldFinalize` reset |
-| POS Page | `app/Filament/Pages/PosTerminal.php` | Full POS Livewire backend, shortcuts, RPCs, permission gates |
-| POS View | `resources/views/filament/pages/pos-terminal.blade.php` | POS UI, 15 modals, Alpine `posSystem()` engine, `RpcHandler` |
+| Action | `app/Filament/Actions/FinalizeDocumentAction.php` | Shared Table/View finalize action with `Context::add()` + `report($e)` & `Halt(true)` rollback *(see `document_lifecycle_and_finalization_rules.md`)* |
+| Traits | `app/Filament/Concerns/SavesAndFinalizesDocument.php` & `HandlesDocumentOperationFailures.php` | Pre-modal validation, atomic save/finalize, `$shouldFinalize` reset & rollback handling |
+| Contract | `app/Contracts/FinalizableDocument.php` & `app/Enums/DocumentOperation.php` | Shared finalizable document contract & `recalculate`/`finalize` enum |
+| POS Page | `app/Filament/Pages/PosTerminal.php` + 8 traits under `app/Filament/Concerns/PosTerminal/` | 53-line shell composed of `ComponentSettings`, `Authorization`, `Validation`, `InteractsWithPosExecution`, `ManagesPosStoreAndCatalog`, `HandlesPosCheckoutAndDrafts`, `HandlesPosCashShifts`, `HandlesPosSaleReturns` |
+| POS Assets | `resources/css/pos.css` & `vite.config.js` | Dedicated Vite Tailwind v4 bundle + self-hosted `@phosphor-icons/web` (`regular`/`bold`/`fill`); excluded from panel SPA via `CompanyPanelProvider::spaUrlExceptions()` |
+| POS View | `resources/views/filament/pages/pos-terminal.blade.php` | POS UI, 15 modals, Alpine `posSystem()` engine, `window.RpcHandler`, `parseNonNegativeNumber()`, `buildCheckoutMetaData()` |
 | POS View | `resources/views/filament/pages/pos/catalog-pagination.blade.php` | Sliding 3-page catalog pagination |
 | Sound | `config/pos_sounds.php` & `resources/views/components/sound-engine.blade.php` | Web Audio sound engine & mute persistence |
 | Print | `app/Http/Controllers/PrintInvoiceController.php` & `resources/views/print/` | Authorized 80mm thermal receipt rendering |
@@ -1087,7 +1096,8 @@ Both `PosCheckoutService::checkout()` and `SaleInvoiceService::finalize()` use `
 | `tests/Feature/Services/RecalculateSaleInvoiceTotalsWithExtrasTest.php` | Extra items addition/subtraction, Rule E-1 & E-2 clamping |
 | `tests/Feature/Filament/SaleInvoiceResourceTest.php` | Back-Office CRUD, Create/Edit/View finalize flows, pre-modal validation, permissions |
 | `tests/Feature/Filament/SaleInvoiceDiscountTest.php` | Back-Office reactive form discount calculations & validation rules |
-| `tests/Feature/PosTerminalTest.php` | Checkout, hold/resume/conflict/discard carts, RPCs, store switching, barcode search |
+| `tests/Feature/PosTerminalTestCase.php` + 6 split suites (`PosTerminalCatalogAndStoreTest`, `PosTerminalCheckoutTest`, `PosTerminalHeldCartsTest`, `PosTerminalPricingAndDiscountsTest`, `PosTerminalQuickCreateTest`, `PosTerminalValidationTest`) | Checkout, hold/resume/conflict/discard carts, `LIKE` wildcard escaping, `spaUrlExceptions` & Vite/modal guard assertions, store switching, pricing/discounts, quick-create RPCs, validation |
+| `tests/Feature/PosTerminalBarcodeScanTest.php`, `PosTerminalCoverageGapsTest.php`, `PosTerminalExceptionHandlingTest.php`, `PosTerminalExceptionRegressionTest.php`, `PosTerminalFractionalQuantityTest.php`, `PosTerminalRunPosActionTest.php`, `PosTerminalRunPosRpcTest.php` | Dedicated `#barcodeInput`/`#searchInput` split, unified runners, exception contracts, fractional UOM qty, coverage gaps |
 | `tests/Feature/PosTerminalPermissionsTest.php` | All `PosTerminal` computed gates & server-side `authorizeAction()` rejections |
 | `tests/Feature/PosTerminalCashShiftTest.php` | POS shift open/move/close RPCs & `pos_require_open_shift` checkout blocking |
 | `tests/Feature/PosTerminalLocaleTest.php` | Locale switching & `getLocalizedCartLabels()` RPC |
@@ -1100,7 +1110,7 @@ Both `PosCheckoutService::checkout()` and `SaleInvoiceService::finalize()` use `
 | `tests/Unit/PaymentMethodTest.php` | Backing values, labels, and colors |
 | `tests/Unit/SoundTypeTest.php` | Sound cue backing values & event dispatch |
 | `tests/Unit/UserSessionKeyTest.php` | `User::posActiveStoreSessionKey()` scoping |
-| `tests/Unit/FinalizeActionRunnerTest.php` | Exception logging, notification, and transactional `Halt` rollback |
+| `tests/Feature/Filament/FinalizeDocumentActionTest.php`, `SavesAndFinalizesDocumentTest.php` & `tests/Unit/Enums/DocumentOperationTest.php` | Unified document finalization, atomic save/finalize, rollback clearing, `Context::add()` + `report($e)`, and enum backing-value contract |
 
 ---
 
@@ -1111,7 +1121,7 @@ When rebuilding or porting this feature from scratch using only this document:
 1. Create migrations & models for `sale_invoices`, `sale_invoice_items`, `sale_invoice_extra_items`, `shipping_destinations`, `invoice_extra_item_presets`, and `sequences` with every index in Section 2.
 2. Implement all backed enums (Section 3.1) with immutable backing values and Filament `HasLabel`/`HasColor` contracts.
 3. Implement `SequenceService`, `InventoryService`, `SaleInvoiceService`, and `PosCheckoutService` honoring the canonical lock order (Section 14.1) and exact 11-step calculation pipeline (Section 6.5).
-4. Implement the 3 strict Checkout DTOs, domain exceptions, `RpcResponse`, and `FinalizeActionRunner`.
+4. Implement the 3 strict Checkout DTOs, domain exceptions, `RpcResponse`, `FinalizableDocument`, `FinalizeDocumentAction`, and `SavesAndFinalizesDocument`.
 5. Configure all Spatie permissions and role grants (Section 7.2), including dynamic `create_sale_invoice` vs. `update_sale_invoice` checks on resumed drafts.
 6. Build `SaleInvoiceResource` with all form guards, lifecycle hooks (`$this->record = null; $this->halt(true)` on Create failure), pre-modal validation trait, and 16 table filters.
 7. Build `PosTerminal` (full-screen Livewire + Alpine.js split layout), keeping the cart 100% client-side, wiring all 17 Livewire actions/RPCs, 15 modals, shortcuts, Web Audio sound engine, `sessionStorage` locale persistence, and silent hidden-iframe 80mm thermal printing.

@@ -739,4 +739,52 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
         $arResponse->assertSee(__('pos.instapay_settlement_helper', [], 'ar'), false);
         $arResponse->assertSee(__('pos.coming_soon', [], 'ar'), false);
     }
+
+    public function test_pos_terminal_is_excluded_from_spa_navigation_and_renders_hardened_assets_and_guards(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        $panel = filament()->getPanel('app');
+        $this->assertContains(PosTerminal::getUrl(), $panel->getSpaUrlExceptions());
+
+        $response = $this->get(PosTerminal::getUrl());
+        $response->assertOk();
+
+        // Self-hosted Vite bundle instead of external CDNs (matches either production build or Vite dev server)
+        $response->assertDontSee('cdn.tailwindcss.com', false);
+        $response->assertDontSee('unpkg.com/@phosphor-icons/web', false);
+        $html = $response->getContent();
+        $this->assertTrue(
+            str_contains($html, '/build/assets/pos-') || str_contains($html, '/resources/css/pos.css'),
+            'Expected POS Terminal to load the Vite-bundled resources/css/pos.css asset.'
+        );
+
+        // Morph- & SPA-safe global JS helpers and registration
+        $response->assertDontSee('const RpcHandler =', false);
+        $response->assertDontSee('function createDefaultModalData()', false);
+        $response->assertSee('window.RpcHandler = window.RpcHandler ||', false);
+        $response->assertSee('window.createDefaultModalData = window.createDefaultModalData || function', false);
+        $response->assertSee('window.registerPosSystemComponent', false);
+
+        // Save Destination double-submit guard, no debug console.log, no fake invoice fallback
+        $response->assertSee('isSavingDestination', false);
+        $response->assertDontSee("console.log('RPC Response for createShippingDestination:'", false);
+        $response->assertDontSee("'INV-001'", false);
+
+        // Shared checkout metadata builder without || 0 coercion
+        $response->assertSee('buildCheckoutMetaData(', false);
+        $response->assertSee('parseNonNegativeNumber(', false);
+        $response->assertDontSee('global_discount_amount: parseFloat(', false);
+        $response->assertDontSee('shipping_cost: parseFloat(', false);
+
+        // Hardened decimal inputs (never type="number") and strict validation without silent clamping
+        $response->assertDontSee('type="number" x-model="modalData.amount"', false);
+        $response->assertDontSee('type="number" x-model="modalData.cost"', false);
+        $response->assertDontSee('type="number" x-model.number="modalData.newItem.amount"', false);
+        $response->assertSee('isEmpty: true', false);
+        $response->assertSee('/^-?(?:\\d+(?:\\.\\d+)?|\\.\\d+)$/.test(normalized)', false);
+        $response->assertDontSee('amount = 100;', false);
+        $response->assertDontSee('amount = this.modalData.subtotal;', false);
+    }
 }

@@ -9,6 +9,7 @@ use App\Enums\PriceType;
 use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SequenceType;
+use App\Exceptions\BusinessLogicException;
 use App\Exceptions\DraftInvoiceUnavailableException;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -51,7 +52,7 @@ class PosCheckoutService
      * @return SaleInvoice The freshly reloaded, finalized SaleInvoice.
      *
      * @throws ValidationException If items are missing or available stock is insufficient.
-     * @throws \RuntimeException If wholesale threshold or discount rules are violated.
+     * @throws BusinessLogicException If wholesale threshold or discount rules are violated.
      * @throws Throwable
      */
     public function checkout(array $cartData, CheckoutMetaDataDTO | array $metaData, int $userId): SaleInvoice
@@ -91,7 +92,7 @@ class PosCheckoutService
      * @return SaleInvoice The freshly reloaded draft SaleInvoice.
      *
      * @throws ValidationException If items are missing or cart data is invalid.
-     * @throws \RuntimeException If line calculations breach business rules.
+     * @throws BusinessLogicException If line calculations breach business rules.
      * @throws Throwable
      */
     public function holdCart(array $cartData, CheckoutMetaDataDTO | array $metaData, int $userId): SaleInvoice
@@ -271,6 +272,11 @@ class PosCheckoutService
         return $invoice;
     }
 
+    private function escapeLikeWildcards(string $term): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
+    }
+
     /**
      * Retrieve held/draft invoices for a given store, optionally filtered by search query.
      *
@@ -283,24 +289,24 @@ class PosCheckoutService
     public function getHeldInvoices(int $storeId, ?string $search = null, int $limit = 50): array
     {
         $query = SaleInvoice::query()
-            ->where('store_id', $storeId)
+            ->filterByStore($storeId)
             ->draft();
 
         if (filled($search)) {
-            $term = trim($search);
-            $query->where(function ($q) use ($term) {
-                $q->where('hold_reference', 'like', "%{$term}%")
-                    ->orWhere('invoice_number', 'like', "%{$term}%")
-                    ->orWhereHas('customer', function ($cq) use ($term) {
-                        $cq->where('name', 'like', "%{$term}%")
-                            ->orWhere('phone', 'like', "%{$term}%");
+            $like = '%'.$this->escapeLikeWildcards(trim($search)).'%';
+            $query->where(function ($q) use ($like) {
+                $q->where('hold_reference', 'like', $like)
+                    ->orWhere('invoice_number', 'like', $like)
+                    ->orWhereHas('customer', function ($cq) use ($like) {
+                        $cq->where('name', 'like', $like)
+                            ->orWhere('phone', 'like', $like);
                     })
-                    ->orWhereHas('items.variant', function ($vq) use ($term) {
-                        $vq->where('name_en', 'like', "%{$term}%")
-                            ->orWhere('name_ar', 'like', "%{$term}%")
-                            ->orWhereHas('product', function ($pq) use ($term) {
-                                $pq->where('name_en', 'like', "%{$term}%")
-                                    ->orWhere('name_ar', 'like', "%{$term}%");
+                    ->orWhereHas('items.variant', function ($vq) use ($like) {
+                        $vq->where('name_en', 'like', $like)
+                            ->orWhere('name_ar', 'like', $like)
+                            ->orWhereHas('product', function ($pq) use ($like) {
+                                $pq->where('name_en', 'like', $like)
+                                    ->orWhere('name_ar', 'like', $like);
                             });
                     });
             });
@@ -360,7 +366,7 @@ class PosCheckoutService
     {
         /** @var SaleInvoice|null $invoice */
         $invoice = SaleInvoice::where('id', $invoiceId)
-            ->where('store_id', $storeId)
+            ->filterByStore($storeId)
             ->draft()
             ->with([
                 'customer',
@@ -374,7 +380,7 @@ class PosCheckoutService
 
         if (! $invoice) {
             $existingInvoice = SaleInvoice::where('id', $invoiceId)
-                ->where('store_id', $storeId)
+                ->filterByStore($storeId)
                 ->first();
 
             if ($existingInvoice && $existingInvoice->status !== SaleInvoiceStatus::Draft) {

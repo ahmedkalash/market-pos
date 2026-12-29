@@ -3,77 +3,7 @@
 @endphp
 
 <div class="pos-root">
-    <!-- Tailwind CSS & Phosphor Icons -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: { sans: ['Inter', 'sans-serif'] },
-                    colors: {
-                        primary: {
-                            50: '#eef2ff',
-                            100: '#e0e7ff',
-                            200: '#c7d2fe',
-                            300: '#a5b4fc',
-                            400: '#818cf8',
-                            500: '#6366f1',
-                            600: '#4f46e5',
-                            700: '#4338ca',
-                            800: '#3730a3',
-                            900: '#312e81',
-                        },
-                        success: { 100: '#d1fae5', 500: '#10b981', 600: '#059669' },
-                        danger: { 50: '#fff1f2', 100: '#ffe4e6', 500: '#f43f5e', 600: '#e11d48' },
-                        warning: { 50: '#fffbeb', 100: '#fef3c7', 200: '#fde68a', 600: '#d97706' }
-                    }
-                }
-            }
-        }
-    </script>
-    <script src="https://unpkg.com/@phosphor-icons/web"></script>
-    <style>
-        /* Custom Scrollbar for a polished, app-like feel */
-        ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 10px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #94a3b8;
-        }
-
-        /* Prevent text selection on UI elements to feel like a native app */
-        .no-select {
-            user-select: none;
-        }
-
-        /* Ensure Filament notifications appear above modals and remain clickable */
-        .fi-no {
-            z-index: 9999 !important;
-        }
-
-        /* Hide number input spinners */
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button {
-            -webkit-appearance: none;
-            margin: 0;
-        }
-
-        /* Enforce Full Height */
-        html, body {
-            height: 100vh;
-            margin: 0;
-            overflow: hidden;
-            font-family: 'Inter', sans-serif;
-        }
-    </style>
+    @vite('resources/css/pos.css')
 
     <div x-data="posSystem()" class="bg-gray-50 text-gray-800 h-screen w-screen overflow-hidden flex flex-col font-sans" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'ltr' }}">
 
@@ -829,7 +759,7 @@
                                     @click="openCheckoutModal()"
                                     :disabled="cart.length === 0 || isProcessing || hasInvalidCartItems || isCheckoutBlockedByShift"
                                     :title="hasInvalidCartItems ? '{{ __('pos.resolve_cart_issues') }}' : (isCheckoutBlockedByShift ? '{{ __('cash_shift.open_shift_to_checkout') }}' : '')">
-                                <i class="ph ph-check-bold text-xl" x-show="!isProcessing"></i>
+                                <i class="ph-bold ph-check text-xl" x-show="!isProcessing"></i>
                                 <i class="ph ph-spinner animate-spin text-xl" x-show="isProcessing" x-cloak></i>
                                 {{ __('pos.pay_now') }}
                             </button>
@@ -959,7 +889,7 @@
                                         </div>
                                     </div>
                                     <div class="relative mt-1.5 flex items-center">
-                                        <input type="number" x-model.number="modalData.amount" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center" min="0" :class="modalData.type === 'fixed' ? 'ps-8 pe-4' : 'ps-4 pe-8'">
+                                        <input type="text" inputmode="decimal" x-model="modalData.amount" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center" :class="modalData.type === 'fixed' ? 'ps-8 pe-4' : 'ps-4 pe-8'">
 
                                         <!-- Dynamic Symbol Positioning -->
                                         <span x-show="modalData.type === 'fixed'" class="absolute start-3 text-gray-400 text-sm font-bold" x-text="currencySymbol"></span>
@@ -1039,7 +969,7 @@
                                             </span>
                                         </div>
                                         <div class="relative mt-1.5 flex items-center">
-                                            <input type="number" x-model.number="modalData.amount" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center" min="0" :class="modalData.type === 'fixed' ? 'ps-8 pe-4' : 'ps-4 pe-8'">
+                                            <input type="text" inputmode="decimal" x-model="modalData.amount" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center" :class="modalData.type === 'fixed' ? 'ps-8 pe-4' : 'ps-4 pe-8'">
 
                                             <span x-show="modalData.type === 'fixed'" class="absolute start-3 text-gray-400 text-sm font-bold" x-text="currencySymbol"></span>
                                             <span x-show="modalData.type === 'percentage'" class="absolute end-3 text-gray-400 text-sm font-bold">%</span>
@@ -1126,7 +1056,8 @@
                                                     </div>
                                                 </template>
                                             </div>
-                                            <button type="button" @click="saveNewDestination()" :disabled="!newDestination.name" class="w-full bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white py-1.5 rounded-lg text-xs font-bold shadow-sm transition-colors">
+                                            <button type="button" @click="saveNewDestination()" :disabled="!newDestination.name || isSavingDestination" class="w-full bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white py-1.5 rounded-lg text-xs font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5">
+                                                <i class="ph ph-spinner animate-spin text-xs" x-show="isSavingDestination" x-cloak></i>
                                                 {{ __('pos.save_destination') }}
                                             </button>
                                         </div>
@@ -1147,7 +1078,7 @@
                                     <label class="text-xs font-bold text-gray-500 uppercase">{{ __('pos.shipping_cost') }}</label>
                                     <div class="relative mt-1">
                                         <span class="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-bold" x-text="currencySymbol"></span>
-                                        <input type="number" x-model.number="modalData.cost" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg ps-8 p-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500" min="0">
+                                        <input type="text" inputmode="decimal" x-model="modalData.cost" @input="modalData.error = ''" class="w-full border border-gray-200 rounded-lg ps-8 p-2.5 text-sm font-bold outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500">
                                     </div>
                                 </div>
                                 <div>
@@ -1171,6 +1102,12 @@
                                 <button @click="closeModal()" class="text-gray-400 hover:text-gray-600"><i class="ph ph-x"></i></button>
                             </div>
 
+                            <!-- Error Message -->
+                            <div x-show="modalData.error" class="mx-4 mt-4 p-3 bg-danger-50 text-danger-600 text-xs font-bold rounded-lg border border-danger-100 flex items-start gap-2">
+                                <i class="ph ph-warning-circle text-base shrink-0"></i>
+                                <span x-text="modalData.error"></span>
+                            </div>
+
                             <div class="flex">
                                 <!-- Left: Form to add -->
                                 <div class="w-1/2 p-4 border-e border-gray-100 space-y-4">
@@ -1180,6 +1117,7 @@
                                             <span class="text-[10px] text-gray-400 font-semibold bg-gray-100 px-1.5 py-0.5 rounded">{{ __('pos.template_autofill_optional') }}</span>
                                         </div>
                                         <select x-model="modalData.newItem.presetId" @change="
+                                            modalData.error = '';
                                             const p = extraItemPresets.find(pr => pr.id == $event.target.value);
                                             if(p && modalData.newItem) {
                                                 modalData.newItem.name = p.name;
@@ -1197,7 +1135,7 @@
                                     <div class="grid grid-cols-2 gap-2.5">
                                         <div class="col-span-2">
                                             <label class="text-xs font-bold text-gray-500 uppercase">{{ __('pos.item_name') }}</label>
-                                            <input type="text" x-model="modalData.newItem.name" placeholder="{{ __('pos.item_name') }}" class="mt-1 w-full border border-gray-200 rounded-lg p-2.5 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 bg-white">
+                                            <input type="text" x-model="modalData.newItem.name" @input="modalData.error = ''" placeholder="{{ __('pos.item_name') }}" class="mt-1 w-full border border-gray-200 rounded-lg p-2.5 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 bg-white">
                                         </div>
                                         <div>
                                             <label class="text-xs font-bold text-gray-500 uppercase">{{ __('pos.item_type') }}</label>
@@ -1210,11 +1148,11 @@
                                             <label class="text-xs font-bold text-gray-500 uppercase">{{ __('pos.amount') }}</label>
                                             <div class="relative mt-1 flex items-center">
                                                 <span class="absolute start-3 text-gray-400 text-sm font-bold" x-text="currencySymbol"></span>
-                                                <input type="number" x-model.number="modalData.newItem.amount" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center ps-8 pe-4 font-bold" min="0">
+                                                <input type="text" inputmode="decimal" x-model="modalData.newItem.amount" @input="modalData.error = ''" placeholder="0.00" class="w-full border border-gray-200 rounded-lg py-2.5 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-center ps-8 pe-4 font-bold">
                                             </div>
                                         </div>
                                         <div class="col-span-2">
-                                            <button @click="addExtraItem()" :disabled="!modalData.newItem?.name || (modalData.newItem?.amount || 0) <= 0" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-2.5 rounded-lg font-bold disabled:opacity-50 mt-2 transition-all shadow-sm">{{ __('pos.add_extra_item') }}</button>
+                                            <button @click="addExtraItem()" :disabled="!modalData.newItem?.name?.trim()" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-2.5 rounded-lg font-bold disabled:opacity-50 mt-2 transition-all shadow-sm">{{ __('pos.add_extra_item') }}</button>
                                         </div>
                                     </div>
                                 </div>
@@ -1402,7 +1340,7 @@
                             <!-- Modal Body -->
                             <div class="p-6 space-y-5 overflow-y-auto">
                                 <!-- Total Payable Card -->
-                                <div class="bg-gradient-to-br from-primary-600 to-indigo-700 rounded-2xl p-5 text-white shadow-lg shadow-primary-500/20 flex items-center justify-between">
+                                <div class="bg-linear-to-br from-primary-600 to-indigo-700 rounded-2xl p-5 text-white shadow-lg shadow-primary-500/20 flex items-center justify-between">
                                     <div>
                                         <span class="text-xs font-semibold text-primary-100 uppercase tracking-wider block mb-1">{{ __('pos.total_payable') }}</span>
                                         <div class="text-3xl font-black tracking-tight flex items-baseline gap-1">
@@ -1443,7 +1381,7 @@
                                                           :class="checkoutModalData.paymentMethod === '{{ $paymentCard['value'] }}' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600'">
                                                         <i class="ph {{ $paymentCard['icon'] }}"></i>
                                                     </span>
-                                                    <i class="ph ph-check-circle-fill text-primary-600 text-lg" x-show="checkoutModalData.paymentMethod === '{{ $paymentCard['value'] }}'"></i>
+                                                    <i class="ph-fill ph-check-circle text-primary-600 text-lg" x-show="checkoutModalData.paymentMethod === '{{ $paymentCard['value'] }}'"></i>
                                                 </div>
                                                 <div class="mt-2">
                                                     <span class="font-bold text-sm text-gray-900 block leading-tight">{{ $paymentCard['title'] }}</span>
@@ -2284,7 +2222,7 @@
                     <template x-if="activeModal === 'saleReturn'">
                         <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]" @click.outside="closeModal()">
                     <!-- Header -->
-                    <div class="px-5 py-4 bg-gradient-to-r from-rose-50 to-white border-b border-gray-200 flex items-center justify-between gap-3 shrink-0">
+                    <div class="px-5 py-4 bg-linear-to-r from-rose-50 to-white border-b border-gray-200 flex items-center justify-between gap-3 shrink-0">
                         <div class="flex items-center gap-3 min-w-0">
                             <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
                                 <i class="ph ph-arrow-u-up-left text-xl font-bold"></i>
@@ -2471,7 +2409,7 @@
         /**
          * Standardized client handler for Livewire RpcResponse envelopes.
          */
-        const RpcHandler = {
+        window.RpcHandler = window.RpcHandler || {
             /**
              * Applies an RpcResponse envelope to the given Alpine modal state.
              *
@@ -2534,7 +2472,7 @@
         /**
          * Helper to construct a fresh modalData state object with reactive error helpers.
          */
-        function createDefaultModalData() {
+        window.createDefaultModalData = window.createDefaultModalData || function () {
             return {
                 name: '',
                 index: null,
@@ -2612,8 +2550,13 @@
             }
         };
 
-        document.addEventListener('alpine:init', () => {
-            Alpine.data('posSystem', () => ({
+        window.registerPosSystemComponent = function () {
+            if (window.__posSystemRegistered || typeof window.Alpine === 'undefined') {
+                return;
+            }
+            window.__posSystemRegistered = true;
+
+            window.Alpine.data('posSystem', () => ({
                 // Server-owned reference data — read directly from $wire (auto-synced by Livewire)
                 get storeId() {
                     return this.$wire.storeId;
@@ -2698,6 +2641,7 @@
                 _wedgeResetTimer: null,
                 isProcessing: false,
                 isSavingCustomer: false,
+                isSavingDestination: false,
                 isSavingShift: false,
                 isSearchingReturn: false,
                 isLoadingRecentReturns: false,
@@ -2714,7 +2658,7 @@
                 activeModal: null, // 'itemDiscount', 'extraItems', 'globalDiscount', 'shipping', 'confirmClearCart', 'newCustomer', 'checkout', 'holdCart', 'heldCarts', 'cartConflict', 'confirmDiscard'
                 showNewDestinationForm: false,
                 newDestination: { name: '', cost: 0 },
-                modalData: createDefaultModalData(),
+                modalData: window.createDefaultModalData(),
 
                 // Held Carts & Resumed Draft state
                 get heldCartsCount() {
@@ -2923,6 +2867,53 @@
                     return this.selectedCustomerName.charAt(0).toUpperCase();
                 },
 
+                parseNonNegativeNumber(rawValue) {
+                    if (rawValue === null || rawValue === undefined) {
+                        return { valid: false, isEmpty: true, isNegative: false, value: null };
+                    }
+                    const normalized = String(rawValue).trim();
+                    if (normalized === '') {
+                        return { valid: false, isEmpty: true, isNegative: false, value: null };
+                    }
+                    if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) {
+                        return { valid: false, isEmpty: false, isNegative: false, value: null };
+                    }
+                    const parsed = Number(normalized);
+                    if (!Number.isFinite(parsed)) {
+                        return { valid: false, isEmpty: false, isNegative: false, value: null };
+                    }
+                    if (parsed < 0) {
+                        return { valid: false, isEmpty: false, isNegative: true, value: null };
+                    }
+                    return { valid: true, isEmpty: false, isNegative: false, value: parsed };
+                },
+
+                buildFormattedCart() {
+                    return this.cart.map(item => ({
+                        variant_id: item.variant_id,
+                        qty: item.qty,
+                        discount_type: item.discountType,
+                        discount_amount: item.discountAmount,
+                        price_type: item.priceType
+                    }));
+                },
+
+                buildCheckoutMetaData(holdReference = null) {
+                    return {
+                        customer_id: this.selectedCustomerId || null,
+                        store_id: this.storeId || null,
+                        payment_method: this.paymentMethod,
+                        global_discount_type: this.globalDiscountType,
+                        global_discount_amount: this.globalDiscountAmount,
+                        shipping_destination_id: this.shippingDestinationId || null,
+                        shipping_cost: this.shippingCost,
+                        shipping_address: this.shippingAddress || null,
+                        draft_invoice_id: this.resumedInvoiceId || null,
+                        hold_reference: holdReference ?? (this.resumedHoldReference || null),
+                        extra_items: this.extraItems,
+                    };
+                },
+
                 roundMoney(amount) {
                     return Math.round(((parseFloat(amount) || 0) + Number.EPSILON) * 100) / 100;
                 },
@@ -3004,7 +2995,8 @@
 
                 get globalModalCalculatedDiscount() {
                     const subtotal = this.modalData.subtotal || 0;
-                    const amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
+                    const parsed = this.parseNonNegativeNumber(this.modalData.amount);
+                    const amount = parsed.valid ? parsed.value : 0;
 
                     return this.modalData.type === 'percentage'
                         ? (subtotal * (amount / 100))
@@ -3028,7 +3020,8 @@
 
                 get itemModalCalculatedDiscount() {
                     const unitPrice = this.modalData.unitPrice || 0;
-                    const amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
+                    const parsed = this.parseNonNegativeNumber(this.modalData.amount);
+                    const amount = parsed.valid ? parsed.value : 0;
 
                     return this.modalData.type === 'percentage'
                         ? (unitPrice * (amount / 100))
@@ -3133,7 +3126,7 @@
                     try {
                         const response = await this.$wire.createCustomer(this.modalData.customer);
 
-                        if (!RpcHandler.handle(response, this.modalData, ['name', 'phone', 'email', 'address'])) {
+                        if (!window.RpcHandler.handle(response, this.modalData, ['name', 'phone', 'email', 'address'])) {
                             this.playSound('error');
                             return;
                         }
@@ -3661,7 +3654,7 @@
 
                 // Modal helpers
                 defaultModalData() {
-                    return createDefaultModalData();
+                    return window.createDefaultModalData();
                 },
                 openModal(name, data = {}) {
                     this.activeModal = name;
@@ -3707,7 +3700,7 @@
                             notes: this.modalData.notes,
                         });
 
-                        if (!RpcHandler.handle(response, this.modalData, ['opening_float', 'notes'])) {
+                        if (!window.RpcHandler.handle(response, this.modalData, ['opening_float', 'notes'])) {
                             this.playSound('error');
                             return;
                         }
@@ -3755,7 +3748,7 @@
                             reason: this.modalData.movementReason,
                         });
 
-                        if (!RpcHandler.handle(response, this.modalData, ['type', 'amount', 'reason'])) {
+                        if (!window.RpcHandler.handle(response, this.modalData, ['type', 'amount', 'reason'])) {
                             this.playSound('error');
                             return;
                         }
@@ -3783,7 +3776,7 @@
                             notes: this.modalData.closeNotes,
                         });
 
-                        if (!RpcHandler.handle(response, this.modalData, ['actual_cash', 'notes'])) {
+                        if (!window.RpcHandler.handle(response, this.modalData, ['actual_cash', 'notes'])) {
                             this.playSound('error');
                             return;
                         }
@@ -3821,7 +3814,18 @@
                 },
                 applyItemDiscount() {
                     const idx = this.modalData.index;
-                    let amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
+                    const parsed = this.parseNonNegativeNumber(this.modalData.amount);
+                    if (!parsed.valid) {
+                        this.modalData.error = @js(__('pos.invalid_discount_amount'));
+                        this.playSound('warning');
+                        return;
+                    }
+                    let amount = parsed.value;
+                    if (this.modalData.type === 'percentage' && amount > 100) {
+                        this.modalData.error = @js(__('pos.discount_percentage_exceeds_max'));
+                        this.playSound('warning');
+                        return;
+                    }
                     let calculatedFixedDiscount = this.modalData.type === 'percentage'
                         ? (this.modalData.unitPrice * (amount / 100))
                         : amount;
@@ -3846,22 +3850,32 @@
                     }
                     this.openModal('extraItems', {
                         items: [...this.extraItems],
-                        newItem: { presetId: '', name: '', amount: 0, action_type: 'addition', notes: '' }
+                        newItem: { presetId: '', name: '', amount: '', action_type: 'addition', notes: '' },
+                        error: ''
                     });
                 },
                 addExtraItem() {
-                    let newItem = { ...this.modalData.newItem };
+                    this.modalData.error = '';
+                    const newItem = { ...this.modalData.newItem };
+                    const trimmedName = (newItem.name || '').trim();
+                    if (!trimmedName) return;
 
-                    if (!newItem.name || parseFloat(newItem.amount) <= 0) return;
+                    const parsed = this.parseNonNegativeNumber(newItem.amount);
+                    if (!parsed.valid || parsed.value <= 0) {
+                        this.modalData.error = @js(__('pos.invalid_extra_item_amount'));
+                        this.playSound('warning');
+                        return;
+                    }
 
-                    newItem.amount = parseFloat(newItem.amount);
+                    newItem.name = trimmedName;
+                    newItem.amount = parsed.value;
                     this.modalData.items.push(newItem);
 
                     // Reset inputs
                     this.modalData.newItem = {
                         presetId: '',
                         name: '',
-                        amount: 0,
+                        amount: '',
                         action_type: 'addition',
                         notes: ''
                     };
@@ -3887,7 +3901,23 @@
                     });
                 },
                 applyGlobalDiscount() {
-                    let amount = Math.max(0, parseFloat(this.modalData.amount) || 0);
+                    const parsed = this.parseNonNegativeNumber(this.modalData.amount);
+                    if (!parsed.valid) {
+                        this.modalData.error = @js(__('pos.invalid_discount_amount'));
+                        this.playSound('warning');
+                        return;
+                    }
+                    let amount = parsed.value;
+                    if (this.modalData.type === 'percentage' && amount > 100) {
+                        this.modalData.error = @js(__('pos.discount_percentage_exceeds_max'));
+                        this.playSound('warning');
+                        return;
+                    }
+                    if (this.modalData.type === 'fixed' && amount > this.modalData.subtotal) {
+                        this.modalData.error = @js(__('pos.discount_exceeds_subtotal'));
+                        this.playSound('warning');
+                        return;
+                    }
                     let calculatedFixedDiscount = this.modalData.type === 'percentage'
                         ? (this.modalData.subtotal * (amount / 100))
                         : amount;
@@ -3899,9 +3929,6 @@
                         this.playSound('warning');
                         return;
                     }
-
-                    if (this.modalData.type === 'percentage' && amount > 100) amount = 100;
-                    if (this.modalData.type === 'fixed' && amount > this.modalData.subtotal) amount = this.modalData.subtotal;
 
                     this.globalDiscountType = this.modalData.type;
                     this.globalDiscountAmount = amount;
@@ -3935,7 +3962,8 @@
                     }
                 },
                 async saveNewDestination() {
-                    if (!this.newDestination.name) return;
+                    if (!this.newDestination.name || this.isSavingDestination) return;
+                    this.isSavingDestination = true;
                     this.modalData.clearErrors();
 
                     // todo uncomment this after manual checking the rpc response is working fine
@@ -3953,8 +3981,7 @@
                             name: this.newDestination.name,
                             cost: costVal,
                         });
-                        console.log('RPC Response for createShippingDestination:', response);
-                        if (!RpcHandler.handle(response, this.modalData, ['name', 'cost'])) {
+                        if (!window.RpcHandler.handle(response, this.modalData, ['name', 'cost'])) {
                             this.playSound('error');
                             return;
                         }
@@ -3976,11 +4003,25 @@
                         console.error('RPC Network Failure', e);
                         this.modalData.error = e?.message || '{{ __('pos.network_error') }}';
                         this.playSound('error');
+                    } finally {
+                        this.isSavingDestination = false;
                     }
                 },
                 applyShipping() {
                     this.modalData.error = '';
-                    let cost = Math.max(0, parseFloat(this.modalData.cost) || 0);
+                    const parsed = this.parseNonNegativeNumber(this.modalData.cost);
+                    if (!parsed.valid) {
+                        if (parsed.isEmpty) {
+                            this.modalData.error = @js(__('pos.cost_required'));
+                        } else if (parsed.isNegative) {
+                            this.modalData.error = @js(__('pos.cost_must_be_positive'));
+                        } else {
+                            this.modalData.error = @js(__('pos.cost_must_be_number'));
+                        }
+                        this.playSound('warning');
+                        return;
+                    }
+                    let cost = parsed.value;
                     let destId = this.modalData.destinationId ? parseInt(this.modalData.destinationId) : null;
 
                     if (cost > 0 && !destId) {
@@ -4074,28 +4115,8 @@
                 processPayment() {
                     if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems || this.isCheckoutBlockedByShift) return;
                     this.isProcessing = true;
-                    // Format cart for backend matching the expected structure
-                    const formattedCart = this.cart.map(item => ({
-                        variant_id: item.variant_id,
-                        qty: item.qty,
-                        discount_type: item.discountType,
-                        discount_amount: item.discountAmount,
-                        price_type: item.priceType
-                    }));
 
-                    this.$wire.processCheckout(formattedCart, {
-                        customer_id: this.selectedCustomerId || null,
-                        store_id: this.storeId || null,
-                        payment_method: this.paymentMethod,
-                        global_discount_type: this.globalDiscountType,
-                        global_discount_amount: parseFloat(this.globalDiscountAmount) || 0,
-                        shipping_destination_id: this.shippingDestinationId || null,
-                        shipping_cost: parseFloat(this.shippingCost) || 0,
-                        shipping_address: this.shippingAddress || null,
-                        draft_invoice_id: this.resumedInvoiceId || null,
-                        hold_reference: this.resumedHoldReference || null,
-                        extra_items: this.extraItems,
-                    }).catch(() => {
+                    this.$wire.processCheckout(this.buildFormattedCart(), this.buildCheckoutMetaData()).catch(() => {
                         this.playSound('error');
                     }).finally(() => {
                         this.isProcessing = false;
@@ -4132,29 +4153,9 @@
                     if (this.cart.length === 0 || this.isProcessing || this.hasInvalidCartItems) return;
                     this.isProcessing = true;
 
-                    const formattedCart = this.cart.map(item => ({
-                        variant_id: item.variant_id,
-                        qty: item.qty,
-                        discount_type: item.discountType,
-                        discount_amount: item.discountAmount,
-                        price_type: item.priceType
-                    }));
-
                     const ref = this.holdReferenceInput ? this.holdReferenceInput.trim() : (this.resumedHoldReference || null);
 
-                    this.$wire.holdCart(formattedCart, {
-                        customer_id: this.selectedCustomerId || null,
-                        store_id: this.storeId || null,
-                        payment_method: this.paymentMethod,
-                        global_discount_type: this.globalDiscountType,
-                        global_discount_amount: parseFloat(this.globalDiscountAmount) || 0,
-                        shipping_destination_id: this.shippingDestinationId || null,
-                        shipping_cost: parseFloat(this.shippingCost) || 0,
-                        shipping_address: this.shippingAddress || null,
-                        draft_invoice_id: this.resumedInvoiceId || null,
-                        hold_reference: ref,
-                        extra_items: this.extraItems,
-                    }).catch(() => {
+                    this.$wire.holdCart(this.buildFormattedCart(), this.buildCheckoutMetaData(ref)).catch(() => {
                         this.playSound('error');
                     }).finally(() => {
                         this.isProcessing = false;
@@ -4162,7 +4163,7 @@
                 },
 
                 handleCheckoutSuccess(detail) {
-                    this.completedInvoiceNumber = detail?.invoice_number || 'INV-001';
+                    this.completedInvoiceNumber = detail?.invoice_number || '';
                     this.completedInvoiceTotal = detail?.total || this.cartTotal;
                     const invoiceId = detail?.invoice_id;
 
@@ -4350,30 +4351,13 @@
                     }
 
                     this.isProcessing = true;
-                    const formattedCart = this.cart.map(item => ({
-                        variant_id: item.variant_id,
-                        qty: item.qty,
-                        discount_type: item.discountType,
-                        discount_amount: item.discountAmount,
-                        price_type: item.priceType
-                    }));
-
-                    const metaData = {
-                        customer_id: this.selectedCustomerId || null,
-                        store_id: this.storeId || null,
-                        payment_method: this.paymentMethod,
-                        global_discount_type: this.globalDiscountType,
-                        global_discount_amount: parseFloat(this.globalDiscountAmount) || 0,
-                        shipping_destination_id: this.shippingDestinationId || null,
-                        shipping_cost: parseFloat(this.shippingCost) || 0,
-                        shipping_address: this.shippingAddress || null,
-                        draft_invoice_id: this.resumedInvoiceId || null,
-                        hold_reference: this.resumedHoldReference || null,
-                        extra_items: this.extraItems,
-                    };
 
                     try {
-                        const response = await this.$wire.holdAndResumeDraft(formattedCart, metaData, nextDraftId);
+                        const response = await this.$wire.holdAndResumeDraft(
+                            this.buildFormattedCart(),
+                            this.buildCheckoutMetaData(),
+                            nextDraftId
+                        );
                         // Non-null held_invoice_id means Step 1 (hold) committed, even if Step 2 (resume) failed.
                         const heldInvoiceId = response?.data?.held_invoice_id ?? null;
 
@@ -4606,7 +4590,7 @@
 
                     try {
                         const response = await this.$wire.lookupReturnableInvoice(this.modalData.returnInvoiceNumber || '');
-                        if (RpcHandler.handle(response, this.modalData, ['invoice_number'])) {
+                        if (window.RpcHandler.handle(response, this.modalData, ['invoice_number'])) {
                             this.returnLookupResult = response.data?.invoice || null;
                             this.playSound('scan_add');
                         } else {
@@ -4629,6 +4613,12 @@
                     }
                 }
             }));
-        });
+        };
+
+        if (typeof window.Alpine !== 'undefined') {
+            window.registerPosSystemComponent();
+        } else {
+            document.addEventListener('alpine:init', window.registerPosSystemComponent, { once: true });
+        }
     </script>
 </div>

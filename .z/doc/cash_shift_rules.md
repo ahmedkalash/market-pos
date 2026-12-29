@@ -397,13 +397,13 @@ Because lock order is never inverted, deadlock cycles cannot form. Checkout and 
 
 ### 10.2 Standardized 3-Tier Error Handling & Transaction Rollbacks
 - **POS RPC (`PosTerminal`):** Returns `RpcResponse::success(...)` / `RpcResponse::fromValidator(...)` / `RpcResponse::error(...)` (no duplicate success message in RPC payload when Filament toast is sent). `BusinessLogicException` → `Log::warning` + user message; unexpected `Throwable` → `Log::error` + `report($e)` + `__('pos.unexpected_error')`.
-- **Table & View Finalize Actions (`App\Support\FinalizeActionRunner`):**
-  1. `BusinessLogicException | InsufficientStockException | RuntimeException` → `Log::warning` with tenant/record context + red Filament toast with `$e->getMessage()` + `throw (new Halt)->rollBackDatabaseTransaction(true)`.
-  2. Unexpected `Throwable` → `Log::error` + `report($e)` + generic `__('pos.unexpected_error')` toast + `throw (new Halt)->rollBackDatabaseTransaction(true)`.
-- **Create & Edit Finalize Pages (`ValidatesBeforeFinalizeConfirmation`):**
+- **Table & View Finalize Actions (`App\Filament\Actions\FinalizeDocumentAction` + `HandlesDocumentOperationFailures`):**
+  1. `BusinessLogicException` → `Log::warning` with tenant/record context + red Filament toast with `$e->getTitle()` / `$e->getMessage()` + `throw (new Halt)->rollBackDatabaseTransaction(true)`.
+  2. Unexpected `Throwable` → `Context::add()` + `report($e)` (single log entry) + generic `__('app.unexpected_error')` toast + `throw (new Halt)->rollBackDatabaseTransaction(true)`.
+- **Create & Edit Finalize Pages (`App\Filament\Concerns\SavesAndFinalizesDocument`):**
   - `mountUsing()` runs `validateFormBeforeFinalizeConfirmation()` so invalid/missing required fields fail **before** the confirmation modal opens (showing an error toast and highlighting inputs immediately).
   - `runWithFinalize()` wraps `create()` / `save()` in `try { ... } finally { $this->shouldFinalize = false; }` so `$shouldFinalize` is always reset on validation failure or halt.
-  - Create pages clear `$this->record = null` before `$this->halt(true)` on rollback to prevent Livewire 404 rehydration errors.
+  - Create pages clear `$this->record = null` via `beforeDocumentOperationRollback()` before `$this->halt(true)` on rollback to prevent Livewire 404 rehydration errors. *(Full contract: `document_lifecycle_and_finalization_rules.md`.)*
 
 ---
 
@@ -482,7 +482,7 @@ Because lock order is never inverted, deadlock cycles cannot form. Checkout and 
 | **N6** | Manager finalizes a Cashier's draft | Attaches the **Manager's own** open shift (finalizer owns the drawer payout). |
 | **N7** | Shared `SaleInvoiceService::finalize()` between POS and Back Office | Differentiated explicitly via `SaleChannel::Pos` vs. `SaleChannel::BackOffice`. |
 | **N8** | Shifts with zero returns | Return-refund keys are additive (`0.0`); `expected_cash` calculation is 100% backward-compatible. |
-| **N9** | Error logging across all finalize actions | Standardized 3-tier logging via `FinalizeActionRunner` (Table/View) and Create/Edit hooks; zero ghost errors, zero raw SQL leaked to UI. |
+| **N9** | Error logging across all finalize actions | Standardized logging via `FinalizeDocumentAction` (Table/View) and `SavesAndFinalizesDocument` (Create/Edit) sharing `HandlesDocumentOperationFailures`; zero ghost errors, zero raw SQL leaked to UI. |
 | **N10** | Draft created with no shift (`refund_cash_source = null`), later finalized while user **does** have an open shift | Strictly **blocked** by `CashShiftException::cashSourceRequiredForOpenShift()`; user must edit the return and choose `Drawer` or `Store Safe`. |
 | **E1** | Return creation via `?original_invoice_id=<draft_id>` or finalizing against Draft original invoice | Blocked in both UI (`getCachedOriginalInvoice()` chains `->returnable()`) and service (`finalizeReturn()` throws `SaleReturnException::originalInvoiceNotFinalized()`). |
 | **E2** | Finalizing a Draft return with `refund_method = null` | Blocked inside `finalizeReturn()` with `SaleReturnException::refundMethodRequired()`. |
@@ -511,7 +511,7 @@ Because lock order is never inverted, deadlock cycles cannot form. Checkout and 
 - `tests/Feature/CashShiftServiceTest.php` — Open/record/close lifecycle, `open_lock` uniqueness & post-close reuse, multi-store isolation, full multi-channel/movement/return reconciliation, fail-loudly breakdown exceptions, and `CashShift` variance query scopes.
 - `tests/Feature/SaleReturnCashShiftIntegrationTest.php` — 2×2 store setting matrix, `Drawer`/`StoreSafe`/non-cash/no-shift D2 clearing, N10 strict guard, N6 cross-user drafts, company-level multi-store isolation, negative `expected_cash`, idempotency, draft original invoice & null `refund_method` guards.
 - `tests/Feature/Filament/CashShiftResourceTest.php` — List tabs, variance/status/date filters, force-close & `cash-shift-updated` dispatch, infolist breakdown, and all 3 Relation Managers (including column sorting & live refresh).
-- `tests/Feature/Filament/SaleReturnInvoiceResourceTest.php` — Form defaults/visibility, `#[Locked]` `$shouldFinalize` & `finalize_sale_return` enforcement, `ValidatesBeforeFinalizeConfirmation`, `finalizeModalDescription()` amber warning branches, `?original_invoice_id=` draft filtering, 3-tier error logging, and walk-in returns.
+- `tests/Feature/Filament/SaleReturnInvoiceResourceTest.php` — Form defaults/visibility, `#[Locked]` `$shouldFinalize` & `finalize_sale_return` enforcement, `SavesAndFinalizesDocument`, `finalizeModalDescription()` amber warning branches, `?original_invoice_id=` draft filtering, unified error logging, and walk-in returns.
 - `tests/Feature/Filament/PosTerminalCashShiftTest.php` — POS shift RPC lifecycle, validation bounds, blind close vs. manager summary, `pos_require_open_shift` guard, and POS `F9` return lookup/recent invoices.
 - `tests/Feature/Filament/SaleInvoiceResourceTest.php` & `tests/Feature/SaleInvoiceServiceTest.php` — Back-office `SaleChannel::BackOffice` shift attachment, `back_office_require_open_shift` enforcement, POS channel isolation, and idempotency.
 

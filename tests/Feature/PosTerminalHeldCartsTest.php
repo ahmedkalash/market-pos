@@ -1616,4 +1616,63 @@ class PosTerminalHeldCartsTest extends PosTerminalTestCase
         $this->assertSame(SaleInvoiceStatus::Draft, $draft->fresh()->status);
         $this->assertSame(50.0, (float) $this->variant->fresh()->quantity);
     }
+
+    public function test_get_held_invoices_escapes_sql_like_wildcards_in_search_query(): void
+    {
+        $this->actingAs($this->user);
+
+        $holdWithRef = fn (int $storeId, int $variantId, string $reference) => PosCheckoutService::make()->holdCart(
+            [CartItemDTO::fromArray(['variant_id' => $variantId, 'qty' => 1, 'price_type' => 'retail'])],
+            CheckoutMetaDataDTO::fromArray([
+                'store_id' => $storeId,
+                'company_id' => $this->company->id,
+                'payment_method' => 'cash',
+                'hold_reference' => $reference,
+            ]),
+            $this->user->id
+        );
+
+        $holdWithRef($this->store->id, $this->variant->id, '50% Deposit');
+        $holdWithRef($this->store->id, $this->variant->id, '500 Deposit');
+        $holdWithRef($this->store->id, $this->variant->id, 'VIP_1');
+        $holdWithRef($this->store->id, $this->variant->id, 'VIPA1');
+        $holdWithRef($this->store->id, $this->variant->id, 'Box\\A');
+        $holdWithRef($this->store->id, $this->variant->id, 'BoxA');
+
+        // Cross-store draft with matching reference must stay excluded via filterByStore().
+        $otherStore = Store::factory()->create(['company_id' => $this->company->id]);
+        $otherUser = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+        ]);
+        $this->actingAs($otherUser);
+
+        $otherProduct = Product::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => $otherStore->id,
+        ]);
+        $otherVariant = ProductVariant::factory()->create([
+            'product_id' => $otherProduct->id,
+            'store_id' => $otherStore->id,
+            'quantity' => 10,
+            'is_active' => true,
+        ]);
+        $holdWithRef($otherStore->id, $otherVariant->id, '50% Deposit');
+
+        $this->actingAs($this->user);
+
+        $service = PosCheckoutService::make();
+
+        $percentMatches = $service->getHeldInvoices($this->store->id, '50%');
+        $this->assertCount(1, $percentMatches);
+        $this->assertSame('50% Deposit', $percentMatches[0]['hold_reference']);
+
+        $underscoreMatches = $service->getHeldInvoices($this->store->id, 'VIP_1');
+        $this->assertCount(1, $underscoreMatches);
+        $this->assertSame('VIP_1', $underscoreMatches[0]['hold_reference']);
+
+        $backslashMatches = $service->getHeldInvoices($this->store->id, 'Box\\A');
+        $this->assertCount(1, $backslashMatches);
+        $this->assertSame('Box\\A', $backslashMatches[0]['hold_reference']);
+    }
 }

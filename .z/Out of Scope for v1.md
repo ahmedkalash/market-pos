@@ -226,6 +226,7 @@ Feature
 
 
 ### Phase 6 — Reports & Tax (Weeks 16–17)
+  - [ ] Two-Stage Gap-Free Official Document Numbering (Finalize-Time Sequence): Assign temporary draft codes (e.g., `DRAFT-{id}`) on creation and consume `SequenceService::next()` only inside `finalize()` across all 4 document types (`SaleInvoice`, `SaleReturnInvoice`, `PurchaseInvoice`, `PurchaseReturn`), replacing v1.0 accepted-gap policy (`S11` / `FD-14`).
   - [ ] VAT report
   - [ ] Historical Tax Snapshotting on Orders (For later, but important)
   When a government changes a tax rate (e.g., KSA changing from 5% to 15% a few years ago), merchants simply update their tax_classes rate. However, past orders must not change. Recommendation: When we design the orders and order_items tables (later in the plan), we must ensure we save the exact tax_rate and tax_amount as static numbers on the order row at the moment of sale. We cannot just calculate it on the fly using the current product's tax class.

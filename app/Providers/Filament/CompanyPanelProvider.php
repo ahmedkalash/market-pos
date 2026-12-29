@@ -7,6 +7,7 @@ use App\Filament\Pages\Auth\ForgotPassword;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Auth\RegisterCompany;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\PosTerminal;
 use App\Http\Middleware\ApplyTenantScopes;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -38,6 +39,9 @@ class CompanyPanelProvider extends PanelProvider
             ->path('app')
             ->login(Login::class)
             ->spa()
+            ->spaUrlExceptions(fn (): array => [
+                PosTerminal::getUrl(),
+            ])
             ->databaseTransactions()
             ->unsavedChangesAlerts()
             ->registration(RegisterCompany::class)
