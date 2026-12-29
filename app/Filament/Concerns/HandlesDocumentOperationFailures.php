@@ -5,6 +5,7 @@ namespace App\Filament\Concerns;
 use App\Contracts\FinalizableDocument;
 use App\Enums\DocumentOperation;
 use App\Exceptions\BusinessLogicException;
+use App\Filament\Actions\FinalizeDocumentAction;
 use Closure;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Cancel;
@@ -16,13 +17,29 @@ use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
+/**
+ * Shared failure, telemetry, and transaction-rollback boundary for document operations.
+ *
+ * Used by {@see FinalizeDocumentAction} and {@see SavesAndFinalizesDocument}.
+ */
 trait HandlesDocumentOperationFailures
 {
+    /**
+     * Identifier of the Livewire component/page running the operation, used in logs.
+     */
     abstract protected function documentOperationOrigin(): string;
 
+    /**
+     * Hook executed right before throwing a rollback Halt (e.g. resetting `$this->record` on Create pages).
+     */
     protected function beforeDocumentOperationRollback(): void {}
 
     /**
+     * Run a document operation with consistent error handling and rollback:
+     * - BusinessLogicException: warning log, exception message toast, rollback Halt.
+     * - Halt | Cancel | AuthorizationException: re-thrown untouched (preserves 403 / Filament flow).
+     * - Throwable: context + single report(), masked app.unexpected_error toast, rollback Halt.
+     *
      * @param  Closure(): mixed  $callback
      *
      * @throws Halt
@@ -61,7 +78,17 @@ trait HandlesDocumentOperationFailures
     }
 
     /**
-     * @return array<string, mixed>
+     * Build standardized telemetry metadata for warnings and exception reports.
+     *
+     * @return array{
+     *     operation: string,
+     *     document_type: class-string<FinalizableDocument&Model>,
+     *     document_id: int|string|null,
+     *     company_id: mixed,
+     *     store_id: mixed,
+     *     user_id: int|string|null,
+     *     origin: string,
+     * }
      */
     private function buildDocumentOperationContext(
         DocumentOperation $operation,
@@ -79,6 +106,8 @@ trait HandlesDocumentOperationFailures
     }
 
     /**
+     * Send a danger toast, run the pre-rollback hook, and halt with transaction rollback.
+     *
      * @throws Halt
      */
     private function haltDocumentOperationWithFailure(string $title, string $body): never

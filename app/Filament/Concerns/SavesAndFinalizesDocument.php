@@ -13,10 +13,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
+/**
+ * Shared "Save / Create" and "Save & Finalize" lifecycle for draft document pages.
+ *
+ * Call `recalculateDraftDocument()` then `finalizeDocumentIfRequested()` from `afterCreate()` / `afterSave()`
+ * (call `$this->refreshFormData(...)` between them on Edit pages when needed).
+ */
 trait SavesAndFinalizesDocument
 {
     use HandlesDocumentOperationFailures;
 
+    /**
+     * Server-locked flag indicating the current save/create should finalize immediately.
+     */
     #[Locked]
     public bool $shouldFinalize = false;
 
@@ -26,6 +35,9 @@ trait SavesAndFinalizesDocument
 
     abstract protected function finalizeDocumentPermission(): string;
 
+    /**
+     * Base lang file name; resolves `{file}.recalculate_failed`, `{file}.finalize_failed`, and `{file}.finalize_success`.
+     */
     abstract protected function documentTranslationFile(): string;
 
     /**
@@ -65,6 +77,8 @@ trait SavesAndFinalizesDocument
     }
 
     /**
+     * Recalculate draft totals; shows toast and rolls back on failure.
+     *
      * @throws Halt
      * @throws Cancel
      */
@@ -82,6 +96,8 @@ trait SavesAndFinalizesDocument
     }
 
     /**
+     * Finalize the document when `$shouldFinalize` is set; authorizes, runs operation, and sends success toast.
+     *
      * @throws Halt
      * @throws Cancel
      */
@@ -111,6 +127,9 @@ trait SavesAndFinalizesDocument
             ->send();
     }
 
+    /**
+     * Reset `$this->record` on Create pages so Livewire does not 404 after transaction rollback.
+     */
     protected function beforeDocumentOperationRollback(): void
     {
         if ($this instanceof CreateRecord) {

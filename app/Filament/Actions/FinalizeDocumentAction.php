@@ -11,6 +11,22 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
+/**
+ * Reusable Filament action for finalizing draft back-office documents.
+ *
+ * Defaults: name `finalize`, confirmation modal, draft-only visibility, and safe rollback on failure.
+ * Callers MUST supply `->using(...)`; on View pages, call `$record->refresh()` in `->after(...)`
+ * if the service re-fetches the model with `lockForUpdate()`.
+ *
+ * Example:
+ * ```php
+ * FinalizeDocumentAction::make()
+ *     ->authorize('finalize_sale_invoice')
+ *     ->using(fn (SaleInvoice $record) => SaleInvoiceService::make()->finalize($record))
+ *     ->successNotificationTitle(__('sale_invoice.finalize_success'))
+ *     ->failureNotificationTitle(__('sale_invoice.finalize_failed'));
+ * ```
+ */
 class FinalizeDocumentAction extends Action
 {
     use CanCustomizeProcess;
@@ -51,6 +67,9 @@ class FinalizeDocumentAction extends Action
         });
     }
 
+    /**
+     * Report the hosting Livewire page or table class in telemetry.
+     */
     protected function documentOperationOrigin(): string
     {
         return $this->getLivewire()::class;
