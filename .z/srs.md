@@ -417,10 +417,9 @@ settings
 > Note: V1 focuses heavily on the Customer/Tenant interfaces. Super Admin tools and SaaS billing will be pushed to a later iteration.
 
 
-### Phase 3 — POS Terminal (Weeks 8–11)
-
 
 ## current
+
 - [] review front end 
   - blade, js, alpine
   - POS Math
@@ -490,7 +489,6 @@ settings
 
 
 - --------------------------------
-- [ ] **Hide Tax-Related UI Elements (Temporary):**
 - [ ] **delete store process: handle what should happen when deleting a store from a company**
 - [ ] **delete user process: handle what should happen when deleting a user from a company or a store**
 - [ ] **delete product process: handle what should happen when deleting a product**

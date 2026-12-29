@@ -29,7 +29,6 @@ return [
     'show_tax_number_on_receipt' => 'Show Tax Number on Receipt',
     'show_address_on_receipt' => 'Show Address on Receipt',
     'receipt_invoicing' => 'Receipts & Invoicing',
-    'invoice_prefix' => 'Invoice Prefix',
     'next_invoice_number' => 'Next Invoice Number',
 
     'localization' => 'Localization',

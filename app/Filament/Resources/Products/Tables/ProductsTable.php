@@ -61,14 +61,6 @@ class ProductsTable
                     ->searchable(['name_en', 'name_ar'])
                     ->placeholder('-'),
 
-                TextColumn::make(lang_suffix('taxClass.name'))
-                    ->label(__('tax_class.tax_class'))
-                    ->badge()
-                    ->color('warning')
-                    ->sortable()
-                    ->searchable(['name_en', 'name_ar'])
-                    ->placeholder('-'),
-
                 TextColumn::make('variants_count')
                     ->label(__('product.variants'))
                     ->counts('variants')
@@ -99,12 +91,6 @@ class ProductsTable
                 SelectFilter::make('brand_id')
                     ->label(__('brand.brand'))
                     ->relationship('brand', lang_suffix('name'))
-                    ->searchable(['name_en', 'name_ar'])
-                    ->preload(),
-
-                SelectFilter::make('tax_class_id')
-                    ->label(__('tax_class.tax_class'))
-                    ->relationship('taxClass', lang_suffix('name'))
                     ->searchable(['name_en', 'name_ar'])
                     ->preload(),
 

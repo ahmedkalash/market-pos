@@ -54,11 +54,10 @@ class PurchaseInvoiceService
      * This method is designed to run AFTER Filament has saved both the parent invoice
      * and its line items to the database (via afterCreate/afterSave hooks). It:
      *
-     *  1. Loads items with their variant → product → taxClass relationships.
-     *  2. For each line item, computes subtotal, tax_rate, tax_amount, and line_total
-     *     using the authoritative tax rate from the database (not the frontend).
-     *  3. Aggregates all line subtotals and tax amounts into the invoice-level
-     *     total_before_tax, total_tax_amount, and total_amount fields.
+     *  1. Loads items with their variant → product relationships.
+     *  2. For each line item, computes subtotal, line_total, and freezes tax_rate/tax_amount at 0.0 for MVP.
+     *  3. Aggregates all line subtotals and discounts into the invoice-level
+     *     total_before_tax, total_tax_amount (0.0), and total_amount fields.
      *
      * This ensures the database always holds mathematically correct totals regardless
      * of what the frontend reactive calculations produced.
@@ -77,7 +76,7 @@ class PurchaseInvoiceService
         DB::transaction(function () use ($invoice) {
             // Lock the invoice for update to prevent concurrent modifications
             /** @var PurchaseInvoice $invoice */
-            $invoice = PurchaseInvoice::with('items.variant.product.taxClass')
+            $invoice = PurchaseInvoice::with('items.variant.product')
                 ->lockForUpdate()
                 ->findOrFail($invoice->id);
 
@@ -174,7 +173,7 @@ class PurchaseInvoiceService
                 return;
             }
 
-            $invoice->load('items.variant.product.taxClass');
+            $invoice->load('items.variant.product');
 
             foreach ($invoice->items as $item) {
                 /** @var ?ProductVariant $variant */
@@ -292,7 +291,7 @@ class PurchaseInvoiceService
         DB::transaction(function () use ($return) {
             /** @var PurchaseReturn $return */
             $return = PurchaseReturn::query()->lockForUpdate()->findOrFail($return->id);
-            $return->load('items.variant.product.taxClass');
+            $return->load('items.variant.product');
 
             $totalBeforeTax = 0;
             $totalTaxAmount = 0;

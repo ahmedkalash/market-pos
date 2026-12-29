@@ -8,7 +8,6 @@ use App\Enums\Roles;
 use App\Enums\RoundingRule;
 use App\Models\Company;
 use App\Models\Plan;
-use App\Models\TaxClass;
 use App\Models\User;
 use App\Services\OtpService;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
@@ -162,21 +161,12 @@ class RegisterCompany extends Register
                 'currency' => 'EGP',
                 'currency_symbol' => 'ج.م',
                 'currency_position' => CurrencyPosition::LEFT->value,
-                'tax_is_inclusive' => true,
                 'rounding_rule' => RoundingRule::NONE->value,
                 'slug' => Str::slug($data['company_name_en']).'-'.rand(10000, 99999),
             ]);
 
             // Initialize standard roles and permissions for the new company
             app(CreateDefaultCompanyRolesAction::class)->execute($company);
-
-            // Seed default tax class (14%) for the new company
-            TaxClass::create([
-                'company_id' => $company->id,
-                'name_en' => 'Standard (14%)',
-                'name_ar' => 'أساسي (14%)',
-                'rate' => 14.00,
-            ]);
 
             // 2. Create User
             /** @var User $user */

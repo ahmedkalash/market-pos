@@ -17,7 +17,6 @@ use App\Models\PurchaseInvoiceItem;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Models\Store;
-use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\Vendor;
 use Illuminate\Database\Seeder;
@@ -34,7 +33,6 @@ class DemoDevelopmentDataSeeder extends Seeder
 
         $nasrCity = Store::where('company_id', $company->id)->where('name_en', 'like', '%Nasr City%')->first();
         $maadi = Store::where('company_id', $company->id)->where('name_en', 'like', '%Maadi%')->first();
-        $taxClass = TaxClass::where('company_id', $company->id)->first();
 
         // 2. Brands
         $brands = [];
@@ -184,11 +182,12 @@ class DemoDevelopmentDataSeeder extends Seeder
             $brandId = $brands[$index % count($brands)]->id;
 
             $product = Product::firstOrCreate([
+                'company_id' => $company->id,
                 'store_id' => $pd['store']->id,
                 'name_en' => $pd['name_en'],
             ], [
                 'category_id' => $pd['category']->id,
-                'tax_class_id' => $taxClass?->id,
+                'tax_class_id' => null,
                 'brand_id' => $brandId,
                 'name_ar' => $pd['name_ar'],
                 'is_active' => true,
@@ -199,6 +198,8 @@ class DemoDevelopmentDataSeeder extends Seeder
                     'product_id' => $product->id,
                     'name_en' => $v['name'],
                 ], [
+                    'company_id' => $company->id,
+                    'store_id' => $pd['store']->id,
                     'uom_id' => $pd['uom']?->id,
                     'name_ar' => $v['name'].' AR',
                     'retail_price' => $v['retail'],
@@ -216,6 +217,8 @@ class DemoDevelopmentDataSeeder extends Seeder
                 $allVariants[] = $variant;
 
                 ProductBarcode::firstOrCreate([
+                    'company_id' => $company->id,
+                    'store_id' => $pd['store']->id,
                     'product_variant_id' => $variant->id,
                 ], [
                     'barcode' => rand(100000000000, 999999999999),
@@ -223,17 +226,16 @@ class DemoDevelopmentDataSeeder extends Seeder
             }
         }
 
-        if ($nasrCity && $taxClass && $uomNasr) {
+        if ($nasrCity && $uomNasr) {
             $this->seedBarcodeEdgeCaseVariants(
                 $company,
                 $nasrCity,
                 $electronics,
-                $taxClass,
                 $uomNasr,
                 $brands[0] ?? null,
             );
         } elseif ($nasrCity) {
-            $this->command?->warn('Skipped seeding barcode QA edge-case variants because TaxClass or UnitOfMeasure is missing for Nasr City.');
+            $this->command?->warn('Skipped seeding barcode QA edge-case variants because UnitOfMeasure is missing for Nasr City.');
         }
 
         // 4. Purchase Invoices & Returns
@@ -245,14 +247,13 @@ class DemoDevelopmentDataSeeder extends Seeder
      * Seed deterministic barcode QA edge-case variants (low stock, zero stock,
      * inactive variant, alphanumeric Code-128, and active variant under inactive parent).
      *
-     * Requires non-nullable TaxClass and UnitOfMeasure matching DB NOT NULL constraints
-     * on `products.tax_class_id` and `product_variants.uom_id`.
+     * Requires a non-nullable UnitOfMeasure matching DB NOT NULL constraints
+     * on `product_variants.uom_id`.
      */
     public function seedBarcodeEdgeCaseVariants(
         Company $company,
         Store $store,
         ProductCategory $category,
-        TaxClass $taxClass,
         UnitOfMeasure $uom,
         ?Brand $brand = null,
     ): void {
@@ -262,7 +263,7 @@ class DemoDevelopmentDataSeeder extends Seeder
             'name_en' => 'Barcode QA Test Pack',
         ], [
             'category_id' => $category->id,
-            'tax_class_id' => $taxClass->id,
+            'tax_class_id' => null,
             'brand_id' => $brand?->id,
             'name_ar' => 'حزمة اختبار الباركود',
             'is_active' => true,
@@ -274,7 +275,7 @@ class DemoDevelopmentDataSeeder extends Seeder
             'name_en' => 'Inactive Parent QA Product',
         ], [
             'category_id' => $category->id,
-            'tax_class_id' => $taxClass->id,
+            'tax_class_id' => null,
             'brand_id' => $brand?->id,
             'name_ar' => 'منتج أب غير نشط',
             'is_active' => false,
@@ -383,8 +384,8 @@ class DemoDevelopmentDataSeeder extends Seeder
             'invoice_number' => 'INV-DRAFT-'.$store->id.'-'.rand(100, 999),
             'vendor_invoice_ref' => 'V-REF-'.rand(1000, 9999),
             'total_before_tax' => 1000,
-            'total_tax_amount' => 140,
-            'total_amount' => 1140,
+            'total_tax_amount' => 0,
+            'total_amount' => 1000,
             'status' => PurchaseInvoiceStatus::Draft->value,
             'return_status' => InvoiceReturnStatus::None->value,
             'received_at' => now(),
@@ -396,9 +397,9 @@ class DemoDevelopmentDataSeeder extends Seeder
             'quantity' => 10,
             'unit_cost' => 100,
             'subtotal' => 1000,
-            'tax_rate' => 14,
-            'tax_amount' => 140,
-            'line_total' => 1140,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 1000,
         ]);
 
         // Finalized Invoice
@@ -409,8 +410,8 @@ class DemoDevelopmentDataSeeder extends Seeder
             'invoice_number' => 'INV-FINAL-'.$store->id.'-'.rand(100, 999),
             'vendor_invoice_ref' => 'V-REF-'.rand(1000, 9999),
             'total_before_tax' => 2000,
-            'total_tax_amount' => 280,
-            'total_amount' => 2280,
+            'total_tax_amount' => 0,
+            'total_amount' => 2000,
             'status' => PurchaseInvoiceStatus::Finalized->value,
             'return_status' => InvoiceReturnStatus::PartiallyReturned->value,
             'received_at' => now()->subDays(5),
@@ -423,9 +424,9 @@ class DemoDevelopmentDataSeeder extends Seeder
             'quantity' => 20,
             'unit_cost' => 100,
             'subtotal' => 2000,
-            'tax_rate' => 14,
-            'tax_amount' => 280,
-            'line_total' => 2280,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 2000,
         ]);
 
         // Draft Return for Finalized Invoice
@@ -438,8 +439,8 @@ class DemoDevelopmentDataSeeder extends Seeder
             'return_reason' => 'Defective items',
             'status' => PurchaseReturnStatus::Draft->value,
             'total_before_tax' => 200,
-            'total_tax_amount' => 28,
-            'total_amount' => 228,
+            'total_tax_amount' => 0,
+            'total_amount' => 200,
             'returned_at' => now(),
         ]);
 
@@ -450,9 +451,9 @@ class DemoDevelopmentDataSeeder extends Seeder
             'quantity' => 2,
             'unit_cost' => 100,
             'subtotal' => 200,
-            'tax_rate' => 14,
-            'tax_amount' => 28,
-            'line_total' => 228,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 200,
         ]);
 
         // Finalized Return
@@ -465,8 +466,8 @@ class DemoDevelopmentDataSeeder extends Seeder
             'return_reason' => 'Wrong specs',
             'status' => PurchaseReturnStatus::Finalized->value,
             'total_before_tax' => 100,
-            'total_tax_amount' => 14,
-            'total_amount' => 114,
+            'total_tax_amount' => 0,
+            'total_amount' => 100,
             'returned_at' => now()->subDays(2),
             'finalized_at' => now()->subDays(1),
         ]);
@@ -478,9 +479,9 @@ class DemoDevelopmentDataSeeder extends Seeder
             'quantity' => 1,
             'unit_cost' => 100,
             'subtotal' => 100,
-            'tax_rate' => 14,
-            'tax_amount' => 14,
-            'line_total' => 114,
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'line_total' => 100,
         ]);
     }
 }

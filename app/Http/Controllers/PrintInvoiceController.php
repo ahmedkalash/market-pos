@@ -7,8 +7,10 @@ use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
 use App\Models\SaleInvoice;
 use App\Models\SaleReturnInvoice;
+use App\Models\Store;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 class PrintInvoiceController extends Controller
 {
@@ -28,7 +30,7 @@ class PrintInvoiceController extends Controller
         };
 
         $invoice = $modelClass::with([
-            'store',
+            'store.company',
             'items.variant.product',
             'createdBy',
             'extraItems',
@@ -52,8 +54,36 @@ class PrintInvoiceController extends Controller
             'invoice' => $invoice,
             'type' => $invoiceType->value,
             'store' => $invoice->store,
+            'logoUrl' => $this->resolveLogoUrl($invoice->store),
+            'receiptAddress' => $this->resolveReceiptAddress($invoice->store),
             'isThermal' => $size === 'thermal',
         ]);
+    }
+
+    private function resolveLogoUrl(?Store $store): ?string
+    {
+        if (! $store || ! $store->shouldShowLogo()) {
+            return null;
+        }
+
+        $logoPath = trim((string) ($store->company?->logo ?? ''));
+
+        if ($logoPath === '' || ! Storage::disk('public')->exists($logoPath)) {
+            return null;
+        }
+
+        return Storage::disk('public')->url($logoPath);
+    }
+
+    private function resolveReceiptAddress(?Store $store): ?string
+    {
+        if (! $store || ! $store->shouldShowAddress()) {
+            return null;
+        }
+
+        $address = trim((string) ($store->address ?? ''));
+
+        return $address !== '' ? $address : null;
     }
 
     private function checkPermission(InvoiceType $invoiceType): void

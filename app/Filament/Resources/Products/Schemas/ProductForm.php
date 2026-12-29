@@ -79,14 +79,6 @@ class ProductForm
                             ->preload()
                             ->nullable(),
 
-                        Select::make('tax_class_id')
-                            ->label(__('tax_class.tax_class'))
-                            ->helperText(__('tax_class.tax_class_helper'))
-                            ->relationship('taxClass', lang_suffix('name'))
-                            ->required()
-                            ->searchable(['name_en', 'name_ar'])
-                            ->preload(),
-
                         Select::make('brand_id')
                             ->label(__('brand.brand'))
                             ->relationship('brand', lang_suffix('name'), fn (Builder $query, ?Model $record) => $query->active($record?->brand_id))

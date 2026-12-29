@@ -99,6 +99,7 @@
             max-height: 20mm;
             margin: 0 auto 10px auto;
             display: block;
+            filter: grayscale(100%) contrast(140%);
         }
 
         .totals-table td {
@@ -122,7 +123,13 @@
 
 <div class="text-center mb-2 pb-1">
     @if($store)
+        @if(! empty($logoUrl))
+            <img src="{{ $logoUrl }}" alt="{{ $store->name }}" class="logo">
+        @endif
         <div class="font-bold" style="font-size: 18px; margin-bottom: 4px;">{{ $store->name }}</div>
+        @if(! empty($receiptAddress))
+            <div class="receipt-address" style="font-size: 11px; margin-bottom: 4px;">{!! nl2br(e($receiptAddress)) !!}</div>
+        @endif
         @if($store->receipt_header)
             <div style="font-size: 11px; margin-bottom: 8px;">{!! nl2br(e($store->receipt_header)) !!}</div>
         @endif

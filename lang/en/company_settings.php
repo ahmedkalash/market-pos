@@ -23,7 +23,6 @@ return [
     'decimal_precision_helper' => 'The number of digits to show after the decimal point (standard is 2).',
     'vat_number_helper' => 'Your Tax Registration Number (TRN) provided by the tax authority.',
     'vat_rate_helper' => 'The default tax percentage applied to items (e.g., 14% for Egypt VAT).',
-    'invoice_prefix_helper' => 'The prefix prepended to all invoice numbers (e.g., INV-).',
     'invoice_next_number_helper' => 'The sequence number for the next generated invoice. Be careful when changing this manually.',
     'receipt_header_helper' => 'Custom text to show at the top of every printed receipt (e.g., welcome message).',
     'receipt_footer_helper' => 'Custom text to show at the bottom of every printed receipt (e.g., return policy).',

@@ -1348,12 +1348,6 @@
                                             <span x-text="cartTotal.toFixed(2)"></span>
                                         </div>
                                     </div>
-                                    <div class="text-end">
-                                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/20 text-white backdrop-blur-md">
-                                            <i class="ph ph-check-circle"></i>
-                                            <span>{{ __('pos.tax_included') }}</span>
-                                        </span>
-                                    </div>
                                 </div>
 
                                 <!-- Payment Method Selector (Cash, Card, Split) -->

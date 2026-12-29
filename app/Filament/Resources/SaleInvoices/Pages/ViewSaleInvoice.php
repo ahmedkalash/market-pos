@@ -47,8 +47,6 @@ class ViewSaleInvoice extends ViewRecord
                         'payment_method',
                         'finalized_at',
                         'cash_shift_id',
-                        'total_before_tax',
-                        'total_tax_amount',
                         'total_amount',
                     ]);
                 }),

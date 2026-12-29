@@ -37,7 +37,7 @@ return [
     'tax_amount' => 'Tax Amount',
     'line_total' => 'Line Total',
     'final_line_total' => 'Final Line Total',
-    'final_line_total_helper_text' => 'Subtotal - Line Total Discount + Tax',
+    'final_line_total_helper_text' => 'Subtotal - Line Total Discount',
     'total_before_tax' => 'Total Before Tax',
     'total_tax_amount' => 'Total Tax',
     'total_amount' => 'Grand Total',
@@ -80,7 +80,7 @@ return [
     'quantity_tooltip' => 'Enter the quantity being sold.',
     'unit_price_tooltip' => 'The selling price per unit.',
     'wholesale_qty_tooltip' => 'Minimum quantity required for wholesale pricing is :qty',
-    'line_total_tooltip' => 'The total price for this item after discounts and taxes.',
+    'line_total_tooltip' => 'The total price for this item after discounts.',
     'notes_tooltip' => 'Optional: Specific notes for this item.',
 
     // Scanner

@@ -29,7 +29,6 @@ return [
     'show_tax_number_on_receipt' => 'إظهار الرقم الضريبي في الفاتورة',
     'show_address_on_receipt' => 'إظهار العنوان في الفاتورة',
     'receipt_invoicing' => 'الفواتير والإيصالات',
-    'invoice_prefix' => 'بادئة الفاتورة',
     'next_invoice_number' => 'رقم الفاتورة القادم',
 
     'localization' => 'التعريب والإعدادات المحلية',

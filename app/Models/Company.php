@@ -57,7 +57,6 @@ class Company extends Model implements HasMedia
         'receipt_show_logo',
         'receipt_show_vat_number',
         'receipt_show_address',
-        'invoice_prefix',
         'invoice_next_number',
         'rounding_rule',
         'enable_zatca_qr',

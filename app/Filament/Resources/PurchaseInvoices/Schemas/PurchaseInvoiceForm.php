@@ -138,7 +138,7 @@ class PurchaseInvoiceForm
                                     // Clear the select field so it can be used again
                                     $set('product_search', null);
 
-                                    $variant = ProductVariant::with(['product.taxClass', 'barcodes'])
+                                    $variant = ProductVariant::with(['product', 'barcodes'])
                                         ->find($state);
 
                                     if (! $variant) {
@@ -545,7 +545,7 @@ class PurchaseInvoiceForm
     }
 
     /**
-     * Recalculate subtotal, tax_amount, and line_total when qty or unit_cost changes.
+     * Recalculate subtotal, line_total_discount, and line_total when qty or unit_cost changes.
      */
     private static function recalculateLine(Get $get, Set $set): void
     {

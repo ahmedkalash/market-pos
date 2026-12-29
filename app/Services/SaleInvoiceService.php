@@ -58,11 +58,10 @@ class SaleInvoiceService
      * This method is designed to run AFTER Filament has saved both the parent invoice
      * and its line items to the database (via afterCreate/afterSave hooks). It:
      *
-     *  1. Loads items with their variant → product → taxClass relationships.
-     *  2. For each line item, computes subtotal, tax_rate, tax_amount, and line_total
-     *     using the authoritative tax rate from the database (not the frontend).
-     *  3. Aggregates all line subtotals and tax amounts into the invoice-level
-     *     total_before_tax, total_tax_amount, and total_amount fields.
+     *  1. Loads items with their variant → product relationships.
+     *  2. For each line item, computes subtotal, line_total, and freezes tax_rate/tax_amount at 0.0 for MVP.
+     *  3. Aggregates all line subtotals and discounts into the invoice-level
+     *     total_before_tax, total_tax_amount (0.0), and total_amount fields.
      *
      * ### Transaction Boundary: Self-Contained (Boundary: `self`)
      * - **Manages Transaction:** Yes (`DB::transaction`). Safe to call standalone or within Filament hooks.
@@ -127,7 +126,7 @@ class SaleInvoiceService
     {
         $lockedInvoice = SaleInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
         $lockedInvoice->load(['items' => fn ($query) => $query->lockForUpdate()]);
-        $lockedInvoice->load('items.variant.product.taxClass');
+        $lockedInvoice->load('items.variant.product');
         $lockedInvoice->load('extraItems');
 
         return $lockedInvoice;

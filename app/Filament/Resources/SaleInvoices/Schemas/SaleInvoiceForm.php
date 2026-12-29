@@ -194,7 +194,7 @@ class SaleInvoiceForm
                                     // Clear the select field so it can be used again
                                     $set('product_search', null);
 
-                                    $variant = ProductVariant::with(['product.taxClass', 'barcodes'])->find($state);
+                                    $variant = ProductVariant::with(['product', 'barcodes'])->find($state);
 
                                     if (! $variant) {
                                         Notification::make()->warning()->title(__('sale_invoice.product_not_found'))->send();

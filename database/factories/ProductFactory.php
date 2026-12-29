@@ -6,7 +6,6 @@ use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Store;
-use App\Models\TaxClass;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -25,7 +24,7 @@ class ProductFactory extends Factory
             'company_id' => Company::factory(),
             'store_id' => Store::factory(),
             'category_id' => ProductCategory::factory(),
-            'tax_class_id' => TaxClass::factory(),
+            'tax_class_id' => null,
             'name_en' => fake()->unique()->words(3, true),
             'name_ar' => 'منتج '.fake()->unique()->word(),
             'is_active' => true,

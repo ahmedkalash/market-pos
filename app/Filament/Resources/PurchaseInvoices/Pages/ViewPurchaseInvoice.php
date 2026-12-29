@@ -34,8 +34,6 @@ class ViewPurchaseInvoice extends ViewRecord
                     $this->refreshFormData([
                         'status',
                         'finalized_at',
-                        'total_before_tax',
-                        'total_tax_amount',
                         'total_amount',
                     ]);
                 }),

@@ -47,7 +47,7 @@
         - [x] price
         - [x] qty
         - [x] variant should be unique (composite index with product_id)
-        - [ ] low stock alert quality 
+        - [x] low stock alert qty 
         - [x] product units
         - [x] brands
 - [x] Inventory tracking

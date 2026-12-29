@@ -5,7 +5,6 @@ namespace App\Filament\Pages;
 use App\Enums\CurrencyPosition;
 use App\Enums\RoundingRule;
 use App\Models\Company;
-use App\Models\TaxClass;
 use App\Models\User;
 use BackedEnum;
 use Filament\Forms\Components\FileUpload;
@@ -114,7 +113,8 @@ class CompanySettingsPage extends Page implements HasForms
                                             ->helperText(__('company_settings.logo_helper'))
                                             ->image()
                                             ->directory('logos')
-                                            ->disk('public'),
+                                            ->disk('public')
+                                            ->visibility('public'),
                                         TextInput::make('email')
                                             ->label(__('app.email'))
                                             ->helperText(__('company_settings.email_helper'))
@@ -314,39 +314,7 @@ class CompanySettingsPage extends Page implements HasForms
                                     ->columns(2),
                             ]),
 
-                        // tab 4: Taxation
-                        Tab::make(__('app.taxation'))
-                            ->schema([
-                                Section::make()
-                                    ->schema([
-                                        TextInput::make('tax_label')
-                                            ->label(__('app.tax_label'))
-                                            ->helperText(__('app.e_g_vat_tax_custom_string'))
-                                            ->required()
-                                            ->default('VAT'),
-
-                                        TextInput::make('vat_number')
-                                            ->label(__('app.tax_registration_number_t_r_n'))
-                                            ->helperText(__('company_settings.vat_number_helper'))
-                                            ->maxLength(50)
-                                            ->nullable(),
-
-                                        Toggle::make('tax_is_inclusive')
-                                            ->label(__('app.prices_include_tax'))
-                                            ->helperText(__('app.tax_inclusive_explanation'))
-                                            ->default(false)
-                                            ->columnSpanFull(),
-                                    ])
-                                    ->columns(2),
-
-                                Section::make(__('tax_class.tax_classes'))
-                                    ->description(__('tax_class.tax_classes_description'))
-                                    ->schema([
-                                        $this->buildTaxClassesRepeater(),
-                                    ]),
-                            ]),
-
-                        // tab 5: Receipt & Invoicing
+                        // tab 4: Receipt & Invoicing
                         Tab::make(__('app.receipt_invoicing'))
                             ->schema([
                                 Section::make()
@@ -361,20 +329,9 @@ class CompanySettingsPage extends Page implements HasForms
                                             ->helperText(__('company_settings.receipt_footer_helper'))
                                             ->rows(3),
 
-                                        TextInput::make('invoice_prefix')
-                                            ->label(__('app.invoice_prefix'))
-                                            ->helperText(__('company_settings.invoice_prefix_helper'))
-                                            ->required()
-                                            ->default('INV-'),
-
                                         Toggle::make('receipt_show_logo')
                                             ->label(__('app.show_logo_on_receipt'))
                                             ->helperText(__('company_settings.show_logo_helper'))
-                                            ->default(true),
-
-                                        Toggle::make('receipt_show_vat_number')
-                                            ->label(__('app.show_tax_number_on_receipt'))
-                                            ->helperText(__('company_settings.show_tax_number_helper'))
                                             ->default(true),
 
                                         Toggle::make('receipt_show_address')
@@ -421,38 +378,6 @@ class CompanySettingsPage extends Page implements HasForms
         return $position === CurrencyPosition::LEFT->value
             ? "{$symbol} {$formatted}"
             : "{$formatted} {$symbol}";
-    }
-
-    /**
-     * Build a Repeater for TaxClass management, scoped to the current company.
-     */
-    private function buildTaxClassesRepeater(): Repeater
-    {
-        return Repeater::make('taxClasses')
-            ->label('')
-            ->relationship('taxClasses')
-            ->schema([
-                TextInput::make('name_ar')
-                    ->label(__('tax_class.name_ar'))
-                    ->required()
-                    ->maxLength(255),
-                TextInput::make('name_en')
-                    ->label(__('tax_class.name_en'))
-                    ->required()
-                    ->maxLength(255),
-                TextInput::make('rate')
-                    ->label(__('tax_class.rate'))
-                    ->numeric()
-                    ->minValue(0)
-                    ->maxValue(100)
-                    ->step('any')
-                    ->suffix('%')
-                    ->required(),
-            ])
-            ->columns(3)
-            ->addActionLabel(__('tax_class.add_tax_class'))
-            ->reorderable(false)
-            ->columnSpanFull();
     }
 
     /**

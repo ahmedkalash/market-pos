@@ -105,7 +105,7 @@ class EditSaleInvoice extends EditRecord
         $this->recalculateDraftDocument();
 
         // Hydrate server-computed totals back into the form
-        $this->refreshFormData(['subtotal', 'extra_items_total', 'total_amount', 'total_before_tax', 'total_tax_amount']);
+        $this->refreshFormData(['subtotal', 'extra_items_total', 'total_amount']);
 
         $this->finalizeDocumentIfRequested();
     }

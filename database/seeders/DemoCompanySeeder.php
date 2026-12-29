@@ -7,7 +7,6 @@ use App\Enums\Roles;
 use App\Models\Company;
 use App\Models\Plan;
 use App\Models\Store;
-use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -37,15 +36,6 @@ class DemoCompanySeeder extends Seeder
                 'receipt_footer' => 'شكراً لتسوقكم',
                 'receipt_show_logo' => true,
                 'is_active' => true,
-            ]
-        );
-
-        // Seed default tax class (14%) for the demo company
-        TaxClass::firstOrCreate(
-            ['company_id' => $company->id, 'name_en' => 'Standard (14%)'],
-            [
-                'name_ar' => 'أساسي (14%)',
-                'rate' => 14.00,
             ]
         );
 

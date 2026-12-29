@@ -38,7 +38,7 @@ return [
     'tax_amount' => 'مبلغ الضريبة',
     'line_total' => 'إجمالي البند',
     'final_line_total' => 'إجمالي البند النهائي',
-    'final_line_total_helper_text' => 'الإجمالي الأساسي - إجمالي الخصم (إن وجد) + الضريبة (إن وجدت).',
+    'final_line_total_helper_text' => 'الإجمالي الأساسي - إجمالي الخصم (إن وجد).',
     'total_before_tax' => 'الإجمالي قبل الضريبة',
     'total_tax_amount' => 'إجمالي الضريبة',
     'total_amount' => 'الإجمالي الكلي',

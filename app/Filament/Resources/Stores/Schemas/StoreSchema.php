@@ -209,17 +209,6 @@ class StoreSchema
                                             ->hintAction(self::getPullAction('receipt_show_logo', 'receipt_show_logo', true))
                                             ->selectablePlaceholder(false),
 
-                                        Select::make('receipt_show_vat_number')
-                                            ->label(__('store_settings.fields.show_vat_number'))
-                                            ->helperText(__('store_settings.helpers.show_vat_number'))
-                                            ->options([
-                                                '1' => __('store_settings.inheritance.show'),
-                                                '0' => __('store_settings.inheritance.hide'),
-                                            ])
-                                            ->required()
-                                            ->hintAction(self::getPullAction('receipt_show_vat_number', 'receipt_show_vat_number', true))
-                                            ->selectablePlaceholder(false),
-
                                         Select::make('receipt_show_address')
                                             ->label(__('store_settings.fields.show_address'))
                                             ->helperText(__('store_settings.helpers.show_address'))

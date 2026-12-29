@@ -131,11 +131,6 @@ class Store extends Model implements HasMedia
         return (bool) $this->getSetting('receipt_show_logo');
     }
 
-    public function shouldShowVatNumber(): bool
-    {
-        return (bool) $this->getSetting('receipt_show_vat_number');
-    }
-
     public function shouldShowAddress(): bool
     {
         return (bool) $this->getSetting('receipt_show_address');

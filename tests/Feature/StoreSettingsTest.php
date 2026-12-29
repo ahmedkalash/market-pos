@@ -120,7 +120,6 @@ class StoreSettingsTest extends TestCase
                 'whatsapp_number' => '987654',
                 'receipt_header' => 'Branch Header',
                 'receipt_show_logo' => '0',
-                'receipt_show_vat_number' => '0',
                 'receipt_show_address' => '0',
                 'timezone' => 'Africa/Cairo',
                 'locale' => 'ar',

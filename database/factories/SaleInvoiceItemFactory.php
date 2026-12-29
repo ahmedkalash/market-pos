@@ -18,7 +18,7 @@ class SaleInvoiceItemFactory extends Factory
     {
         $quantity = fake()->randomFloat(3, 1, 10);
         $unitPrice = fake()->randomFloat(2, 5, 100);
-        $taxRate = 15.00; // 15% standard tax
+        $taxRate = 0.00;
 
         $subtotal = round($quantity * $unitPrice, 2);
         $taxAmount = round($subtotal * ($taxRate / 100), 2);
