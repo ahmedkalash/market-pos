@@ -47,8 +47,8 @@ The test suite runs against a **real, on-disk MariaDB database** — **not** SQL
 | **Test Framework** | PHPUnit `11.5.55` (no Pest — all tests must be PHPUnit classes) | [`composer.json`](../../composer.json) |
 | **Non-DB Drivers** | `CACHE_STORE=array`, `SESSION_DRIVER=array`, `MAIL_MAILER=array`, `BROADCAST_CONNECTION=null`, `QUEUE_CONNECTION=sync`, `BCRYPT_ROUNDS=4` | [`phpunit.xml`](../../phpunit.xml) |
 | **Noise / Dev Tools Off** | `DEBUGBAR_ENABLED=false`, `LOG_CHANNEL=null`, `TELESCOPE_ENABLED=false`, `PULSE_ENABLED=false`, `NIGHTWATCH_ENABLED=false` | [`phpunit.xml`](../../phpunit.xml) |
-| **DB Reset Strategy** | `RefreshDatabase` (62 DB-touching test files; 0 use `DatabaseMigrations` or `DatabaseTransactions`) | `tests/` |
-| **Suite Footprint** | `732` tests, `6,959` assertions, `1` skipped (`0` failures), `101` migration files (no schema dump) | Parallel suite output |
+| **DB Reset Strategy** | `RefreshDatabase` (`67` of `81` test files, including `6` inheriting via `PosTerminalTestCase`; `0` use `DatabaseMigrations` or `DatabaseTransactions`) | `tests/` |
+| **Suite Footprint** | `81` test files, `732` tests, `6,959` assertions, `1` skipped (`0` failures), `101` migration files (no schema dump) | Parallel suite output |
 
 > **Log Assertions Note:** Setting `LOG_CHANNEL=null` in [`phpunit.xml`](../../phpunit.xml) prevents disk writes to `storage/logs/laravel.log` during exception tests without breaking any assertions, because all log tests mock `Log::shouldReceive(...)` (e.g., `BusinessLogicExceptionHandlerTest.php`).
 
