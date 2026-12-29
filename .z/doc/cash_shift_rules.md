@@ -502,6 +502,16 @@ Because lock order is never inverted, deadlock cycles cannot form. Checkout and 
 - **D6 — Company-Level Users Follow Store Shift Rules (No Exemption):** One uniform rule per store for all roles; company-level users manage per-store shifts via `HeaderCashShiftSwitcher` or the POS store switcher.
 - **D7 — Fail-Loudly Breakdown Aggregation:** Unrecognized or missing enum values in `getShiftBreakdown()` throw `\RuntimeException` rather than silently logging and continuing with inconsistent buckets.
 
+### 13.2 Historical Architectural Decision Log (`AR-8`, `AR-9`, `AR-13`)
+
+> Consolidated from the completed POS Core audit (`pos_code_review_audit.md`). Read before adding `is_finite()` checks, `sharedLock()` read transactions, or changing `closeShift()` retry behavior.
+
+| ID | Topic | Chosen Decision | Rejected Alternatives & Why |
+| :--- | :--- | :--- | :--- |
+| **AR-8** | **Intentionally Omit `is_finite()` Guards vs. Reason & Active-Store Guards in `CashShiftService` (`2.1.1`–`2.1.3`)** | Intentionally drop `is_finite()` checks in `CashShiftService`, validate empty/whitespace `$reason` via `CashShiftException::invalidReason()`, and load `$store = Store::query()->active()->findOrFail($storeId)` in `openShift()` to pass `'company_id' => $store->company_id` explicitly. | **Adding `! is_finite()` guards across service methods:** Redundant defensive clutter because PHP `float` parameters reject `null` (`TypeError`) and Laravel's `numeric` / `decimal:0,2` rules + `json_decode` reject `INF`/`NAN` at the HTTP/Livewire boundary. **Using `\InvalidArgumentException` for blank `$reason`:** `CashShiftException::invalidReason()` keeps domain error contracts & bilingual EN/AR messaging uniform. **Relying solely on `BelongsToCompany::creating` for `company_id`:** Breaks headless queue/artisan callers (`auth()->hasUser() === false`), whereas reading `$store->company_id` from the required `Store::active()` query costs zero extra queries. |
+| **AR-9** | **Skip `REPEATABLE READ` `sharedLock()` on `CashShiftService::getShiftBreakdown()` (`2.1.4`)** | Intentionally skip adding `sharedLock()` or forcing read transactions around `getShiftBreakdown()` (`summarizeSales()`, `summarizeCashMovements()`, `summarizeReturns()`). Keep locking strictly on `closeShift()`'s `$shift->lockForUpdate()`. | **Adding `sharedLock()` / locking all shift breakdown reads:** In `closeShift()`, `$shift->lockForUpdate()` already executes before `getShiftBreakdown()`, and no callers wrap `closeShift()` in a parent transaction today. Any minor read skew during standalone breakdown viewing is temporary (resolved on refresh) and does not cause lost updates or corrupted persisted close totals. Adding `sharedLock()` across summary queries adds lock contention for negligible gain until parent transactions are ever introduced. |
+| **AR-13** *(retry)* | **`CashShiftService::closeShift()` Deadlock Retry (`3.5`)** | Retry `CashShiftService::closeShift()` with `DB::transaction(..., 3)`. | **Single-attempt transaction:** Vulnerable to transient InnoDB deadlock failures when concurrent sales/returns finalize during shift close. |
+
 ---
 
 ## 14. Test Suite Coverage Map & Fresh AI Review Prompt Hook

@@ -8,11 +8,10 @@
 >
 > **Related Documentation:**
 > - [`document_lifecycle_and_finalization_rules.md`](./document_lifecycle_and_finalization_rules.md) — Back-Office document lifecycle, finalization & rollback (`AR-14`).
-> - [`sale_invoice_pos_rules.md`](./sale_invoice_pos_rules.md) — Back-Office Sale Invoices and POS Terminal checkout/held carts.
+> - [`sale_invoice_pos_rules.md`](./sale_invoice_pos_rules.md) — Back-Office Sale Invoices, POS Terminal checkout/held carts & Historical Decision Log (`AR-1`–`AR-16`).
 > - [`sale_return_rules.md`](./sale_return_rules.md) — Sale Return refund math, quotas, and lifecycle.
 > - [`cash_shift_rules.md`](./cash_shift_rules.md) — Cash Shift reconciliation & Force Close rules.
 > - [`barcode_and_uom_rules.md`](./barcode_and_uom_rules.md) — Multi-tenant barcode scanning and UOM precision rules.
-> - [`pos_code_review_audit.md`](../pos_code_review_audit.md) — POS Core audit tracker & summarized Decision Log (`AR-1`–`AR-15`).
 >
 > **For Future Developers & Fresh AI Sessions:** Read **Part II (Historical Decision Log `TE-1`–`TE-10`)** before switching the test DB to SQLite `:memory:`, replacing `RefreshDatabase` with `DatabaseTransactions`, copying local `my.ini` durability settings to production, or re-consolidating `PosTerminal*Test.php` files. Intentional decisions listed there are **not bugs** and must not be undone without explicit approval.
 
