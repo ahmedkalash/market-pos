@@ -21,7 +21,7 @@ class PurchaseInvoiceResource extends Resource
 {
     protected static ?string $model = PurchaseInvoice::class;
 
-    protected static \BackedEnum|string|null $navigationIcon = 'heroicon-o-document-arrow-down';
+    protected static \BackedEnum | string | null $navigationIcon = 'heroicon-o-document-arrow-down';
 
     protected static ?int $navigationSort = 10;
 

@@ -25,7 +25,7 @@ class SendOtpNotification extends Notification
     /**
      * Get the mail representation of the notification.
      */
-    public function toMail(object $notifiable): array|MailMessage
+    public function toMail(object $notifiable): array | MailMessage
     {
         return (new MailMessage)
             ->subject(__('app.otp_subject'))

@@ -34,19 +34,19 @@ class BarcodeScannerInput extends TextInput
     /** @var (Closure(ProductVariant, Get, Set, mixed): void)|null */
     protected ?Closure $onFoundCallback = null;
 
-    protected bool|Closure $requireStock = true;
+    protected bool | Closure $requireStock = true;
 
-    protected bool|Closure $requireActive = true;
+    protected bool | Closure $requireActive = true;
 
-    protected string|Closure $storeField = 'store_id';
+    protected string | Closure $storeField = 'store_id';
 
-    protected string|Closure|null $missingStoreMessage = null;
+    protected string | Closure | null $missingStoreMessage = null;
 
-    protected string|Closure|null $notFoundMessage = null;
+    protected string | Closure | null $notFoundMessage = null;
 
-    protected string|Closure|null $inactiveMessage = null;
+    protected string | Closure | null $inactiveMessage = null;
 
-    protected string|Closure|null $outOfStockMessage = null;
+    protected string | Closure | null $outOfStockMessage = null;
 
     public static function getDefaultName(): ?string
     {
@@ -96,7 +96,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Require stock quantity > 0 on scan (true for sales; false for restocking purchases & returns).
      */
-    public function requireStock(bool|Closure $condition = true): static
+    public function requireStock(bool | Closure $condition = true): static
     {
         $this->requireStock = $condition;
 
@@ -106,7 +106,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Require product and variant to both be active (true for sales & purchases; false for returns).
      */
-    public function requireActive(bool|Closure $condition = true): static
+    public function requireActive(bool | Closure $condition = true): static
     {
         $this->requireActive = $condition;
 
@@ -116,7 +116,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Set the form field name used to read the active store ID (defaults to `store_id`).
      */
-    public function storeField(string|Closure $field): static
+    public function storeField(string | Closure $field): static
     {
         $this->storeField = $field;
 
@@ -126,7 +126,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Override the warning shown when scanning before a store is selected.
      */
-    public function missingStoreMessage(string|Closure|null $message): static
+    public function missingStoreMessage(string | Closure | null $message): static
     {
         $this->missingStoreMessage = $message;
 
@@ -136,7 +136,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Override the warning shown when no matching barcode exists in the selected store.
      */
-    public function notFoundMessage(string|Closure|null $message): static
+    public function notFoundMessage(string | Closure | null $message): static
     {
         $this->notFoundMessage = $message;
 
@@ -146,7 +146,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Override the warning shown when an inactive product/variant is scanned with `requireActive(true)`.
      */
-    public function inactiveMessage(string|Closure|null $message): static
+    public function inactiveMessage(string | Closure | null $message): static
     {
         $this->inactiveMessage = $message;
 
@@ -156,7 +156,7 @@ class BarcodeScannerInput extends TextInput
     /**
      * Override the warning shown when a zero-stock variant is scanned with `requireStock(true)`.
      */
-    public function outOfStockMessage(string|Closure|null $message): static
+    public function outOfStockMessage(string | Closure | null $message): static
     {
         $this->outOfStockMessage = $message;
 

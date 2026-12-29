@@ -25,7 +25,7 @@ class RoleResource extends Resource
     protected static ?string $model = Role::class;
 
     // Use a shield icon for security-related resources
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldCheck;
+    protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedShieldCheck;
 
     // Position it early in the sidebar
     protected static ?int $navigationSort = 2;

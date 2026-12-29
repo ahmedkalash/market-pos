@@ -17,7 +17,7 @@ class StoreSettingsPage extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
+    protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
 
     public static function getNavigationGroup(): ?string
     {

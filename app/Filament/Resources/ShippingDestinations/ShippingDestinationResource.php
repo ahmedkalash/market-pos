@@ -30,7 +30,7 @@ class ShippingDestinationResource extends Resource
 {
     protected static ?string $model = ShippingDestination::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTruck;
+    protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedTruck;
 
     public static function getNavigationGroup(): ?string
     {

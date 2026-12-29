@@ -59,7 +59,7 @@ class UnitOfMeasureResource extends Resource
         return $user && $user->can('delete_any_unit_of_measure');
     }
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedScale;
+    protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedScale;
 
     public static function getNavigationGroup(): ?string
     {

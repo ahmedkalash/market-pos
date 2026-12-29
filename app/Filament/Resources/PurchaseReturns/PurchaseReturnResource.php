@@ -21,7 +21,7 @@ class PurchaseReturnResource extends Resource
 {
     protected static ?string $model = PurchaseReturn::class;
 
-    protected static \BackedEnum|string|null $navigationIcon = 'heroicon-o-arrow-uturn-left';
+    protected static \BackedEnum | string | null $navigationIcon = 'heroicon-o-arrow-uturn-left';
 
     protected static ?int $navigationSort = 20;
 

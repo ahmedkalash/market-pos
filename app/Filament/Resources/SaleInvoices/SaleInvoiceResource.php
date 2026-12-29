@@ -21,7 +21,7 @@ class SaleInvoiceResource extends Resource
 {
     protected static ?string $model = SaleInvoice::class;
 
-    protected static \BackedEnum|string|null $navigationIcon = 'heroicon-o-document-arrow-up';
+    protected static \BackedEnum | string | null $navigationIcon = 'heroicon-o-document-arrow-up';
 
     protected static ?int $navigationSort = 20;
 

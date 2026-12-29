@@ -47,7 +47,7 @@ class SaleReturnException extends BusinessLogicException
         );
     }
 
-    public static function exceedsReturnableQuantity(float|int $max, string $itemName): static
+    public static function exceedsReturnableQuantity(float | int $max, string $itemName): static
     {
         return new static(
             __('sale_return.finalize_failed'),

@@ -54,7 +54,7 @@ class PosCheckoutService
      * @throws \RuntimeException If wholesale threshold or discount rules are violated.
      * @throws Throwable
      */
-    public function checkout(array $cartData, CheckoutMetaDataDTO|array $metaData, int $userId): SaleInvoice
+    public function checkout(array $cartData, CheckoutMetaDataDTO | array $metaData, int $userId): SaleInvoice
     {
         $cartItems = array_map(
             fn ($item): CartItemDTO => $item instanceof CartItemDTO ? $item : CartItemDTO::fromArray($item),
@@ -94,7 +94,7 @@ class PosCheckoutService
      * @throws \RuntimeException If line calculations breach business rules.
      * @throws Throwable
      */
-    public function holdCart(array $cartData, CheckoutMetaDataDTO|array $metaData, int $userId): SaleInvoice
+    public function holdCart(array $cartData, CheckoutMetaDataDTO | array $metaData, int $userId): SaleInvoice
     {
         $cartItems = array_map(
             fn ($item): CartItemDTO => $item instanceof CartItemDTO ? $item : CartItemDTO::fromArray($item),

@@ -396,7 +396,7 @@ trait ManagesPosStoreAndCatalog
     /**
      * Fetch Categories
      */
-    private function productCategories(): Collection|BaseCollection
+    private function productCategories(): Collection | BaseCollection
     {
         if (! $this->storeId) {
             return collect();
@@ -434,7 +434,7 @@ trait ManagesPosStoreAndCatalog
             ->get(['id', 'name', 'phone']);
     }
 
-    private function stores(): Collection|BaseCollection
+    private function stores(): Collection | BaseCollection
     {
         $storesQuery = Store::query()->active();
         if ($this->user->isStoreLevel()) {

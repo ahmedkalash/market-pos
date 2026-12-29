@@ -42,7 +42,7 @@ class PurchaseInvoiceException extends BusinessLogicException
         ]);
     }
 
-    public static function exceedsReturnableQuantity(float|int $max): static
+    public static function exceedsReturnableQuantity(float | int $max): static
     {
         return new static(
             __('purchase_return.finalize_failed'),

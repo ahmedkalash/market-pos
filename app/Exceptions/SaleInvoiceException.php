@@ -28,7 +28,7 @@ class SaleInvoiceException extends BusinessLogicException
         );
     }
 
-    public static function wholesaleMinQtyBreached(string $item, float|int $min): static
+    public static function wholesaleMinQtyBreached(string $item, float | int $min): static
     {
         return new static(
             __('sale_invoice.recalculate_failed'),
@@ -47,7 +47,7 @@ class SaleInvoiceException extends BusinessLogicException
         );
     }
 
-    public static function itemBelowMinimum(string $item, float|int $min): static
+    public static function itemBelowMinimum(string $item, float | int $min): static
     {
         return new static(
             __('sale_invoice.recalculate_failed'),

@@ -40,12 +40,12 @@ trait ComponentSettings
         return 'pos';
     }
 
-    public function getTitle(): string|Htmlable
+    public function getTitle(): string | Htmlable
     {
         return __('pos.terminal');
     }
 
-    public function getHeading(): string|Htmlable
+    public function getHeading(): string | Htmlable
     {
         return ''; // Hide default heading to save space
     }
@@ -55,7 +55,7 @@ trait ComponentSettings
         return []; // Hide breadcrumbs to save space
     }
 
-    public static function getNavigationIcon(): string|BackedEnum|Htmlable|null
+    public static function getNavigationIcon(): string | BackedEnum | Htmlable | null
     {
         return 'heroicon-o-computer-desktop';
     }

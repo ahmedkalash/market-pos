@@ -18,7 +18,7 @@ enum PriceType: string implements HasColor, HasLabel
         };
     }
 
-    public function getColor(): string|array|null
+    public function getColor(): string | array | null
     {
         return match ($this) {
             self::Retail => 'primary',
@@ -26,12 +26,12 @@ enum PriceType: string implements HasColor, HasLabel
         };
     }
 
-    public static function toString(self|string|null $value): ?string
+    public static function toString(self | string | null $value): ?string
     {
         return $value instanceof self ? $value->value : $value;
     }
 
-    public static function try(self|string|null $value): ?self
+    public static function try(self | string | null $value): ?self
     {
         if (is_null($value)) {
             return null;

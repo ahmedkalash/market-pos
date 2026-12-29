@@ -66,7 +66,7 @@ class AttributeResource extends Resource
         return $user && $user->can('delete_any_attribute');
     }
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
+    protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedTag;
 
     protected static ?int $navigationSort = 3;
 

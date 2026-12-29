@@ -775,7 +775,7 @@ class SaleReturnInvoiceForm
         mixed $storeId,
         mixed $refundMethod,
         mixed $refundCashSource,
-    ): string|HtmlString {
+    ): string | HtmlString {
         $cashSourceValue = $refundCashSource instanceof CashSource
             ? $refundCashSource->value
             : (filled($refundCashSource) ? (string) $refundCashSource : null);

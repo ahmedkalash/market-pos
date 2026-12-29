@@ -32,7 +32,7 @@ class ViewCashShift extends ViewRecord
         ]);
     }
 
-    protected function resolveRecord(int|string $key): CashShift
+    protected function resolveRecord(int | string $key): CashShift
     {
         /** @var CashShift $record */
         $record = parent::resolveRecord($key);

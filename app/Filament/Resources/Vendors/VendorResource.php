@@ -17,7 +17,7 @@ class VendorResource extends Resource
 {
     protected static ?string $model = Vendor::class;
 
-    protected static \BackedEnum|string|null $navigationIcon = 'heroicon-o-building-office-2';
+    protected static \BackedEnum | string | null $navigationIcon = 'heroicon-o-building-office-2';
 
     protected static ?int $navigationSort = 1;
 

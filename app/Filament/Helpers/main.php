@@ -5,7 +5,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\View\ComponentAttributeBag;
 
 if (! function_exists('badge')) {
-    function badge(string $text, array $attributes = ['color' => 'primary',  'size' => 'xl'], bool $asHtmlString = false): HtmlString|string
+    function badge(string $text, array $attributes = ['color' => 'primary',  'size' => 'xl'], bool $asHtmlString = false): HtmlString | string
     {
         // We pass the entire array natively using Laravel's ComponentAttributeBag
         $renderedBadge = Blade::render(

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Gate;
 
 class PrintInvoiceController extends Controller
 {
-    public function __invoke(string $type, int|string $id, Request $request)
+    public function __invoke(string $type, int | string $id, Request $request)
     {
         $this->checkPermission($type);
 
