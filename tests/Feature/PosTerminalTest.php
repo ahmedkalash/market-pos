@@ -2484,14 +2484,14 @@ class PosTerminalTest extends TestCase
     {
         $this->actingAs($this->user);
 
-        // Variant from setUp is 1. Let's create 6 more variants in the same store
+        // Variant from setUp is 1. Create 12 more variants in the same store (13 total, perPage is 10)
         $product = Product::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->store->id,
             'category_id' => $this->variant->product->category_id,
         ]);
 
-        for ($i = 0; $i < 6; $i++) {
+        for ($i = 0; $i < 12; $i++) {
             ProductVariant::factory()->create([
                 'product_id' => $product->id,
                 'store_id' => $this->store->id,
@@ -2503,9 +2503,9 @@ class PosTerminalTest extends TestCase
 
         $viewData = $component->viewData('products');
         $this->assertNotNull($viewData);
-        $this->assertEquals(3, $viewData->perPage());
-        $this->assertEquals(7, $viewData->total());
-        $this->assertCount(3, $viewData->items());
+        $this->assertEquals(10, $viewData->perPage());
+        $this->assertEquals(13, $viewData->total());
+        $this->assertCount(10, $viewData->items());
         $this->assertTrue($viewData->hasPages());
         $this->assertEquals(1, $viewData->currentPage());
     }
@@ -4078,6 +4078,7 @@ class PosTerminalTest extends TestCase
             'shipping_cost' => 0,
         ];
 
+        $expectedTitle = __('sale_invoice.recalculate_failed');
         $expectedMessage = __('sale_invoice.invoice_discount_breaches_minimum_total');
 
         Livewire::test(PosTerminal::class)
@@ -4085,7 +4086,7 @@ class PosTerminalTest extends TestCase
             ->assertNotified(
                 Notification::make()
                     ->danger()
-                    ->title(__('pos.checkout_failed'))
+                    ->title($expectedTitle)
                     ->body($expectedMessage)
             )
             ->assertNotDispatched('checkout-successful');
@@ -4095,7 +4096,7 @@ class PosTerminalTest extends TestCase
             ->assertNotified(
                 Notification::make()
                     ->danger()
-                    ->title(__('pos.cart_hold_failed'))
+                    ->title($expectedTitle)
                     ->body($expectedMessage)
             )
             ->assertNotDispatched('cart-held-successful');
@@ -4136,7 +4137,7 @@ class PosTerminalTest extends TestCase
             ->assertNotified(
                 Notification::make()
                     ->danger()
-                    ->title(__('pos.checkout_failed'))
+                    ->title(__('sale_invoice.recalculate_failed'))
                     ->body(__('sale_invoice.invoice_discount_breaches_minimum_total'))
             )
             ->assertNotDispatched('checkout-successful');

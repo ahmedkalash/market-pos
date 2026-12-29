@@ -418,7 +418,8 @@ settings
 
 
 ### Phase 3 — POS Terminal (Weeks 8–11)
-- [ ] fix issues in `.z\pos_terminal_comprehensive_audit.md` and `.z\POS Core Architecture & Code Review Audit`
+- [x] fix issues in `.z/pos_code_review_audit.md`
+- [ ] fix issues in `.z/pos_terminal_comprehensive_audit.md` 
 
 
 ## current

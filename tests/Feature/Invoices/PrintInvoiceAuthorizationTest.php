@@ -63,6 +63,7 @@ class PrintInvoiceAuthorizationTest extends TestCase
     {
         /** @var User $user */
         $user = User::factory()->create();
+        setPermissionsTeamId($user->company_id);
         $user->givePermissionTo('view_sale_invoice');
 
         $store = Store::factory()->create(['company_id' => $user->company_id]);
@@ -81,6 +82,7 @@ class PrintInvoiceAuthorizationTest extends TestCase
     {
         /** @var User $user */
         $user = User::factory()->create();
+        setPermissionsTeamId($user->company_id);
         $user->givePermissionTo('view_sale_invoice');
 
         $otherCompanyUser = User::factory()->create();

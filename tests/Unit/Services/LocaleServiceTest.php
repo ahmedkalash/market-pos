@@ -34,25 +34,30 @@ class LocaleServiceTest extends TestCase
         $this->localeService->setCurrentLocaleFromRequest($request);
 
         $this->assertEquals('ar', app()->getLocale());
-        $this->assertEquals('ar_EG', Session::get('locale'));
+        $this->assertEquals('ar', Session::get('locale'));
+        $this->assertEquals('ar_EG', Session::get('full_locale'));
+        $this->assertEquals('EG', Session::get('locale_region'));
+        $this->assertEquals('ar_EG', LocaleService::getCurrentFullLocale());
     }
 
     public function test_it_ignores_header_if_session_empty(): void
     {
-        Session::forget('locale');
+        Session::forget(['locale', 'full_locale', 'locale_region', 'language']);
         $request = Request::create('/test', 'GET');
-        $request->headers->set('Accept-Language', 'en-US');
+        $request->headers->set('Accept-Language', 'ar-EG');
         $request->setLaravelSession(Session::driver());
 
         $this->localeService->setCurrentLocaleFromRequest($request);
 
         $this->assertEquals('en', app()->getLocale());
-        $this->assertEquals('en_US', Session::get('locale'));
+        $this->assertEquals('en', Session::get('locale'));
+        $this->assertEquals('en_US', Session::get('full_locale'));
+        $this->assertEquals('US', Session::get('locale_region'));
     }
 
     public function test_it_falls_back_to_config_locale(): void
     {
-        Session::forget('locale');
+        Session::forget(['locale', 'full_locale', 'locale_region', 'language']);
         $request = Request::create('/test', 'GET');
         $request->setLaravelSession(Session::driver());
         Config::set('app.locale', 'en');
@@ -61,14 +66,18 @@ class LocaleServiceTest extends TestCase
         $this->localeService->setCurrentLocaleFromRequest($request);
 
         $this->assertEquals('en', app()->getLocale());
-        $this->assertEquals('en_US', Session::get('locale'));
+        $this->assertEquals('en', Session::get('locale'));
+        $this->assertEquals('en_US', Session::get('full_locale'));
+        $this->assertEquals('US', Session::get('locale_region'));
     }
 
     public function test_it_persists_locale_to_session(): void
     {
         $this->localeService->setCurrentLocale('ar_EG');
 
-        $this->assertEquals('ar_EG', Session::get('locale'));
+        $this->assertEquals('ar', Session::get('locale'));
+        $this->assertEquals('ar_EG', Session::get('full_locale'));
+        $this->assertEquals('EG', Session::get('locale_region'));
         $this->assertEquals('ar', app()->getLocale());
     }
 }

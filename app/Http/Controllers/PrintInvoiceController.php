@@ -14,16 +14,17 @@ class PrintInvoiceController extends Controller
 {
     public function __invoke(string $type, int | string $id, Request $request)
     {
-        $this->checkPermission($type);
+        $invoiceType = InvoiceType::tryFrom($type) ?? abort(404, 'Invalid invoice type');
+
+        $this->checkPermission($invoiceType);
 
         $size = $request->query('size', 'thermal');
 
-        $modelClass = match ($type) {
-            InvoiceType::SaleInvoice->value => SaleInvoice::class,
-            InvoiceType::SaleReturn->value => SaleReturnInvoice::class,
-            InvoiceType::PurchaseInvoice->value => PurchaseInvoice::class,
-            InvoiceType::PurchaseReturn->value => PurchaseReturn::class,
-            default => abort(404, 'Invalid invoice type'),
+        $modelClass = match ($invoiceType) {
+            InvoiceType::SaleInvoice => SaleInvoice::class,
+            InvoiceType::SaleReturn => SaleReturnInvoice::class,
+            InvoiceType::PurchaseInvoice => PurchaseInvoice::class,
+            InvoiceType::PurchaseReturn => PurchaseReturn::class,
         };
 
         $invoice = $modelClass::with([
@@ -33,36 +34,37 @@ class PrintInvoiceController extends Controller
             'extraItems',
         ])->findOrFail($id);
 
-        if (in_array($type, [InvoiceType::SaleInvoice->value, InvoiceType::SaleReturn->value])) {
+        if (in_array($invoiceType, [InvoiceType::SaleInvoice, InvoiceType::SaleReturn], true)) {
             $invoice->loadMissing(['customer']);
         } else {
             $invoice->loadMissing(['vendor']);
         }
 
-        if (in_array($type, [InvoiceType::SaleReturn->value, InvoiceType::PurchaseReturn->value])) {
+        if (in_array($invoiceType, [InvoiceType::SaleReturn, InvoiceType::PurchaseReturn], true)) {
             $invoice->loadMissing(['originalInvoice']);
         }
 
-        $viewName = in_array($type, [InvoiceType::SaleReturn->value, InvoiceType::PurchaseReturn->value])
+        $viewName = in_array($invoiceType, [InvoiceType::SaleReturn, InvoiceType::PurchaseReturn], true)
             ? 'print.thermal.return'
             : 'print.thermal.invoice';
 
         return view($viewName, [
             'invoice' => $invoice,
-            'type' => $type,
+            'type' => $invoiceType->value,
             'store' => $invoice->store,
             'isThermal' => $size === 'thermal',
         ]);
     }
 
-    private function checkPermission(string $invoiceType)
+    private function checkPermission(InvoiceType $invoiceType): void
     {
         $permission = match ($invoiceType) {
-            InvoiceType::SaleInvoice->value => 'view_sale_invoice',
-            InvoiceType::SaleReturn->value => 'view_sale_return',
-            InvoiceType::PurchaseInvoice->value => 'view_purchase_invoice',
-            InvoiceType::PurchaseReturn->value => 'view_purchase_return',
+            InvoiceType::SaleInvoice => 'view_sale_invoice',
+            InvoiceType::SaleReturn => 'view_sale_return',
+            InvoiceType::PurchaseInvoice => 'view_purchase_invoice',
+            InvoiceType::PurchaseReturn => 'view_purchase_return',
         };
+
         Gate::authorize($permission);
     }
 }
