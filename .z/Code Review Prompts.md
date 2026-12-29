@@ -22,7 +22,7 @@ You are acting as an independent, skeptical Senior Laravel 12 + Filament v4 + Li
 - Verify settings, permissions/roles, and differences between Store-Level vs. Company-Level users (and Walk-In / nullable relations).
 
 ### 2. Bugs, Unhandled Edge Cases, Concurrency & Security
-- Check race conditions, pessimistic lock ordering (`lockForUpdate()`) / deadlock risks, `DB::transaction()` boundaries, idempotency on double-clicks/retries, and Filament rollback safety (`$this->halt(true)`, `$this->record = null` on Create pages, `FinalizeActionRunner`).
+- Check race conditions, pessimistic lock ordering (`lockForUpdate()`) / deadlock risks, `DB::transaction()` boundaries, idempotency on double-clicks/retries, and Filament rollback safety (`$this->halt(true)`, `$this->record = null` on Create pages, `FinalizeDocumentAction` / `SavesAndFinalizesDocument` / `HandlesDocumentOperationFailures`).
 - Check multi-tenant & store isolation (`company_id` / `store_id`, `BelongsToCompany` / `BelongsToStore`, no unjustified `withoutGlobalScopes()`, cross-store/cross-user access, Livewire `#[Locked]` properties, mass-assignment, string sanitization on Livewire actions).
 - Check for regressions in existing flows, Livewire ↔ Alpine state ownership / DOM morph collisions, modal/validation UX, and RTL/LTR or EN/AR localization completeness (including `searchable(['name_en', 'name_ar'])`).
 - Check performance: N+1 queries, missing eager loading, missing DB indexes, unbounded loops (>100 rows), and Laravel Octane state leaks (no mutable `static` caches or stateful singletons).
