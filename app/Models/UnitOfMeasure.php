@@ -4,7 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
-use Illuminate\Database\Eloquent\Casts\Attribute;
+use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,7 +13,7 @@ use InvalidArgumentException;
 
 class UnitOfMeasure extends Model
 {
-    use BelongsToCompany, BelongsToStore, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasFactory, HasLocalizedName;
 
     protected $table = 'units_of_measure';
 
@@ -82,12 +82,5 @@ class UnitOfMeasure extends Model
     public function productVariants(): HasMany
     {
         return $this->hasMany(ProductVariant::class, 'uom_id');
-    }
-
-    public function name(): Attribute
-    {
-        return Attribute::make(
-            get: fn () => $this->{lang_suffix('name')},
-        );
     }
 }

@@ -48,6 +48,10 @@ class LocaleService
      */
     private function validated(string $locale): string
     {
+        if (! is_bilingual_enabled()) {
+            return 'ar_EG';
+        }
+
         $locale = str_replace('-', '_', trim($locale));
 
         $supported = array_keys(static::getSupportedLocales());
@@ -73,6 +77,10 @@ class LocaleService
      */
     private function resolveLocale(Request $request): string
     {
+        if (! is_bilingual_enabled()) {
+            return 'ar_EG';
+        }
+
         if ($request->hasSession() && Session::has('language')) {
             $candidate = Session::get('language');
         } elseif ($request->hasSession() && Session::has('locale')) {
@@ -97,6 +105,10 @@ class LocaleService
      */
     public static function getCurrentFullLocale(): string
     {
+        if (! is_bilingual_enabled()) {
+            return 'ar_EG';
+        }
+
         return session('full_locale', config('app.full_locale', 'ar_EG'));
     }
 
@@ -105,6 +117,10 @@ class LocaleService
      */
     public static function getCurrentLocale(): string
     {
+        if (! is_bilingual_enabled()) {
+            return 'ar';
+        }
+
         return App::getLocale();
     }
 

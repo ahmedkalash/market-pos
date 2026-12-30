@@ -115,15 +115,15 @@ class InventoryMovementResource extends Resource
                     ->dateTime()
                     ->sortable(),
 
-                TextColumn::make('store.name')
+                TextColumn::make(lang_suffix('store.name'))
                     ->label(__('inventory.store'))
-                    ->visible(fn () => $user->isCompanyLevel() || $user->isSuperAdmin())
-                    ->searchable()
+                    ->visible(fn () => $user->isCompanyLevel())
+                    ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
 
                 TextColumn::make('variant.name_ar')
                     ->label(__('inventory.variant'))
-                    ->description(fn (InventoryMovement $record) => $record->variant->name_en)
+                    ->description(static fn (InventoryMovement $record): ?string => is_bilingual_enabled() ? $record->variant?->name_en : null)
                     ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
 
@@ -199,7 +199,9 @@ class InventoryMovementResource extends Resource
             ->filters([
                 SelectFilter::make('store_id')
                     ->label(__('inventory.store'))
-                    ->relationship('store', 'name_en')
+                    ->relationship('store', lang_suffix('name'))
+                    ->searchable(['name_en', 'name_ar'])
+                    ->preload()
                     ->visible(fn () => $user->isCompanyLevel()),
 
                 Filter::make('barcode')

@@ -34,6 +34,7 @@ class PosProductVariantDTOTest extends TestCase
     {
         parent::setUp();
 
+        config()->set('app.bilingual_enabled', true);
         $this->company = Company::factory()->create();
         $this->store = Store::factory()->create(['company_id' => $this->company->id]);
         $this->category = ProductCategory::factory()->create([

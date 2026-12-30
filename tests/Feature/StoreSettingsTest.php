@@ -121,8 +121,6 @@ class StoreSettingsTest extends TestCase
                 'receipt_header' => 'Branch Header',
                 'receipt_show_logo' => '0',
                 'receipt_show_address' => '0',
-                'timezone' => 'Africa/Cairo',
-                'locale' => 'ar',
                 'working_hours' => [
                     [
                         'day' => 'monday',
@@ -144,6 +142,7 @@ class StoreSettingsTest extends TestCase
         $this->assertEquals('987654', $store->whatsapp_number);
         $this->assertEquals('Branch Header', $store->receipt_header);
         $this->assertFalse($store->receipt_show_logo);
+        $this->assertSame('ar', $store->locale);
         $this->assertIsArray($store->working_hours);
         $this->assertEquals('monday', $store->working_hours[0]['day']);
         $this->assertEquals('08:00', $store->working_hours[0]['from']);

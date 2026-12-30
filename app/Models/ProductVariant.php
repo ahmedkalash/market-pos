@@ -6,6 +6,7 @@ use App\Enums\PriceType;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProductVariant extends Model
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasLocalizedName;
 
     /** @var list<string> */
     protected $fillable = [
@@ -152,21 +153,13 @@ class ProductVariant extends Model
             : $this->min_retail_price);
     }
 
-    public function name()
-    {
-        return $this->{lang_suffix('name')};
-    }
-
-    public function getNameAttribute(): string
-    {
-        return $this->name();
-    }
-
     #[Scope]
     public function whereNameLike($query, string $name)
     {
-        return $query->where('name_en', 'like', "%{$name}%")
-            ->orWhere('name_ar', 'like', "%{$name}%");
+        return $query->where(static function ($q) use ($name): void {
+            $q->where('name_en', 'like', "%{$name}%")
+                ->orWhere('name_ar', 'like', "%{$name}%");
+        });
     }
 
     #[Scope]

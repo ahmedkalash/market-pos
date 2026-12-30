@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasLocalizedName;
 
     /** @var list<string> */
     protected $fillable = [
@@ -74,12 +75,9 @@ class Product extends Model
     #[Scope]
     public function whereNameLike($query, string $name)
     {
-        return $query->where('name_en', 'like', "%{$name}%")
-            ->orWhere('name_ar', 'like', "%{$name}%");
-    }
-
-    public function getNameAttribute(): string
-    {
-        return $this->{lang_suffix('name')};
+        return $query->where(static function ($q) use ($name): void {
+            $q->where('name_en', 'like', "%{$name}%")
+                ->orWhere('name_ar', 'like', "%{$name}%");
+        });
     }
 }

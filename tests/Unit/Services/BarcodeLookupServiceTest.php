@@ -40,6 +40,7 @@ class BarcodeLookupServiceTest extends TestCase
     {
         parent::setUp();
 
+        config()->set('app.bilingual_enabled', true);
         $this->service = BarcodeLookupService::make();
         $this->company = Company::factory()->create();
         $this->store = Store::factory()->create(['company_id' => $this->company->id]);

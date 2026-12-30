@@ -63,7 +63,7 @@ trait ManagesPosStoreAndCatalog
      */
     public function switchLocale(string $locale): void
     {
-        if (! static::canAccess()) {
+        if (! is_bilingual_enabled() || ! static::canAccess()) {
             return;
         }
 

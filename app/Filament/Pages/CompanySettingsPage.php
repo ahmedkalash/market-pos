@@ -99,14 +99,15 @@ class CompanySettingsPage extends Page implements HasForms
                                 Section::make()
                                     ->schema([
                                         TextInput::make('name_ar')
-                                            ->label(__('app.company_name_arabic'))
+                                            ->label(static fn (): string => is_bilingual_enabled() ? __('app.company_name_arabic') : __('app.company_name'))
                                             ->helperText(__('company_settings.name_ar_helper'))
                                             ->required()
                                             ->maxLength(255),
                                         TextInput::make('name_en')
                                             ->label(__('app.company_name_english'))
                                             ->helperText(__('company_settings.name_en_helper'))
-                                            ->required()
+                                            ->visible(static fn (): bool => is_bilingual_enabled())
+                                            ->required(static fn (): bool => is_bilingual_enabled())
                                             ->maxLength(255),
                                         FileUpload::make('logo')
                                             ->label(__('app.logo'))
@@ -202,7 +203,8 @@ class CompanySettingsPage extends Page implements HasForms
                                             ->label(__('app.default_language'))
                                             ->helperText(__('company_settings.locale_helper'))
                                             ->options(__('languages'))
-                                            ->required(),
+                                            ->visible(static fn (): bool => is_bilingual_enabled())
+                                            ->required(static fn (): bool => is_bilingual_enabled()),
                                         Select::make('date_format')
                                             ->label(__('app.date_format'))
                                             ->helperText(__('company_settings.date_format_helper'))

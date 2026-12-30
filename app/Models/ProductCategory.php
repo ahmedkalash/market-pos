@@ -5,9 +5,9 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Spatie\MediaLibrary\HasMedia;
@@ -17,7 +17,7 @@ use Staudenmeir\LaravelAdjacencyList\Eloquent\HasRecursiveRelationships;
 
 class ProductCategory extends Model implements HasMedia
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasRecursiveRelationships, InteractsWithMedia;
+    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasLocalizedName, HasRecursiveRelationships, InteractsWithMedia;
 
     protected $fillable = [
         'company_id',
@@ -61,15 +61,5 @@ class ProductCategory extends Model implements HasMedia
     public function notActive(Builder $query): Builder
     {
         return $query->where('is_active', false);
-    }
-
-    /**
-     * Get the localized store name.
-     */
-    protected function name(): Attribute
-    {
-        return Attribute::make(
-            get: fn () => $this->{lang_suffix('name')},
-        );
     }
 }

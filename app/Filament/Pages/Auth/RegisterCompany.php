@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Random\RandomException;
 use Spatie\Permission\Models\Role;
 
 class RegisterCompany extends Register
@@ -74,12 +75,13 @@ class RegisterCompany extends Register
                     Step::make(__('app.company_info'))
                         ->schema([
                             TextInput::make('company_name_ar')
-                                ->label(__('app.company_name_ar'))
+                                ->label(static fn (): string => is_bilingual_enabled() ? __('app.company_name_ar') : __('app.company_name'))
                                 ->required()
                                 ->maxLength(255),
                             TextInput::make('company_name_en')
                                 ->label(__('app.company_name_en'))
-                                ->required()
+                                ->visible(static fn (): bool => is_bilingual_enabled())
+                                ->required(static fn (): bool => is_bilingual_enabled())
                                 ->maxLength(255),
                             TextInput::make('company_phone')
                                 ->label(__('app.company_phone'))
@@ -149,20 +151,36 @@ class RegisterCompany extends Register
         // Validate OTP before proceeding
         $this->verifyOtpCode($data);
 
-        return $this->wrapInDatabaseTransaction(function () use ($data) {
+        return $this->wrapInDatabaseTransaction(/**
+         * @throws RandomException
+         */ function () use ($data) {
+            $hasEn = is_bilingual_enabled() && filled($data['company_name_en'] ?? null);
+            $slugBase = rtrim(
+                Str::limit(
+                    Str::slug(
+                        $hasEn ? $data['company_name_en'] : $data['company_name_ar'],
+                        language: $hasEn ? 'en' : 'ar',
+                    ),
+                    240,
+                    '',
+                ),
+                '-',
+            );
+            $slug = ($slugBase !== '' ? $slugBase : 'company').'-'.random_int(10000, 99999);
+
             // 1. Create Company
             $company = Company::create([
                 'plan_id' => Plan::where('slug', 'trial')->first()?->id,
                 'name_ar' => $data['company_name_ar'],
-                'name_en' => $data['company_name_en'],
+                'name_en' => $hasEn ? $data['company_name_en'] : null,
                 'phone' => $data['company_phone'],
                 'is_active' => true,
-                'locale' => app()->getLocale(),
+                'locale' => is_bilingual_enabled() ? app()->getLocale() : 'ar',
                 'currency' => 'EGP',
                 'currency_symbol' => 'ج.م',
                 'currency_position' => CurrencyPosition::LEFT->value,
                 'rounding_rule' => RoundingRule::NONE->value,
-                'slug' => Str::slug($data['company_name_en']).'-'.rand(10000, 99999),
+                'slug' => $slug,
             ]);
 
             // Initialize standard roles and permissions for the new company

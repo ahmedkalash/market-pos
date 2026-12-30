@@ -4,12 +4,13 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
+use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Attribute extends Model
 {
-    use BelongsToCompany, BelongsToStore;
+    use BelongsToCompany, BelongsToStore, HasLocalizedName;
 
     /** @var list<string> */
     protected $fillable = [

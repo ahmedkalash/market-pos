@@ -26,12 +26,14 @@ class StoresTable
 
                 TextColumn::make('name_en')
                     ->label(__('app.name_en'))
+                    ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable()
                     ->sortable(),
 
                 TextColumn::make('name_ar')
-                    ->label(__('app.name_ar'))
-                    ->searchable(),
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('app.name_ar') : __('app.name'))
+                    ->searchable()
+                    ->sortable(),
 
                 TextColumn::make('managers')
                     ->label(__('app.managers'))

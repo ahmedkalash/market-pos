@@ -36,24 +36,26 @@ class UnitOfMeasureForm
                     ->default(fn () => $user->store_id)
                     ->visible(fn () => $user->isStoreLevel()),
                 TextInput::make('name_ar')
-                    ->label(__('unit_of_measure.name_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('unit_of_measure.name_ar') : __('app.name'))
                     ->helperText(__('unit_of_measure.name_ar_helper'))
                     ->required()
                     ->maxLength(255),
                 TextInput::make('name_en')
                     ->label(__('unit_of_measure.name_en'))
                     ->helperText(__('unit_of_measure.name_en_helper'))
-                    ->required()
+                    ->visible(static fn (): bool => is_bilingual_enabled())
+                    ->required(static fn (): bool => is_bilingual_enabled())
                     ->maxLength(255),
                 TextInput::make('abbreviation_ar')
-                    ->label(__('unit_of_measure.abbreviation_ar'))
-                    ->helperText(__('unit_of_measure.abbreviation_ar_helper'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('unit_of_measure.abbreviation_ar') : __('unit_of_measure.abbreviation'))
+                    ->helperText(static fn (): string => is_bilingual_enabled() ? __('unit_of_measure.abbreviation_ar_helper') : __('unit_of_measure.abbreviation_helper'))
                     ->required()
                     ->maxLength(50),
                 TextInput::make('abbreviation_en')
                     ->label(__('unit_of_measure.abbreviation_en'))
                     ->helperText(__('unit_of_measure.abbreviation_en_helper'))
-                    ->required()
+                    ->visible(static fn (): bool => is_bilingual_enabled())
+                    ->required(static fn (): bool => is_bilingual_enabled())
                     ->maxLength(50),
                 Toggle::make('allow_decimals')
                     ->label(__('unit_of_measure.allow_decimals'))

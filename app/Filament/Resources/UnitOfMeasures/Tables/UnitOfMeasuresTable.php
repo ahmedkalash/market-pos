@@ -30,18 +30,20 @@ class UnitOfMeasuresTable
                     ->color('gray')
                     ->visible(fn () => $user->isCompanyLevel()),
                 TextColumn::make('name_ar')
-                    ->label(__('unit_of_measure.name_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('unit_of_measure.name_ar') : __('app.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('name_en')
                     ->label(__('unit_of_measure.name_en'))
+                    ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('abbreviation_ar')
-                    ->label(__('unit_of_measure.abbreviation_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('unit_of_measure.abbreviation_ar') : __('unit_of_measure.abbreviation'))
                     ->searchable(),
                 TextColumn::make('abbreviation_en')
                     ->label(__('unit_of_measure.abbreviation_en'))
+                    ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable(),
                 IconColumn::make('allow_decimals')
                     ->label(__('unit_of_measure.allow_decimals'))

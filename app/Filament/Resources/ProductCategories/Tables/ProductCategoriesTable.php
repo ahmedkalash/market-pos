@@ -39,10 +39,11 @@ class ProductCategoriesTable
                     ->visible(fn () => $user->isCompanyLevel()),
                 TextColumn::make('name_en')
                     ->label(__('product_category.name_en'))
+                    ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('name_ar')
-                    ->label(__('product_category.name_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('product_category.name_ar') : __('app.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make(lang_suffix('parent.name'))

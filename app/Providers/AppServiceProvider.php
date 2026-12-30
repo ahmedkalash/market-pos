@@ -12,6 +12,8 @@ use App\Observers\ProductVariantObserver;
 use App\Observers\UserObserver;
 use BezhanSalleh\LanguageSwitch\Enums\TriggerStyle;
 use BezhanSalleh\LanguageSwitch\LanguageSwitch;
+use Carbon\Carbon;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -57,12 +59,20 @@ class AppServiceProvider extends ServiceProvider
             AppLocale::class,
         ]);
 
-        LanguageSwitch::configureUsing(function (LanguageSwitch $switch) {
+        LanguageSwitch::configureUsing(function (LanguageSwitch $switch): void {
             $switch
-                ->userPreferredLocale(config('app.locale'))
-                ->locales(['en', 'ar'])
+                ->userPreferredLocale(static fn (): string => is_bilingual_enabled() ? config('app.locale', 'ar') : 'ar')
+                ->locales(static fn (): array => is_bilingual_enabled() ? ['en', 'ar'] : ['ar'])
+                ->visible(static fn (): bool => is_bilingual_enabled())
                 ->nativeLabel()
                 ->trigger(TriggerStyle::IconLabel, icon: Heroicon::Language);
+        });
+
+        Filament::serving(static function (): void {
+            if (! is_bilingual_enabled()) {
+                app()->setLocale('ar');
+                Carbon::setLocale('ar_EG');
+            }
         });
     }
 

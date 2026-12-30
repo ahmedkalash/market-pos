@@ -40,6 +40,7 @@ class LocalePersistenceTest extends TestCase
      */
     public function test_it_still_respects_manual_session_locale(): void
     {
+        config()->set('app.bilingual_enabled', true);
         Session::put('locale', 'en_US');
 
         $response = $this->get('/test-locale-persistence');

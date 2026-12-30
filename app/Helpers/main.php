@@ -7,9 +7,16 @@ if (! function_exists('is_standard_role')) {
     }
 }
 
+if (! function_exists('is_bilingual_enabled')) {
+    function is_bilingual_enabled(): bool
+    {
+        return (bool) config('app.bilingual_enabled', false);
+    }
+}
+
 if (! function_exists('lang_suffix')) {
     function lang_suffix(?string $path = null): string
     {
-        return ($path ?? '').'_'.app()->getLocale();
+        return ($path ?? '').'_'.(is_bilingual_enabled() ? app()->getLocale() : 'ar');
     }
 }

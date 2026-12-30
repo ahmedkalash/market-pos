@@ -114,12 +114,14 @@ class UserForm
                             // 1. TENANT ISOLATION:
                             // Ensure the dropdown only lists stores that belong to the
                             // authenticated user's company. (Super Admins bypass this).
-                            ->relationship('store', 'name_en', function (Builder $query, ?Model $record) use ($authUser) {
+                            ->relationship('store', lang_suffix('name'), function (Builder $query, ?Model $record) use ($authUser) {
                                 $query->active($record?->store_id);
                                 if (! $authUser->isSuperAdmin()) {
                                     $query->where('company_id', $authUser->company_id);
                                 }
                             })
+                            ->searchable(['name_en', 'name_ar'])
+                            ->preload()
 
                             ->visible(function (Get $get) use ($authUser): bool {
                                 // 2. THE STORE MANAGER SHIELD (Strict Transfer Prevention):

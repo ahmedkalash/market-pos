@@ -71,6 +71,7 @@ return [
     'name' => 'الاسم',
     'name_en' => 'الاسم (انجليزي)',
     'name_ar' => 'الاسم (عربي)',
+    'description' => 'الوصف',
     'managers' => 'المديرين',
     'none' => 'لا يوجد',
     'role' => 'الدور',
@@ -91,6 +92,7 @@ return [
     'eg_hours' => 'مثال: 08:00-22:00',
 
     'company_info' => 'معلومات الشركة',
+    'company_name' => 'اسم الشركة',
     'company_name_ar' => 'اسم الشركة (عربي)',
     'company_name_en' => 'اسم الشركة (انجليزي)',
     'company_phone' => 'رقم هاتف الشركة',

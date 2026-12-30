@@ -324,6 +324,7 @@ class PosTerminalFractionalQuantityTest extends TestCase
 
     public function test_uom_filament_form_creates_and_updates_decimal_settings(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->user);
 
         Livewire::test(CreateUnitOfMeasure::class)

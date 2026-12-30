@@ -80,6 +80,8 @@ return [
 
     'locale' => env('APP_LOCALE', 'ar'),
 
+    'bilingual_enabled' => (bool) env('APP_BILINGUAL_ENABLED', false),
+
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'ar'),
 
     'faker_locale' => env('APP_FAKER_LOCALE', 'ar_EG'),

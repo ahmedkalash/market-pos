@@ -83,6 +83,7 @@ class StoreResourceTest extends TestCase
 
     public function test_admin_can_update_store_via_resource()
     {
+        config()->set('app.bilingual_enabled', true);
         $company = Company::factory()->create(['is_active' => true]);
         $store = Store::factory()->create(['company_id' => $company->id]);
 

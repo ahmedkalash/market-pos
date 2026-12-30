@@ -80,6 +80,7 @@ class VariantQuantityUxTest extends TestCase
 
     public function test_create_modal_displays_opening_stock_ux_and_records_opening_stock_movement(): void
     {
+        config()->set('app.bilingual_enabled', true);
         app()->setLocale('en');
         $user = $this->createUserWithPermissions(['create_product', 'update_product', 'adjust_stock']);
 

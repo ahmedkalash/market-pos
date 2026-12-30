@@ -6,6 +6,7 @@ use App\Enums\CurrencyPosition;
 use App\Enums\RoundingRule;
 use App\Models\Concerns\HandlesFileStorage;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasLocalizedName;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -19,7 +20,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 class Company extends Model implements HasMedia
 {
     /** @use HasFactory<CompanyFactory> */
-    use HandlesFileStorage, HasActiveScope, HasFactory, InteractsWithMedia, SoftDeletes;
+    use HandlesFileStorage, HasActiveScope, HasFactory, HasLocalizedName, InteractsWithMedia, SoftDeletes;
 
     /**
      * @var list<string>

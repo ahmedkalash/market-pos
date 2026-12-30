@@ -105,11 +105,12 @@ class AttributeResource extends Resource
 
                 TextInput::make('name_en')
                     ->label(__('product.name_english'))
-                    ->required()
+                    ->visible(static fn (): bool => is_bilingual_enabled())
+                    ->required(static fn (): bool => is_bilingual_enabled())
                     ->maxLength(255),
 
                 TextInput::make('name_ar')
-                    ->label(__('product.name_arabic'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('product.name_arabic') : __('app.name'))
                     ->required()
                     ->maxLength(255),
             ]);
@@ -132,11 +133,12 @@ class AttributeResource extends Resource
 
                 TextColumn::make('name_en')
                     ->label(__('app.name_en'))
+                    ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable()
                     ->sortable(),
 
                 TextColumn::make('name_ar')
-                    ->label(__('app.name_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('app.name_ar') : __('app.name'))
                     ->searchable()
                     ->sortable(),
 

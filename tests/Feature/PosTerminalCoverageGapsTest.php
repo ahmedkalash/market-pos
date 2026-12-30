@@ -595,6 +595,7 @@ class PosTerminalCoverageGapsTest extends TestCase
 
     public function test_switch_locale_aborts_when_pos_access_is_revoked_and_switches_when_authorized(): void
     {
+        config()->set('app.bilingual_enabled', true);
         app(LocaleService::class)->setCurrentLocale('en');
 
         $user = $this->createUserWithPermissions(['access_pos'], $this->storeA->id);
@@ -732,6 +733,7 @@ class PosTerminalCoverageGapsTest extends TestCase
 
     public function test_get_localized_cart_labels_returns_uom_decimal_flags_active_status_and_blocks_unauthorized(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $productDecimal = Product::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->storeA->id,

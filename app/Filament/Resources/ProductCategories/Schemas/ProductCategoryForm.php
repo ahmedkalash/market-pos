@@ -40,10 +40,11 @@ class ProductCategoryForm
                                 ->visible(fn () => $user->isStoreLevel()),
                             TextInput::make('name_en')
                                 ->label(__('product_category.name_en'))
-                                ->required()
+                                ->visible(static fn (): bool => is_bilingual_enabled())
+                                ->required(static fn (): bool => is_bilingual_enabled())
                                 ->maxLength(255),
                             TextInput::make('name_ar')
-                                ->label(__('product_category.name_ar'))
+                                ->label(static fn (): string => is_bilingual_enabled() ? __('product_category.name_ar') : __('app.name'))
                                 ->required()
                                 ->maxLength(255),
                             Select::make('parent_id')
@@ -67,16 +68,19 @@ class ProductCategoryForm
                                 ->inline(false),
                         ]),
 
-                        Grid::make(2)->schema([
-                            Textarea::make('description_en')
-                                ->label(__('product_category.description_en'))
-                                ->maxLength(65535)
-                                ->columnSpan(1),
-                            Textarea::make('description_ar')
-                                ->label(__('product_category.description_ar'))
-                                ->maxLength(65535)
-                                ->columnSpan(1),
-                        ]),
+                        Grid::make()
+                            ->columns(static fn (): int => is_bilingual_enabled() ? 2 : 1)
+                            ->schema([
+                                Textarea::make('description_en')
+                                    ->label(__('product_category.description_en'))
+                                    ->visible(static fn (): bool => is_bilingual_enabled())
+                                    ->maxLength(65535)
+                                    ->columnSpan(1),
+                                Textarea::make('description_ar')
+                                    ->label(static fn (): string => is_bilingual_enabled() ? __('product_category.description_ar') : __('app.description'))
+                                    ->maxLength(65535)
+                                    ->columnSpan(1),
+                            ]),
 
                         SpatieMediaLibraryFileUpload::make('image')
                             ->collection('image')

@@ -325,7 +325,7 @@ class PosCheckoutService
                 $itemsCount = $invoice->items->sum('quantity');
                 $itemsPreview = $invoice->items
                     ->take(3)
-                    ->map(fn ($item) => ($item->variant?->name() ?? $item->variant?->full_qualified_name ?? __('app.unknown_product')).' (x'.(float) $item->quantity.')')
+                    ->map(fn ($item) => ($item->variant?->name ?: $item->variant?->full_qualified_name ?: __('app.unknown_product')).' (x'.(float) $item->quantity.')')
                     ->implode(', ');
 
                 if ($invoice->items->count() > 3) {

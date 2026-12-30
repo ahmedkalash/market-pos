@@ -677,6 +677,7 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
 
     public function test_pos_terminal_tooltips_and_settled_draft_hints_match_single_source_shortcuts(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->user);
         setPermissionsTeamId($this->company->id);
 
@@ -702,6 +703,7 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
 
     public function test_pos_terminal_renders_enabled_payment_methods_and_coming_soon_split_in_english_and_arabic(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->user);
         setPermissionsTeamId($this->company->id);
 

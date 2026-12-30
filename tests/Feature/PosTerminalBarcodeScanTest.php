@@ -383,6 +383,7 @@ class PosTerminalBarcodeScanTest extends TestCase
 
     public function test_scan_barcode_messages_and_product_labels_are_localized_in_en_and_ar(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->user);
 
         $this->createVariant(barcodes: ['6281001111111']);

@@ -101,8 +101,8 @@ class ProductCategoryResource extends Resource
     {
         return [
             'index' => ListProductCategories::route('/'),
-            'create' => CreateProductCategory::route('/create'),
-            'edit' => EditProductCategory::route('/{record}/edit'),
+            // 'create' => CreateProductCategory::route('/create'),
+            // 'edit' => EditProductCategory::route('/{record}/edit'),
         ];
     }
 }

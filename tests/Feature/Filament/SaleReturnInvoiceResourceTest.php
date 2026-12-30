@@ -521,6 +521,7 @@ class SaleReturnInvoiceResourceTest extends TestCase
 
     public function test_thermal_return_receipt_prints_refund_method_for_sale_return_only(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->user);
 
         $customer = Customer::factory()->create(['company_id' => $this->company->id]);

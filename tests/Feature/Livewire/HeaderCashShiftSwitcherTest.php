@@ -287,6 +287,7 @@ class HeaderCashShiftSwitcherTest extends TestCase
 
     public function test_authorization_panel_render_hook_localization_and_live_sync_with_sale_return_form(): void
     {
+        config()->set('app.bilingual_enabled', true);
         // Accountant lacks manage_own_cash_shift -> hidden on Dashboard & actions forbidden
         $this->actingAs($this->accountant);
         $this->get(Dashboard::getUrl())

@@ -112,7 +112,9 @@ class UsersTable
 
                 SelectFilter::make('store_id')
                     ->label(__('app.store'))
-                    ->relationship('store', 'name_en', fn ($query) => $query->where('company_id', $authUser->company_id))
+                    ->relationship('store', lang_suffix('name'), fn ($query) => $query->where('company_id', $authUser->company_id))
+                    ->searchable(['name_en', 'name_ar'])
+                    ->preload()
                     ->visible($authUser->isSuperAdmin() || $authUser->isCompanyLevel()),
 
                 TernaryFilter::make('is_active')

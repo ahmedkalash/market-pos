@@ -89,12 +89,13 @@ class BrandResource extends Resource
         return $schema
             ->components([
                 TextInput::make('name_ar')
-                    ->label(__('brand.name_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('brand.name_ar') : __('app.name'))
                     ->required()
                     ->maxLength(255),
                 TextInput::make('name_en')
                     ->label(__('brand.name_en'))
-                    ->required()
+                    ->visible(static fn (): bool => is_bilingual_enabled())
+                    ->required(static fn (): bool => is_bilingual_enabled())
                     ->maxLength(255),
                 Toggle::make('is_active')
                     ->label(__('brand.is_active'))
@@ -108,11 +109,12 @@ class BrandResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name_ar')
-                    ->label(__('brand.name_ar'))
+                    ->label(static fn (): string => is_bilingual_enabled() ? __('brand.name_ar') : __('app.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('name_en')
                     ->label(__('brand.name_en'))
+                    ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable()
                     ->sortable(),
                 ToggleColumn::make('is_active')

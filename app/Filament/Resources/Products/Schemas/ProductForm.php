@@ -28,7 +28,7 @@ class ProductForm
                     ->compact()
                     ->schema([
                         TextInput::make('name_ar')
-                            ->label(__('product.name_arabic'))
+                            ->label(static fn (): string => is_bilingual_enabled() ? __('product.name_arabic') : __('app.name'))
                             ->helperText(__('product.name_ar_helper'))
                             ->required()
                             ->maxLength(255),
@@ -36,20 +36,22 @@ class ProductForm
                         TextInput::make('name_en')
                             ->label(__('product.name_english'))
                             ->helperText(__('product.name_en_helper'))
-                            ->required()
+                            ->visible(static fn (): bool => is_bilingual_enabled())
+                            ->required(static fn (): bool => is_bilingual_enabled())
                             ->maxLength(255),
 
                         Textarea::make('description_ar')
-                            ->label(__('product.description_ar'))
+                            ->label(static fn (): string => is_bilingual_enabled() ? __('product.description_ar') : __('app.description'))
                             ->helperText(__('product.description_ar_helper'))
                             ->rows(2),
 
                         Textarea::make('description_en')
                             ->label(__('product.description_en'))
                             ->helperText(__('product.description_en_helper'))
+                            ->visible(static fn (): bool => is_bilingual_enabled())
                             ->rows(2),
                     ])
-                    ->columns(2),
+                    ->columns(static fn (): int => is_bilingual_enabled() ? 2 : 1),
 
                 // Sidebar (1/3)
                 Section::make(__('product.organization'))

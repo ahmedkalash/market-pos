@@ -486,7 +486,7 @@ class SaleInvoiceForm
 
                                                     // 1. Reject any discount if the item is flagged as non-negotiable
                                                     if (! $variant->isPriceNegotiable($priceTypeEnum)) {
-                                                        $fail(__('sale_invoice.item_not_negotiable', ['item' => $variant->name() ?? '']));
+                                                        $fail(__('sale_invoice.item_not_negotiable', ['item' => $variant->name]));
 
                                                         return;
                                                     }
@@ -516,7 +516,7 @@ class SaleInvoiceForm
 
                                                     // 4. Reject if the post-discount price falls below the item's minimum threshold
                                                     if (round($unitPriceAfterItemDiscount, 2) < round($minPrice, 2)) {
-                                                        $fail(__('sale_invoice.item_below_minimum', ['item' => $variant->name() ?? '', 'min' => $minPrice]));
+                                                        $fail(__('sale_invoice.item_below_minimum', ['item' => $variant->name, 'min' => $minPrice]));
                                                     }
                                                 };
                                             },

@@ -5,8 +5,8 @@ namespace App\Models;
 use App\Actions\SeedDefaultStoreCatalogSettingsAction;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasLocalizedName;
 use Database\Factories\StoreFactory;
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -17,7 +17,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 class Store extends Model implements HasMedia
 {
     /** @use HasFactory<StoreFactory> */
-    use BelongsToCompany, HasActiveScope, HasFactory, InteractsWithMedia;
+    use BelongsToCompany, HasActiveScope, HasFactory, HasLocalizedName, InteractsWithMedia;
 
     protected static function booted(): void
     {
@@ -143,16 +143,10 @@ class Store extends Model implements HasMedia
 
     public function getResolvedLocale(): string
     {
-        return $this->getSetting('locale') ?? config('app.locale');
-    }
+        if (! is_bilingual_enabled()) {
+            return 'ar';
+        }
 
-    /**
-     * Get the localized store name.
-     */
-    protected function name(): Attribute
-    {
-        return Attribute::make(
-            get: fn () => $this->{lang_suffix('name')},
-        );
+        return $this->getSetting('locale') ?? config('app.locale');
     }
 }

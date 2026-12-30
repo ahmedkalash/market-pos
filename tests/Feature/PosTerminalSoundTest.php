@@ -99,6 +99,7 @@ class PosTerminalSoundTest extends TestCase
 
     public function test_pos_terminal_renders_unified_sound_engine_and_mute_button_in_english_and_arabic(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->cashier);
         setPermissionsTeamId($this->company->id);
 

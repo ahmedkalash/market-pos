@@ -45,11 +45,13 @@ class StoreSchema
                                     ->schema([
                                         TextInput::make('name_en')
                                             ->label(__('store_settings.fields.name_en'))
-                                            ->required()
+                                            ->visible(static fn (): bool => is_bilingual_enabled())
+                                            ->required(static fn (): bool => is_bilingual_enabled())
                                             ->maxLength(255),
 
                                         TextInput::make('name_ar')
-                                            ->label(__('store_settings.fields.name_ar'))
+                                            ->label(static fn (): string => is_bilingual_enabled() ? __('store_settings.fields.name_ar') : __('app.name'))
+                                            ->required(static fn (): bool => ! is_bilingual_enabled())
                                             ->maxLength(255),
 
                                         TextInput::make('email')
@@ -224,6 +226,7 @@ class StoreSchema
                             ]),
 
                         Tab::make(__('app.localization'))
+                            ->visible(static fn (): bool => is_bilingual_enabled())
                             ->schema([
                                 Section::make(__('store_settings.sections.regional'))
                                     ->description(__('store_settings.sections.regional_description'))
@@ -245,7 +248,8 @@ class StoreSchema
                                                 'en' => 'English',
                                                 'ar' => 'العربية',
                                             ])
-                                            ->required()
+                                            ->visible(static fn (): bool => is_bilingual_enabled())
+                                            ->required(static fn (): bool => is_bilingual_enabled())
                                             ->hintAction(self::getPullAction('locale', 'locale'))
                                             ->selectablePlaceholder(false),
                                     ])

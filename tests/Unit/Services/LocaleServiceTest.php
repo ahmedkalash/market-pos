@@ -22,6 +22,7 @@ class LocaleServiceTest extends TestCase
             'en_US' => ['name' => 'English'],
             'ar_EG' => ['name' => 'Arabic'],
         ]);
+        Config::set('app.bilingual_enabled', true);
         Config::set('app.locale', 'en_US');
     }
 

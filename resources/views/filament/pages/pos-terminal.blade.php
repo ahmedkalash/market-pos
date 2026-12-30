@@ -150,19 +150,21 @@
                             class="w-9 h-9 flex items-center justify-center rounded-lg transition-colors">
                         <i class="ph text-xl" :class="isSoundMuted ? 'ph-speaker-slash' : 'ph-speaker-high'"></i>
                     </button>
-                    @php
-                        $isArabicLocale = app()->getLocale() === 'ar';
-                        $nextLocale = $isArabicLocale ? 'en' : 'ar';
-                        $nextLocaleLabel = $isArabicLocale ? 'EN' : 'ع';
-                    @endphp
-                    <button type="button"
-                            @click="switchPosLanguage('{{ $nextLocale }}')"
-                            :disabled="isProcessing"
-                            class="h-9 px-2.5 flex items-center justify-center gap-1 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg border border-transparent hover:border-primary-100 transition-colors text-xs font-extrabold disabled:opacity-50"
-                            title="{{ __('pos.switch_language') }}">
-                        <i class="ph ph-globe text-base"></i>
-                        <span>{{ $nextLocaleLabel }}</span>
-                    </button>
+                    @if (is_bilingual_enabled())
+                        @php
+                            $isArabicLocale = app()->getLocale() === 'ar';
+                            $nextLocale = $isArabicLocale ? 'en' : 'ar';
+                            $nextLocaleLabel = $isArabicLocale ? 'EN' : 'ع';
+                        @endphp
+                        <button type="button"
+                                @click="switchPosLanguage('{{ $nextLocale }}')"
+                                :disabled="isProcessing"
+                                class="h-9 px-2.5 flex items-center justify-center gap-1 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg border border-transparent hover:border-primary-100 transition-colors text-xs font-extrabold disabled:opacity-50"
+                                title="{{ __('pos.switch_language') }}">
+                            <i class="ph ph-globe text-base"></i>
+                            <span>{{ $nextLocaleLabel }}</span>
+                        </button>
+                    @endif
                 </div>
 
                 <!-- Cashier Display -->

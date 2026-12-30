@@ -35,10 +35,14 @@ class NotifyLowStock extends Notification
      */
     public function toDatabase(object $notifiable): array
     {
+        $productLabel = is_bilingual_enabled()
+            ? collect([$this->variant->name_ar, $this->variant->name_en])->filter()->implode(' / ')
+            : ($this->variant->name_ar ?? $this->variant->name_en ?? '');
+
         return FilamentNotification::make()
             ->title(__('inventory.low_stock_alert_title'))
             ->body(__('inventory.low_stock_alert_body', [
-                'product' => $this->variant->name_ar.' / '.$this->variant->name_en,
+                'product' => $productLabel,
                 'qty' => number_format($this->variant->quantity, 2),
                 'threshold' => number_format($this->variant->low_stock_threshold, 2),
             ]))

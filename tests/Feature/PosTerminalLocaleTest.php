@@ -36,6 +36,7 @@ class PosTerminalLocaleTest extends TestCase
     {
         parent::setUp();
 
+        config()->set('app.bilingual_enabled', true);
         $this->seed(RolesAndPermissionsSeeder::class);
 
         $this->company = Company::factory()->create(['is_active' => true]);

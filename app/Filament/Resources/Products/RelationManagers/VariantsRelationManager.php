@@ -85,11 +85,12 @@ class VariantsRelationManager extends RelationManager
                         Textarea::make('name_en')
                             ->label(__('product.variant_name_en'))
                             ->helperText(__('product.variant_name_helper'))
-                            ->required()
+                            ->visible(static fn (): bool => is_bilingual_enabled())
+                            ->required(static fn (): bool => is_bilingual_enabled())
                             ->maxLength(255),
 
                         Textarea::make('name_ar')
-                            ->label(__('product.variant_name_ar'))
+                            ->label(static fn (): string => is_bilingual_enabled() ? __('product.variant_name_ar') : __('app.name'))
                             ->helperText(__('product.variant_name_helper'))
                             ->required()
                             ->maxLength(255),
@@ -103,7 +104,7 @@ class VariantsRelationManager extends RelationManager
                             ->preload(),
 
                     ])
-                    ->columns(3),
+                    ->columns(static fn (): int => is_bilingual_enabled() ? 3 : 2),
 
                 Section::make(__('product.inventory'))
                     ->compact()
@@ -347,15 +348,17 @@ class VariantsRelationManager extends RelationManager
                                     ->createOptionForm([
                                         TextInput::make('name_en')
                                             ->label(__('product.name_english'))
-                                            ->required(),
+                                            ->visible(static fn (): bool => is_bilingual_enabled())
+                                            ->required(static fn (): bool => is_bilingual_enabled()),
                                         TextInput::make('name_ar')
-                                            ->label(__('product.name_arabic'))
+                                            ->label(static fn (): string => is_bilingual_enabled() ? __('product.name_arabic') : __('app.name'))
                                             ->required(),
                                     ])
                                     ->createOptionUsing(function (array $data) use ($companyId) {
                                         $attribute = Attribute::create([
                                             'company_id' => $companyId,
-                                            'name_en' => $data['name_en'],
+                                            'store_id' => $this->getOwnerRecord()->store_id,
+                                            'name_en' => is_bilingual_enabled() && filled($data['name_en'] ?? null) ? trim((string) $data['name_en']) : null,
                                             'name_ar' => $data['name_ar'],
                                         ]);
 
@@ -376,15 +379,16 @@ class VariantsRelationManager extends RelationManager
                                     ->createOptionForm([
                                         TextInput::make('value_en')
                                             ->label(__('attribute.value_en'))
-                                            ->required(),
+                                            ->visible(static fn (): bool => is_bilingual_enabled())
+                                            ->required(static fn (): bool => is_bilingual_enabled()),
                                         TextInput::make('value_ar')
-                                            ->label(__('attribute.value_ar'))
+                                            ->label(static fn (): string => is_bilingual_enabled() ? __('attribute.value_ar') : __('attribute.value'))
                                             ->required(),
                                     ])
                                     ->createOptionUsing(function (array $data, Get $get) {
                                         $value = AttributeValue::create([
                                             'attribute_id' => $get('attribute_id'),
-                                            'value_en' => $data['value_en'],
+                                            'value_en' => is_bilingual_enabled() && filled($data['value_en'] ?? null) ? trim((string) $data['value_en']) : null,
                                             'value_ar' => $data['value_ar'],
                                         ]);
 
@@ -411,7 +415,7 @@ class VariantsRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('name_ar')
                     ->label(__('app.name'))
-                    ->description(fn (ProductVariant $record): string => $record->name_en)
+                    ->description(static fn (ProductVariant $record): ?string => is_bilingual_enabled() ? $record->name_en : null)
                     ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
 

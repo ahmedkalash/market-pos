@@ -4,12 +4,14 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Model;
 
 class Brand extends Model
 {
     use BelongsToCompany;
     use HasActiveScope;
+    use HasLocalizedName;
 
     protected $fillable = [
         'company_id',

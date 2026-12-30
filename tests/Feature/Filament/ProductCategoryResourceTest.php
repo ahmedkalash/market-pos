@@ -71,6 +71,7 @@ class ProductCategoryResourceTest extends TestCase
 
     public function test_can_create_product_category()
     {
+        config()->set('app.bilingual_enabled', true);
         $company = Company::factory()->create(['is_active' => true]);
         $admin = $this->createAdminForCompany($company);
 
@@ -98,6 +99,7 @@ class ProductCategoryResourceTest extends TestCase
 
     public function test_can_edit_product_category_and_adjacency_list_parent()
     {
+        config()->set('app.bilingual_enabled', true);
         $company = Company::factory()->create(['is_active' => true]);
         $admin = $this->createAdminForCompany($company);
 

@@ -124,6 +124,7 @@ class TaxFreezeTest extends TestCase
 
     public function test_product_form_and_table_hide_tax_class_and_create_product_with_null_tax_class(): void
     {
+        config()->set('app.bilingual_enabled', true);
         $category = ProductCategory::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->store->id,
@@ -214,6 +215,7 @@ class TaxFreezeTest extends TestCase
 
     public function test_register_company_does_not_seed_tax_classes(): void
     {
+        config()->set('app.bilingual_enabled', true);
         Plan::factory()->create(['slug' => 'trial']);
 
         $otpMock = Mockery::mock(OtpService::class);

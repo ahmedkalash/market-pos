@@ -22,9 +22,9 @@ class InvoiceExtraItemPresetsTable
 
         return $table
             ->columns([
-                TextColumn::make('store.name')
+                TextColumn::make(lang_suffix('store.name'))
                     ->label(__('app.store'))
-                    ->searchable()
+                    ->searchable(['name_en', 'name_ar'])
                     ->sortable()
                     ->hidden($user->isStoreLevel()),
                 TextColumn::make('name')

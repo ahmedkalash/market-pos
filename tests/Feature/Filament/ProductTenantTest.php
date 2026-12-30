@@ -42,6 +42,7 @@ class ProductTenantTest extends TestCase
 
     public function test_variant_inherits_tenant_ids_from_product_during_creation()
     {
+        config()->set('app.bilingual_enabled', true);
         $product = Product::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => $this->store->id,
