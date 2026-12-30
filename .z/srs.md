@@ -459,25 +459,26 @@ settings
 - [ ] **Purchase Returns Unit Cost Override:** Allow users with a specific custom permission to override the `unit_cost` when returning items in a Purchase Return.
       - Add this custom permission to the company permissions.
       - Handle any side effects (e.g., recalculating totals, accounting for discrepancies) and further required actions.
+
 - [ ] Low Stock Alerts — Dashboard widget + in-app notifications for items hitting their threshold. Quick win once the ledger exists.
-- [ ] Concurrency control(prices, stock qty,...etc)
+
 - [ ] COGS (Cost of Goods Sold) Tracking (Later):
     - [ ] Link movements to purchase prices so the system can calculate accurate profit margins over time based on inventory flow (FIFO/LIFO).
+
 - [ ] Visual Inventory Trends (Charts) — The "Wow" Factor
     The Idea: Humans are bad at reading tables but great at reading charts.
     The Feature: Add a small "Performance Chart" at the top of the ledger. It shows a line graph of the stock level for the selected variant over the last 30 days.
     The Result: A manager can instantly see: "Oh, we are selling this faster than we are buying it; we will run out in 3 days."
+
 - [ ] Implement ShouldQueue on the NotifyLowStock notification. This offloads the delivery to your queue workers (Redis/Database), keeping the POS interface lightning fast.
+
 - [ ] Robustness Check: Are we missing anything? see: **.z\stock_notifications_for_bulk_importing.md**
       One small edge case in the industry is Bulk Updates. If a manager imports 500 products at once, they might get 500 individual notifications.
       Enterprise standard: We could implement a "Buffer" or "Digest" system where, if more than X alerts fire in a minute, we send a single summary notification: "15 items hit low stock in Store A."
-- [ ] **Streamlined Localization UI & Nullable English Fields (V2):**
-      - Make all English columns (`name_en`, `description_en`, etc.) nullable in the database, as many users in the Arabic market may not require English data.
-      - Refactor the UI (tables and forms) to consolidate the display of localized names. Instead of separate columns for Arabic and English, display the primary Arabic name prominently with the English name underneath it as a secondary description, saving horizontal space and simplifying the interface.
+- [ ] Concurrency control(prices, stock qty,...etc)
+
 
 - [ ] **Optimize Repeater Grid Space & UI in all Invoice Forms:**
-- [ ] - use field set and disable all form on wire load event to prevent overwriting
-        the form data in the browser by the one coming back from the server in all invoices forms
 
 - [ ] **Variant Stock Adjustment UX & Architecture Enhancements:** see: **.z\variant_stock_adjustment_enhancements.md**
       - Add inline `Adjust Stock` hint action on the variant edit `quantity` field (gated by `adjust_stock`) + optional "Set Exact Quantity" mode with optimistic concurrency guard, or evaluate setting/permission-gated ledger-backed inline edit.
@@ -493,7 +494,33 @@ settings
 - [ ] **delete user process: handle what should happen when deleting a user from a company or a store**
 - [ ] **delete product process: handle what should happen when deleting a product**
 
+---
 
+### Recommended Execution Order to Reach MVP Fast (Check First)
+
+> Track progress here first when starting a new chat. Each step links to its exact section and TODO item above so nothing is duplicated or ambiguous.
+
+1. **Step 1 — Quick Safety & Correctness Fixes (1–2 days)**
+   - [ ] Safe delete guards for Stores, Users, and Products → **Phase 8 - todo**: `delete store process: handle what should happen when deleting a store from a company`, `delete user process: handle what should happen when deleting a user from a company or a store`, `delete product process: handle what should happen when deleting a product`.
+   - [ ] Complete `override_purchase_return_unit_cost` permission seeding & server-side enforcement → **Phase 8 - todo**: `Purchase Returns Unit Cost Override`.
+   - [ ] Queue low-stock notifications (`implements ShouldQueue`) → **Phase 8 - todo**: `Implement ShouldQueue on the NotifyLowStock notification`.
+   - [ ] Variant `adjustStock` safety cleanup (`Halt` rollback on `InsufficientStockException`, exclude `OpeningStock` from manual reasons) → **Phase 8 - todo**: `Variant Stock Adjustment UX & Architecture Enhancements` (`.z\variant_stock_adjustment_enhancements.md`).
+
+2. **Step 2 — MVP Reports & Dashboard (3–4 days)**
+   - [ ] Dashboard KPIs + Low Stock widget → **Phase 8 - todo**: `Low Stock Alerts — Dashboard widget + in-app notifications for items hitting their threshold`.
+   - [ ] Daily Sales Report (per store, per cashier, by payment method, net after returns) → **Phase 6 — Reports & Tax**: `Sales reports` (`REP-001`, `REP-003`, `REP-012`).
+   - [ ] Stock Level & Low Stock Report → **Phase 6 — Reports & Tax**: `Stock reports` (`REP-006`, `REP-007`).
+   - [ ] Daily Z/X Closing Summary Report → **Phase 6 — Reports & Tax**: `Z/X reports` (`REP-004`, `REP-005`, `REP-013`).
+
+3. **Step 3 — Product Excel Import & Export (2–3 days — if onboarding real supermarkets directly)**
+   - [ ] Bulk import products via Excel (suppressing low-stock notifications during bulk import) → **Phase 3.1 — imports and Exports**: `Bulk import products via Excel` (`PRD-008`).
+   - [ ] Export product list to Excel → **Phase 3.1 — imports and Exports**: `Export product list to Excel` (`PRD-009`).
+
+4. **Step 4 — Phase 7 Launch Prep & Final Sanity Checks (2–3 days)**
+   - [ ] Tenant onboarding flow end-to-end verification → **Phase 7 — Polish & Launch**: `Tenant onboarding flow`.
+   - [ ] Security & permissions review (tenant isolation, role permissions, HTTPS, login throttling) → **Phase 7 — Polish & Launch**: `Security review` (`NFR-005`, `NFR-006`, `NFR-008`).
+   - [ ] Arabic RTL QA, POS performance/math/validation & concurrency sanity check → **Phase 7 — Polish & Launch**: `Arabic RTL testing`, `POS performance tuning`; **current**: `review front end` (blade, js, alpine, POS Math, front end validations); **Phase 8 - todo**: `Concurrency control(prices, stock qty,...etc)`.
+   - [ ] Production deployment + automated daily database backups → **Phase 7 — Polish & Launch**: `Deployment` (`NFR-007`).
 
 ---
 

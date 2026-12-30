@@ -230,3 +230,14 @@ Feature
   - [ ] VAT report
   - [ ] Historical Tax Snapshotting on Orders (For later, but important)
   When a government changes a tax rate (e.g., KSA changing from 5% to 15% a few years ago), merchants simply update their tax_classes rate. However, past orders must not change. Recommendation: When we design the orders and order_items tables (later in the plan), we must ensure we save the exact tax_rate and tax_amount as static numbers on the order row at the moment of sale. We cannot just calculate it on the fly using the current product's tax class.
+
+### Localization Roadmap — V2 Bilingual & V3 Global Multilingual (see `.z/doc/localization_rules.md`)
+- [ ] **Version 2 — Full Bilingual Support (Arabic + English):**
+  - Re-enable `APP_BILINGUAL_ENABLED=true` to unlock the dormant `*_en` form inputs/table columns, `LanguageSwitch`, POS language switcher, and Store `Localization` tab.
+  - Design configurable company/store primary & secondary language settings (`ar` / `en`) with dynamic primary-required validation and optional secondary-language input (`NULL` dehydration for blank entries).
+  - Consolidate admin catalog tables (`StoresTable`, `ProductCategoriesTable`, `BrandResource`, `AttributeResource`, `UnitOfMeasuresTable`) into a single stacked column (active locale bold on top, secondary language muted underneath).
+  - Complete full English (`lang/en/`) copy audit and LTR visual QA across Filament panels, POS Terminal, and thermal receipts.
+- [ ] **Version 3 — Full Global Multilingual Support (Any N Arbitrary Languages + Search Engine):**
+  - Evolve localized storage behind `HasLocalizedName` from fixed `*_ar`/`*_en` columns to dynamic N-language storage (JSON column via `spatie/laravel-translatable`/MySQL JSON or a dedicated translations table) so merchants can configure any arbitrary set of languages (e.g., French, Turkish, Urdu, 3+ languages per product).
+  - Add tenant-level language management UI (active languages, default language, dynamic required validation rules).
+  - Integrate **Laravel Scout** (Meilisearch / Typesense) with dedicated search indexes for fast multi-language catalog search, typo tolerance, and Arabic character normalization (`أ/إ/ا`, `ة/ه`).
