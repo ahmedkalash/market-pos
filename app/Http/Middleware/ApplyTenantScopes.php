@@ -27,6 +27,15 @@ class ApplyTenantScopes
             return $next($request);
         }
 
+        if (! $user->is_active) {
+            auth()->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('filament.app.auth.login')
+                ->with('error', __('deletion.account_deactivated'));
+        }
+
         $company = $user->company;
 
         if (! $company || ! $company->isActive()) {
@@ -36,6 +45,15 @@ class ApplyTenantScopes
 
             return redirect()->route('filament.app.auth.login')
                 ->with('error', __('app.suspended_msg'));
+        }
+
+        if ($user->isStoreLevel() && ! $user->store?->is_active) {
+            auth()->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('filament.app.auth.login')
+                ->with('error', __('deletion.store_deactivated'));
         }
 
         if (! $company->isSubscriptionValid()) {

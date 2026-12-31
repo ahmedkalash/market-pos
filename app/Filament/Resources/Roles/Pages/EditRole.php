@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\Roles\Pages;
 
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\Roles\RoleResource;
-use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 
 /**
@@ -20,7 +20,7 @@ class EditRole extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Actions\DeleteAction::make()
+            SafeDeleteAction::make()
                 // Hide the delete button if the role name matches a protected system role.
                 ->hidden(fn ($record) => in_array($record->name, array_keys(config('company_standard_roles.roles', [])))),
         ];

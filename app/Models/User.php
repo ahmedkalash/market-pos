@@ -96,6 +96,11 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasMedia
             return false;
         }
 
+        // Store-level users must belong to an active store
+        if ($this->isStoreLevel() && ! $this->store?->is_active) {
+            return false;
+        }
+
         return true;
     }
 
@@ -127,7 +132,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasMedia
 
     public function isCompanyAdmin(): bool
     {
-        return $this->hasRole(Roles::COMPANY_ADMIN->value);
+        return $this->hasRole(Roles::COMPANY_ADMIN->value) && $this->isCompanyLevel();
     }
 
     public function isStoreManager(): bool

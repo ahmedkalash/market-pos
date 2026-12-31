@@ -2,11 +2,12 @@
 
 namespace App\Filament\Resources\UnitOfMeasures\Tables;
 
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Models\User;
 use Auth;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -69,12 +70,14 @@ class UnitOfMeasuresTable
                     ->visible(fn () => $user->isCompanyLevel()),
             ])
             ->recordActions([
-                EditAction::make(),
-                DeleteAction::make(),
+                ActionGroup::make([
+                    EditAction::make(),
+                    SafeDeleteAction::make(),
+                ]),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

@@ -71,10 +71,12 @@ class InventoryService
                 );
             }
 
-            $storeId = $lockedVariant->product->store_id;
+            $companyId = $lockedVariant->company_id ?? $lockedVariant->product->company_id;
+            $storeId = $lockedVariant->store_id ?? $lockedVariant->product->store_id;
 
             // 1. Insert immutable movement record
             $movement = InventoryMovement::create([
+                'company_id' => $companyId,
                 'variant_id' => $lockedVariant->id,
                 'store_id' => $storeId,
                 'user_id' => auth()->id(),

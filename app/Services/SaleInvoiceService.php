@@ -306,6 +306,8 @@ class SaleInvoiceService
                 return;
             }
 
+            SafeDeletionService::make()->assertStoreIsActive((int) $invoice->store_id);
+
             // Guard: ensure the invoice actually has items or extra items before finalizing
             if ($invoice->items()->count() === 0 && $invoice->extraItems()->count() === 0) {
                 throw SaleInvoiceException::noItemsOrExtras();
@@ -506,6 +508,8 @@ class SaleInvoiceService
             if ($return->isFinalized()) {
                 return; // Idempotent — no-op if already finalized
             }
+
+            SafeDeletionService::make()->assertStoreIsActive((int) $return->store_id);
 
             if ($return->items()->count() === 0 && $return->extraItems()->count() === 0) {
                 throw SaleReturnException::noItemsOrExtras();

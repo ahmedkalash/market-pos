@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\Roles\Tables;
 
+use App\Filament\Actions\SafeDeleteAction;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
@@ -45,10 +45,11 @@ class RolesTable
             ->filters([
                 //
             ])
+            ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([
                 ActionGroup::make([
                     EditAction::make(),
-                    DeleteAction::make()
+                    SafeDeleteAction::make()
                         ->hidden(fn (Role $record) => in_array($record->name, array_keys(config('company_standard_roles.roles', [])))),
                 ])->badge(),
             ])

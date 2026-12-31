@@ -6,13 +6,13 @@ use App\Enums\InvoiceReturnStatus;
 use App\Enums\InvoiceType;
 use App\Enums\PurchaseInvoiceStatus;
 use App\Filament\Actions\FinalizeDocumentAction;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseInvoice;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
@@ -456,7 +456,7 @@ class PurchaseInvoicesTable
                     EditAction::make()
                         ->authorize('update_purchase_invoice')
                         ->visible(fn (PurchaseInvoice $record): bool => ! $record->isFinalized()),
-                    DeleteAction::make()
+                    SafeDeleteAction::make()
                         ->authorize('delete_purchase_invoice')
                         ->visible(fn (PurchaseInvoice $record): bool => ! $record->isFinalized()),
                 ]),

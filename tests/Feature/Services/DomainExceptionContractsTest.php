@@ -354,7 +354,7 @@ class DomainExceptionContractsTest extends TestCase
 
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
         try {
-            $deletedOrigItem->delete();
+            DB::table('sale_invoice_items')->where('id', $deletedOrigItem->id)->delete();
         } finally {
             DB::statement('SET FOREIGN_KEY_CHECKS=1');
         }

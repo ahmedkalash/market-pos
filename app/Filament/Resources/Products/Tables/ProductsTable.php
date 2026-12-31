@@ -2,14 +2,14 @@
 
 namespace App\Filament\Resources\Products\Tables;
 
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
@@ -428,12 +428,12 @@ class ProductsTable
                 ActionGroup::make([
                     ViewAction::make(),
                     EditAction::make(),
-                    DeleteAction::make(),
+                    SafeDeleteAction::make(),
                 ]),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

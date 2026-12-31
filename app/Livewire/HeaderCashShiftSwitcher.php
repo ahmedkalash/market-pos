@@ -147,7 +147,7 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
                     ? (int) ($data['store_id'] ?? 0)
                     : (int) $user->store_id;
 
-                if ($storeId <= 0 || ! Store::query()->whereKey($storeId)->exists()) {
+                if ($storeId <= 0 || ! Store::query()->active()->whereKey($storeId)->exists()) {
                     Notification::make()
                         ->danger()
                         ->title(__('cash_shift.open_shift_failed'))

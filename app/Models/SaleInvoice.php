@@ -9,6 +9,7 @@ use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
+use App\Models\Concerns\ProtectsFinalizedDocument;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SaleInvoice extends Model implements FinalizableDocument
 {
-    use BelongsToCompany, BelongsToStore, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasFactory, ProtectsFinalizedDocument;
 
     /** @var list<string> */
     protected $fillable = [

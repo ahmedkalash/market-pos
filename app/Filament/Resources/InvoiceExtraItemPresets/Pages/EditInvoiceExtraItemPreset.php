@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\InvoiceExtraItemPresets\Pages;
 
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\InvoiceExtraItemPresets\InvoiceExtraItemPresetResource;
-use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
 class EditInvoiceExtraItemPreset extends EditRecord
@@ -13,7 +13,7 @@ class EditInvoiceExtraItemPreset extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            SafeDeleteAction::make(),
         ];
     }
 }

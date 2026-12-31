@@ -23,7 +23,7 @@ class StoreFactory extends Factory
             'name_en' => fake()->company().' Branch',
             'name_ar' => fake()->company().' فرع',
             'address' => fake()->address(),
-            'phone' => fake()->phoneNumber(),
+            'phone' => fake()->e164PhoneNumber(),
             'email' => fake()->safeEmail(),
             'working_hours' => [
                 ['day' => 'saturday', 'from' => '08:00', 'to' => '22:00'],

@@ -69,18 +69,18 @@ class VendorResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('delete_vendor');
+        return ($user?->isCompanyLevel() ?? false) && $user->can('delete_vendor');
     }
 
     public static function canDeleteAny(): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('delete_any_vendor');
+        return ($user?->isCompanyLevel() ?? false) && $user->can('delete_any_vendor');
     }
 
     public static function form(Schema $schema): Schema

@@ -2,11 +2,11 @@
 
 namespace App\Filament\Resources\InvoiceExtraItemPresets\Tables;
 
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Models\User;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
@@ -65,12 +65,12 @@ class InvoiceExtraItemPresetsTable
             ->recordActions([
                 ActionGroup::make([
                     EditAction::make(),
-                    DeleteAction::make(),
+                    SafeDeleteAction::make(),
                 ]),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

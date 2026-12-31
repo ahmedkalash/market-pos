@@ -67,6 +67,7 @@ class StoreSettingsPage extends Page implements HasForms
     public function save(): void
     {
         $data = $this->form->getState();
+        unset($data['is_active']);
 
         try {
             Auth::user()->store->update($data);

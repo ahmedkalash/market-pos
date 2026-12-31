@@ -8,6 +8,7 @@ use App\Enums\SaleChannel;
 use App\Enums\SaleInvoiceReturnStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Filament\Actions\FinalizeDocumentAction;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\SaleInvoice;
@@ -15,7 +16,6 @@ use App\Models\User;
 use App\Services\SaleInvoiceService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
@@ -505,7 +505,7 @@ class SaleInvoicesTable
                     EditAction::make()
                         ->authorize('update_sale_invoice')
                         ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized()),
-                    DeleteAction::make()
+                    SafeDeleteAction::make()
                         ->authorize('delete_sale_invoice')
                         ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized()),
                 ]),

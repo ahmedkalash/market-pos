@@ -2,15 +2,16 @@
 
 namespace App\Models;
 
+use App\Contracts\FinalizableDocumentItem;
 use App\Enums\ExtraItemActionType;
+use App\Models\Concerns\ProtectsFinalizedDocumentItem;
 use Illuminate\Database\Eloquent\Casts\Attribute;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class PurchaseReturnExtraItem extends Model
+class PurchaseReturnExtraItem extends Model implements FinalizableDocumentItem
 {
-    use HasFactory;
+    use ProtectsFinalizedDocumentItem;
 
     /** @var list<string> */
     protected $fillable = [
@@ -38,6 +39,14 @@ class PurchaseReturnExtraItem extends Model
     public function purchaseReturn(): BelongsTo
     {
         return $this->belongsTo(PurchaseReturn::class);
+    }
+
+    /**
+     * @return BelongsTo<PurchaseReturn, $this>
+     */
+    public function parentDocument(): BelongsTo
+    {
+        return $this->purchaseReturn();
     }
 
     /**

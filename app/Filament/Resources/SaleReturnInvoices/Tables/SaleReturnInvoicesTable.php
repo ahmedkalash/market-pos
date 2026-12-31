@@ -7,6 +7,7 @@ use App\Enums\InvoiceType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Filament\Actions\FinalizeDocumentAction;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
@@ -14,9 +15,6 @@ use App\Models\User;
 use App\Services\SaleInvoiceService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
@@ -404,15 +402,11 @@ class SaleReturnInvoicesTable
                         ->openUrlInNewTab(),
                     EditAction::make()
                         ->visible(fn ($record) => $record->status === SaleReturnStatus::Draft),
-                    DeleteAction::make()
+                    SafeDeleteAction::make()
                         ->visible(fn ($record) => $record->status === SaleReturnStatus::Draft),
                 ]),
             ])
             ->recordActionsColumnLabel(__('app.actions'))
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
-            ]);
+            ->toolbarActions([]);
     }
 }

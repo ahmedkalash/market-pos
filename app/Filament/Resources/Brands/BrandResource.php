@@ -2,16 +2,20 @@
 
 namespace App\Filament\Resources\Brands;
 
+use App\Exceptions\DeletionException;
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Filament\Resources\Brands\Pages\ManageBrands;
 use App\Models\Brand;
 use App\Models\User;
+use App\Services\SafeDeletionService;
 use BackedEnum;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -27,42 +31,42 @@ class BrandResource extends Resource
 
     public static function canViewAny(): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('view_any_brand');
+        return $user?->can('view_any_brand') ?? false;
     }
 
     public static function canCreate(): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('create_brand');
+        return $user?->can('create_brand') ?? false;
     }
 
     public static function canEdit(Model $record): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('update_brand');
+        return $user?->can('update_brand') ?? false;
     }
 
     public static function canDelete(Model $record): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('delete_brand');
+        return ($user?->isCompanyLevel() ?? false) && $user->can('delete_brand');
     }
 
     public static function canDeleteAny(): bool
     {
-        /** @var User $user */
+        /** @var User|null $user */
         $user = Auth::user();
 
-        return $user && $user->can('delete_any_brand');
+        return ($user?->isCompanyLevel() ?? false) && $user->can('delete_any_brand');
     }
 
     protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedRectangleStack;
@@ -99,14 +103,18 @@ class BrandResource extends Resource
                     ->maxLength(255),
                 Toggle::make('is_active')
                     ->label(__('brand.is_active'))
+                    ->helperText(__('brand.is_active_helper'))
+                    ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
+                    ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
                     ->default(true)
-                    ->required(),
+                    ->required(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false),
             ]);
     }
 
     public static function table(Table $table): Table
     {
         return $table
+            ->recordActionsColumnLabel(__('app.actions'))
             ->columns([
                 TextColumn::make('name_ar')
                     ->label(static fn (): string => is_bilingual_enabled() ? __('brand.name_ar') : __('app.name'))
@@ -119,7 +127,29 @@ class BrandResource extends Resource
                     ->sortable(),
                 ToggleColumn::make('is_active')
                     ->label(__('brand.is_active'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_brand') ?? false))
+                    ->disabled(static fn (): bool => ! ((Auth::user()?->isCompanyLevel() ?? false) && (Auth::user()?->can('update_brand') ?? false)))
+                    ->updateStateUsing(static function (Brand $record, mixed $state): bool {
+                        $actor = Auth::user();
+                        $actor = $actor instanceof User ? $actor : null;
+
+                        try {
+                            if ((bool) $state) {
+                                SafeDeletionService::make()->activate($record, $actor);
+                            } else {
+                                SafeDeletionService::make()->deactivate($record, $actor);
+                            }
+                        } catch (DeletionException $e) {
+                            Notification::make()
+                                ->danger()
+                                ->title($e->getTitle())
+                                ->body($e->getMessage())
+                                ->send();
+
+                            return (bool) $record->fresh()?->is_active;
+                        }
+
+                        return (bool) $state;
+                    })
                     ->sortable(),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))
@@ -134,12 +164,14 @@ class BrandResource extends Resource
                 //
             ])
             ->recordActions([
-                EditAction::make(),
-                DeleteAction::make(),
+                ActionGroup::make([
+                    EditAction::make(),
+                    SafeDeleteAction::make(),
+                ]),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

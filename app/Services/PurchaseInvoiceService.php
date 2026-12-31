@@ -173,6 +173,8 @@ class PurchaseInvoiceService
                 return;
             }
 
+            SafeDeletionService::make()->assertStoreIsActive((int) $invoice->store_id);
+
             $invoice->load('items.variant.product');
 
             foreach ($invoice->items as $item) {
@@ -360,6 +362,8 @@ class PurchaseInvoiceService
             if ($return->isFinalized()) {
                 return; // Idempotent — no-op if already finalized
             }
+
+            SafeDeletionService::make()->assertStoreIsActive((int) $return->store_id);
 
             if ($return->items()->count() === 0 && $return->extraItems()->count() === 0) {
                 throw PurchaseInvoiceException::returnNoItemsOrExtras();

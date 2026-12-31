@@ -2,13 +2,14 @@
 
 namespace App\Filament\Resources\Attributes;
 
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Filament\Resources\Attributes\Pages\ListAttributes;
 use App\Models\Attribute;
 use App\Models\User;
 use BackedEnum;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
@@ -19,6 +20,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
@@ -94,7 +96,7 @@ class AttributeResource extends Resource
             ->components([
                 Select::make('store_id')
                     ->label(__('app.store'))
-                    ->relationship('store', lang_suffix('name'))
+                    ->relationship('store', lang_suffix('name'), fn (Builder $query, ?Model $record) => $query->active($record?->store_id))
                     ->required(fn () => $user->isCompanyLevel())
                     ->searchable(['name_en', 'name_ar'])
                     ->preload()
@@ -160,13 +162,16 @@ class AttributeResource extends Resource
                     ->searchable(['name_en', 'name_ar'])
                     ->visible(fn () => $user->isCompanyLevel()),
             ])
+            ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([
-                EditAction::make(),
-                DeleteAction::make(),
+                ActionGroup::make([
+                    EditAction::make(),
+                    SafeDeleteAction::make(),
+                ]),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

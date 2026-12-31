@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\ProductCategories\Pages;
 
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\ProductCategories\ProductCategoryResource;
-use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
 class EditProductCategory extends EditRecord
@@ -13,7 +13,7 @@ class EditProductCategory extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            SafeDeleteAction::make(),
         ];
     }
 }

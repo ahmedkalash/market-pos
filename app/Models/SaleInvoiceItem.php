@@ -2,17 +2,20 @@
 
 namespace App\Models;
 
+use App\Contracts\FinalizableDocumentItem;
 use App\Enums\DiscountType;
 use App\Enums\PriceType;
+use App\Models\Concerns\ProtectsFinalizedDocumentItem;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class SaleInvoiceItem extends Model
+class SaleInvoiceItem extends Model implements FinalizableDocumentItem
 {
     use HasFactory;
+    use ProtectsFinalizedDocumentItem;
 
     /** @var list<string> */
     protected $fillable = [
@@ -57,6 +60,14 @@ class SaleInvoiceItem extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(SaleInvoice::class, 'sale_invoice_id');
+    }
+
+    /**
+     * @return BelongsTo<SaleInvoice, $this>
+     */
+    public function parentDocument(): BelongsTo
+    {
+        return $this->invoice();
     }
 
     /**

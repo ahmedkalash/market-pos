@@ -61,6 +61,9 @@ class StoreSchema
 
                                         Toggle::make('is_active')
                                             ->label(__('app.active'))
+                                            ->helperText(__('store_settings.helpers.is_active'))
+                                            ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
+                                            ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
                                             ->default(true),
 
                                         Toggle::make('pos_require_open_shift')

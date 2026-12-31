@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Products\RelationManagers;
 use App\Enums\AdjustmentReason;
 use App\Enums\MovementDirection;
 use App\Exceptions\InsufficientStockException;
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Filament\Resources\InventoryMovements\InventoryMovementResource;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
@@ -20,8 +22,6 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -838,7 +838,9 @@ class VariantsRelationManager extends RelationManager
 
                             $record->attributeValues()->sync($valueIds);
                         }),
-                    DeleteAction::make(),
+                    SafeDeleteAction::make()
+                        ->authorize('delete_product')
+                        ->visible(static fn (): bool => Auth::user()?->can('delete_product') ?? false),
 
                     Action::make('adjustStock')
                         ->label(__('inventory.adjust_stock'))
@@ -933,7 +935,9 @@ class VariantsRelationManager extends RelationManager
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make()
+                        ->authorize('delete_any_product')
+                        ->visible(static fn (): bool => Auth::user()?->can('delete_any_product') ?? false),
                 ]),
             ]);
     }

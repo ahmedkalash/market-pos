@@ -12,6 +12,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
 class InvoiceExtraItemPresetForm
@@ -67,7 +69,8 @@ class InvoiceExtraItemPresetForm
 
         return Select::make('store_id')
             ->label(__('app.store'))
-            ->relationship('store', lang_suffix('name'))
+            ->relationship('store', lang_suffix('name'), fn (Builder $query, ?Model $record) => $query->active($record?->store_id))
+            ->searchable(['name_en', 'name_ar'])
             ->preload()
             ->required()
             ->helperText(__('sale_return.store_helper'));

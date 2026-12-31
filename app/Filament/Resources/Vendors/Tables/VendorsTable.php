@@ -2,9 +2,11 @@
 
 namespace App\Filament\Resources\Vendors\Tables;
 
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Models\User;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\IconColumn;
@@ -13,6 +15,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 
 class VendorsTable
 {
@@ -92,14 +95,26 @@ class VendorsTable
                         return $query->whereNull('email')->whereNull('phone');
                     }),
             ])
+            ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([
-                EditAction::make()
-                    ->modalWidth(Width::FiveExtraLarge),
-                DeleteAction::make(),
+                ActionGroup::make([
+                    EditAction::make()
+                        ->modalWidth(Width::FiveExtraLarge)
+                        ->mutateDataUsing(static function (array $data): array {
+                            /** @var User|null $user */
+                            $user = Auth::user();
+                            if ($user?->isStoreLevel()) {
+                                unset($data['is_active']);
+                            }
+
+                            return $data;
+                        }),
+                    SafeDeleteAction::make(),
+                ]),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

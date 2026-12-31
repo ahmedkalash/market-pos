@@ -8,6 +8,7 @@ use App\Enums\InvoiceReturnStatus;
 use App\Enums\PurchaseInvoiceStatus;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
+use App\Models\Concerns\ProtectsFinalizedDocument;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PurchaseInvoice extends Model implements FinalizableDocument
 {
-    use BelongsToCompany, BelongsToStore;
+    use BelongsToCompany, BelongsToStore, ProtectsFinalizedDocument;
 
     /** @var list<string> */
     protected $fillable = [

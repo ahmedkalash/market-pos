@@ -5,12 +5,12 @@ namespace App\Filament\Resources\SaleInvoices\Pages;
 use App\Enums\InvoiceType;
 use App\Enums\SaleChannel;
 use App\Filament\Actions\FinalizeDocumentAction;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Models\SaleInvoice;
 use App\Services\SaleInvoiceService;
 use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Auth;
 
@@ -58,7 +58,7 @@ class ViewSaleInvoice extends ViewRecord
                 ->authorize('update_sale_invoice')
                 ->visible(fn (SaleInvoice $record): bool => $record->isDraft()),
 
-            DeleteAction::make()
+            SafeDeleteAction::make()
                 ->authorize('delete_sale_invoice')
                 ->visible(fn (SaleInvoice $record): bool => $record->isDraft()),
 

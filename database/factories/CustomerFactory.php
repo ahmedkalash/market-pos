@@ -22,7 +22,7 @@ class CustomerFactory extends Factory
             'company_id' => Company::factory(),
             'name' => fake()->name(),
             'email' => fake()->safeEmail(),
-            'phone' => fake()->phoneNumber(),
+            'phone' => fake()->e164PhoneNumber(),
             'address' => fake()->address(),
             'tax_number' => fake()->numerify('#########'),
             'is_active' => true,

@@ -27,7 +27,7 @@ class CompanyFactory extends Factory
             'name_ar' => $name,
             'slug' => Str::slug($name),
             'email' => fake()->companyEmail(),
-            'phone' => fake()->phoneNumber(),
+            'phone' => fake()->e164PhoneNumber(),
             'address' => fake()->address(),
             'vat_number' => fake()->numerify('###-###-###'),
             'currency' => 'EGP',

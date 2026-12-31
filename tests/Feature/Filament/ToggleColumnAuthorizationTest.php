@@ -36,6 +36,8 @@ class ToggleColumnAuthorizationTest extends TestCase
 
     protected Store $store;
 
+    protected User $companyAdmin;
+
     protected User $manager;
 
     protected User $cashier;
@@ -53,6 +55,13 @@ class ToggleColumnAuthorizationTest extends TestCase
         setPermissionsTeamId($this->company->id);
 
         $this->store = Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
+        $this->companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $this->companyAdmin->assignRole(Roles::COMPANY_ADMIN->value);
 
         $this->manager = User::factory()->create([
             'company_id' => $this->company->id,
@@ -106,11 +115,18 @@ class ToggleColumnAuthorizationTest extends TestCase
         $cashierComponent->call('updateTableColumnState', 'is_active', (string) $brand->getKey(), false);
         $this->assertTrue((bool) $brand->fresh()->is_active);
 
-        // Manager has update_brand -> ToggleColumn enabled & updates DB
+        // Store Manager has update_brand, but Brand is_active toggling is restricted to Company-Level users only
         $this->actingAs($this->manager);
         $managerComponent = Livewire::test(ManageBrands::class);
-        $this->assertFalse($managerComponent->instance()->getTable()->getColumn('is_active')->isDisabled());
+        $this->assertTrue($managerComponent->instance()->getTable()->getColumn('is_active')->isDisabled());
         $managerComponent->call('updateTableColumnState', 'is_active', (string) $brand->getKey(), false);
+        $this->assertTrue((bool) $brand->fresh()->is_active);
+
+        // Company Admin (company-level + update_brand) -> ToggleColumn enabled & updates DB
+        $this->actingAs($this->companyAdmin);
+        $adminComponent = Livewire::test(ManageBrands::class);
+        $this->assertFalse($adminComponent->instance()->getTable()->getColumn('is_active')->isDisabled());
+        $adminComponent->call('updateTableColumnState', 'is_active', (string) $brand->getKey(), false);
         $this->assertFalse((bool) $brand->fresh()->is_active);
     }
 

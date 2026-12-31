@@ -8,6 +8,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Auth;
 
 class CustomerForm
 {
@@ -52,8 +53,11 @@ class CustomerForm
                     ->columnSpanFull(),
                 Toggle::make('is_active')
                     ->label(__('customer.is_active'))
+                    ->helperText(__('customer.is_active_helper'))
+                    ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
+                    ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
                     ->default(true)
-                    ->required(),
+                    ->required(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false),
             ]);
     }
 }

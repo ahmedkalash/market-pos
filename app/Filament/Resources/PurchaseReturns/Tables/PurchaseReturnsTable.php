@@ -5,12 +5,12 @@ namespace App\Filament\Resources\PurchaseReturns\Tables;
 use App\Enums\InvoiceType;
 use App\Enums\PurchaseReturnStatus;
 use App\Filament\Actions\FinalizeDocumentAction;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Models\PurchaseReturn;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
@@ -306,7 +306,7 @@ class PurchaseReturnsTable
                     EditAction::make()
                         ->authorize('update_purchase_return')
                         ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized()),
-                    DeleteAction::make()
+                    SafeDeleteAction::make()
                         ->authorize('delete_purchase_return')
                         ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized()),
                 ]),

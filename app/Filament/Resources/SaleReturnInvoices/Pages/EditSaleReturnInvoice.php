@@ -6,13 +6,13 @@ use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\SaleReturnException;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
 use App\Services\SaleInvoiceService;
 use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Cancel;
@@ -74,8 +74,9 @@ class EditSaleReturnInvoice extends EditRecord
                 ->action(function (): void {
                     $this->runWithFinalize(fn () => $this->save());
                 }),
-            DeleteAction::make()
-                ->authorize('delete_sale_return'),
+            SafeDeleteAction::make()
+                ->authorize('delete_sale_return')
+                ->visible(fn (SaleReturnInvoice $record): bool => $record->isDraft()),
         ];
     }
 

@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\Attributes\Pages;
 
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\Attributes\AttributeResource;
-use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
 class EditAttribute extends EditRecord
@@ -13,7 +13,7 @@ class EditAttribute extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            SafeDeleteAction::make(),
         ];
     }
 }

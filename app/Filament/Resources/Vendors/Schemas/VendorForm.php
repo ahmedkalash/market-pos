@@ -9,6 +9,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Unique;
 
 class VendorForm
@@ -44,10 +45,13 @@ class VendorForm
                                 ->maxLength(50),
                         ])->columns(2),
                     Section::make(__('vendor.settings'))
+                        ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
                         ->schema([
                             Toggle::make('is_active')
                                 ->label(__('vendor.is_active'))
                                 ->helperText(__('vendor.is_active_helper'))
+                                ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
+                                ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
                                 ->default(true),
                         ]),
                 ]),

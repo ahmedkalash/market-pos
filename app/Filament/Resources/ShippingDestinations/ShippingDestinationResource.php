@@ -2,14 +2,14 @@
 
 namespace App\Filament\Resources\ShippingDestinations;
 
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Filament\Resources\ShippingDestinations\Pages\ManageShippingDestinations;
 use App\Models\ShippingDestination;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
@@ -167,7 +167,7 @@ class ShippingDestinationResource extends Resource
             ->filters([
                 SelectFilter::make('store_id')
                     ->label(__('app.store'))
-                    ->relationship('store', lang_suffix('name'), fn (Builder $query) => $query->active())
+                    ->relationship('store', lang_suffix('name'))
                     ->searchable(['name_en', 'name_ar'])
                     ->preload()
                     ->visible(fn () => $user->isCompanyLevel()),
@@ -175,12 +175,12 @@ class ShippingDestinationResource extends Resource
             ->recordActions([
                 ActionGroup::make([
                     EditAction::make(),
-                    DeleteAction::make(),
+                    SafeDeleteAction::make(),
                 ])->label(__('app.actions')),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

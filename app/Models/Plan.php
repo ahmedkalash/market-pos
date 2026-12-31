@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Plan extends Model
 {
     use HasActiveScope;
+
     /** @use HasFactory<PlanFactory> */
     use HasFactory;
 

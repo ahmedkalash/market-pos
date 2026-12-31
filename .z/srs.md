@@ -505,6 +505,8 @@ settings
    - [ ] Complete `override_purchase_return_unit_cost` permission seeding & server-side enforcement → **Phase 8 - todo**: `Purchase Returns Unit Cost Override`.
    - [ ] Queue low-stock notifications (`implements ShouldQueue`) → **Phase 8 - todo**: `Implement ShouldQueue on the NotifyLowStock notification`.
    - [ ] Variant `adjustStock` safety cleanup (`Halt` rollback on `InsufficientStockException`, exclude `OpeningStock` from manual reasons) → **Phase 8 - todo**: `Variant Stock Adjustment UX & Architecture Enhancements` (`.z\variant_stock_adjustment_enhancements.md`).
+   - [ ] Scoped Roles & Permissions enhancement [Scoped Roles & Permissions enhancement](.z/Scoped Roles & Permissions enhancement.md)
+   - [ ] Disable user transfer between stores for MVP v1 (block `Store A -> Store B` & `Store A -> null`, restrict `UsersRelationManager` `AssociateAction` to unassigned users only, guard `null -> Store` first assignment, document v2 transfer spec in `Out of Scope for v1.md`) → [implementation_plan_disable_user_transfer_mvp.md](.z/implementation_plan_disable_user_transfer_mvp.md)
 
 2. **Step 2 — MVP Reports & Dashboard (3–4 days)**
    - [ ] Dashboard KPIs + Low Stock widget → **Phase 8 - todo**: `Low Stock Alerts — Dashboard widget + in-app notifications for items hitting their threshold`.

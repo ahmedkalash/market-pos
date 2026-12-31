@@ -7,6 +7,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
@@ -87,6 +88,11 @@ class ProductForm
                             ->searchable(['name_en', 'name_ar'])
                             ->preload()
                             ->nullable(),
+
+                        Toggle::make('is_active')
+                            ->label(__('app.active'))
+                            ->helperText(__('product.is_active_helper'))
+                            ->default(true),
 
                     ])
                     ->columns(2),

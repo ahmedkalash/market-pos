@@ -36,6 +36,7 @@ return [
         'compliance_note' => 'Regional tax compliance (E-invoicing) and VAT registration are managed by company headquarters.',
     ],
     'helpers' => [
+        'is_active' => 'When disabled, store-level users are immediately logged out and no invoices, returns, or cash shifts can be finalized for this branch.',
         'whatsapp_number' => 'Official WhatsApp contact for branch-specific customer support.',
         'receipt_header' => 'Appears at the very top of receipts. Ideal for branch names or welcome messages.',
         'receipt_footer' => 'Appears at the bottom of receipts. Use for branch-specific return policies or social links.',

@@ -26,22 +26,24 @@ class ProductVariantObserver
         $storeId = $variant->product->store_id;
         $companyId = $variant->product->store->company_id;
 
-        // Find Store Managers of the specific store
+        // Find active Store Managers of the specific store
         // We use withoutGlobalScopes() because the User model has a global store scope
         // that filters users by the current auth user's store, which would skip company admins.
         $storeManagers = User::query()
             ->withoutGlobalScopes()
             ->where('store_id', $storeId)
+            ->where('is_active', true)
             ->whereHas('roles', function ($query) use ($companyId) {
                 $query->where('roles.name', Roles::STORE_MANAGER->value)
                     ->where('roles.company_id', $companyId);
             })
             ->get();
 
-        // Find Company Admins of the company
+        // Find active Company Admins of the company
         $companyAdmins = User::query()
             ->withoutGlobalScopes()
             ->where('company_id', $companyId)
+            ->where('is_active', true)
             ->whereHas('roles', function ($query) use ($companyId) {
                 $query->where('roles.name', Roles::COMPANY_ADMIN->value)
                     ->where('roles.company_id', $companyId);
@@ -74,8 +76,18 @@ class ProductVariantObserver
             return;
         }
 
-        // 1. Fire alert if stock is low and alert hasn't been fired yet
+        // 1. Fire alert if stock is low and alert hasn't been fired yet (only for active variant/product/store)
         if ($productVariant->isLowStock() && ! $productVariant->low_stock_alert_fired) {
+            $productVariant->loadMissing('product.store');
+
+            if (
+                ! $productVariant->is_active
+                || ! $productVariant->product?->is_active
+                || ! $productVariant->product?->store?->is_active
+            ) {
+                return;
+            }
+
             $this->sendLowStockNotification($productVariant);
 
             // Update flag quietly to avoid recursive observer loops

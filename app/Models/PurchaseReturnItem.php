@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Contracts\FinalizableDocumentItem;
+use App\Models\Concerns\ProtectsFinalizedDocumentItem;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class PurchaseReturnItem extends Model
+class PurchaseReturnItem extends Model implements FinalizableDocumentItem
 {
+    use ProtectsFinalizedDocumentItem;
+
     /** @var list<string> */
     protected $fillable = [
         'purchase_return_id',
@@ -65,6 +69,14 @@ class PurchaseReturnItem extends Model
     public function purchaseReturn(): BelongsTo
     {
         return $this->belongsTo(PurchaseReturn::class);
+    }
+
+    /**
+     * @return BelongsTo<PurchaseReturn, $this>
+     */
+    public function parentDocument(): BelongsTo
+    {
+        return $this->purchaseReturn();
     }
 
     /**

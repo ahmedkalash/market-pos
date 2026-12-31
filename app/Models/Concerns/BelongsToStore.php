@@ -39,8 +39,15 @@ trait BelongsToStore
             if (auth()->hasUser() && ! $model->store_id) {
                 $user = auth()->user();
 
-                // Only auto-fill if the user is actually assigned to a store
-                if ($user->store_id) {
+                // Only auto-fill if the user is assigned to a store in the same company.
+                // Never copy a store_id across company boundaries (e.g., creating a company-level
+                // admin for another company while a store-level user is authenticated).
+                $modelCompanyId = $model->getAttribute('company_id');
+
+                if (
+                    $user->store_id
+                    && ($modelCompanyId === null || (int) $modelCompanyId === (int) $user->company_id)
+                ) {
                     $model->store_id = $user->store_id;
                 }
             }

@@ -3,9 +3,12 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Enums\Roles;
+use App\Exceptions\DeletionException;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
-use Filament\Actions\DeleteAction;
+use App\Services\SafeDeletionService;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\Auth;
 
@@ -13,10 +16,12 @@ class EditUser extends EditRecord
 {
     protected static string $resource = UserResource::class;
 
+    protected bool $wasDeactivated = false;
+
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            SafeDeleteAction::make(),
         ];
     }
 
@@ -62,6 +67,43 @@ class EditUser extends EditRecord
         return $data;
     }
 
+    protected function beforeSave(): void
+    {
+        $this->wasDeactivated = false;
+
+        /** @var User $record */
+        $record = $this->getRecord();
+        $actor = Auth::user();
+        $actor = $actor instanceof User ? $actor : null;
+
+        $service = SafeDeletionService::make();
+
+        $newActiveState = array_key_exists('is_active', $this->data)
+            ? (bool) $this->data['is_active']
+            : (bool) $record->is_active;
+
+        try {
+            if ($record->is_active && ! $newActiveState) {
+                $service->assertCanDeactivateUser($record, $actor);
+                $this->wasDeactivated = true;
+            }
+
+            $newRole = $this->data['role'] ?? null;
+            if (is_string($newRole) && filled($newRole)) {
+                $service->assertCanChangeUserRole($record, $newRole, $actor);
+            }
+        } catch (DeletionException $e) {
+            Notification::make()
+                ->danger()
+                ->title($e->getTitle())
+                ->body($e->getMessage())
+                ->send();
+
+            $this->wasDeactivated = false;
+            $this->halt(true);
+        }
+    }
+
     /**
      * Hook that runs immediately after the updated User record is written to the database.
      * Used exclusively to handle manual Role synchronization and security actions (transfers).
@@ -74,12 +116,12 @@ class EditUser extends EditRecord
         $record = $this->record;
 
         if ($role) {
-            // Because Super Admins have their own entirely separate panel and resources,
-            // we NEVER have to worry about cross-company pollution here. The currently authenticated
-            // user is guaranteed to be a Company/Store user, and our persistent Livewire middleware
-            // automatically scopes Spatie to their company context behind the scenes.
-            // Ergo, `setPermissionsTeamId` is redundant and removed. We confidently sync directly.
             $record->syncRoles([$role]);
+        }
+
+        if ($this->wasDeactivated) {
+            SafeDeletionService::make()->revokeSessionsForUser((int) $record->id);
+            $this->wasDeactivated = false;
         }
     }
 }

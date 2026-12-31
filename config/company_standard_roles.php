@@ -56,8 +56,6 @@ return [
                 'view_brand',
                 'create_brand',
                 'update_brand',
-                'delete_brand',
-                'delete_any_brand',
                 // inventory
                 'adjust_stock',
                 'view_inventory_movement',
@@ -66,8 +64,6 @@ return [
                 'view_vendor',
                 'create_vendor',
                 'update_vendor',
-                'delete_vendor',
-                'delete_any_vendor',
                 // sale invoices
                 'view_any_sale_invoice',
                 'view_sale_invoice',
@@ -88,8 +84,6 @@ return [
                 'view_customer',
                 'create_customer',
                 'update_customer',
-                'delete_customer',
-                'delete_any_customer',
                 // sale returns
                 'view_any_sale_return',
                 'view_sale_return',

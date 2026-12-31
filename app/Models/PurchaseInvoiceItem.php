@@ -2,14 +2,18 @@
 
 namespace App\Models;
 
+use App\Contracts\FinalizableDocumentItem;
 use App\Enums\DiscountType;
+use App\Models\Concerns\ProtectsFinalizedDocumentItem;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class PurchaseInvoiceItem extends Model
+class PurchaseInvoiceItem extends Model implements FinalizableDocumentItem
 {
+    use ProtectsFinalizedDocumentItem;
+
     /** @var list<string> */
     protected $fillable = [
         'purchase_invoice_id',
@@ -86,6 +90,14 @@ class PurchaseInvoiceItem extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(PurchaseInvoice::class, 'purchase_invoice_id');
+    }
+
+    /**
+     * @return BelongsTo<PurchaseInvoice, $this>
+     */
+    public function parentDocument(): BelongsTo
+    {
+        return $this->invoice();
     }
 
     /**

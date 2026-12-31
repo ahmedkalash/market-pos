@@ -3,17 +3,20 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Enums\Roles;
+use App\Exceptions\DeletionException;
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
+use App\Services\SafeDeletionService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
+use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\SpatieMediaLibraryImageColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -63,7 +66,7 @@ class UsersTable
                     ->placeholder(__('app.all_stores'))
                     ->badge()
                     ->color('gray')
-                    ->visible($authUser->isSuperAdmin() || $authUser->isCompanyLevel()), // commented for testing
+                    ->visible($authUser->isSuperAdmin() || $authUser->isCompanyLevel()),
 
                 TextColumn::make('phone')
                     ->label(__('app.phone'))
@@ -89,17 +92,11 @@ class UsersTable
                         $query->where('roles.company_id', $authUser->company_id);
 
                         // 1. Enforce Company Admin Protection
-                        // Only top-level administrators (Company Admins & Super Admins)
-                        // have the authority to even see or filter by the 'company_admin' role.
                         if (! $authUser->isCompanyAdmin() && ! $authUser->isSuperAdmin()) {
                             $query->where('name', '!=', Roles::COMPANY_ADMIN->value);
                         }
 
                         // 2. Enforce Store Manager Protection
-                        // In the store level, only a Store Manager can see or filter by the 'store_manager' role.
-                        // Lower-level store staff (like Cashiers or Stock Clerks) are shielded from seeing this role.
-                        // Note: In the company level, Company Admins (and other authorized company-level staff)
-                        // bypass this block and CAN see/filter by the 'store_manager' role.
                         if ($authUser->isStoreLevel() && ! $authUser->isStoreManager()) {
                             $query->where('name', '!=', Roles::STORE_MANAGER->value);
                         }
@@ -123,17 +120,40 @@ class UsersTable
             ->recordActions([
                 ActionGroup::make([
                     ViewAction::make()
-                        ->visible(fn ($record) => UserResource::canView($record)),
+                        ->visible(static fn (User $record): bool => UserResource::canView($record)),
                     EditAction::make()
-                        ->visible(fn ($record) => UserResource::canEdit($record)),
-                    DeleteAction::make()
-                        ->visible(fn ($record) => UserResource::canDelete($record)),
+                        ->visible(static fn (User $record): bool => UserResource::canEdit($record)),
+                    SafeDeleteAction::make()
+                        ->visible(static fn (User $record): bool => UserResource::canDelete($record)),
                     Action::make('toggleActive')
-                        ->label(fn ($record) => $record->is_active ? __('app.deactivate') : __('app.activate'))
-                        ->icon(fn ($record) => $record->is_active ? 'heroicon-m-x-circle' : 'heroicon-m-check-circle')
-                        ->color(fn ($record) => $record->is_active ? 'danger' : 'success')
-                        ->action(function ($record) {
-                            $record->update(['is_active' => ! $record->is_active]);
+                        ->label(static fn (User $record): string => $record->is_active ? __('app.deactivate') : __('app.activate'))
+                        ->icon(static fn (User $record): string => $record->is_active ? 'heroicon-m-x-circle' : 'heroicon-m-check-circle')
+                        ->color(static fn (User $record): string => $record->is_active ? 'danger' : 'success')
+                        ->requiresConfirmation()
+                        ->visible(static fn (User $record): bool => UserResource::canEdit($record))
+                        ->authorize(static fn (User $record): bool => UserResource::canEdit($record))
+                        ->action(static function (User $record): void {
+                            $actor = Auth::user();
+                            $actor = $actor instanceof User ? $actor : null;
+
+                            try {
+                                if ($record->is_active) {
+                                    SafeDeletionService::make()->deactivate($record, $actor);
+                                } else {
+                                    SafeDeletionService::make()->activate($record, $actor);
+                                }
+                            } catch (DeletionException $e) {
+                                Notification::make()
+                                    ->danger()
+                                    ->title($e->getTitle())
+                                    ->body($e->getMessage())
+                                    ->send();
+
+                                throw (new Halt)->rollBackDatabaseTransaction(true);
+                            }
+
+                            $record->refresh();
+
                             Notification::make()
                                 ->success()
                                 ->title($record->is_active ? __('app.activated_successfully') : __('app.deactivated_successfully'))
@@ -143,38 +163,145 @@ class UsersTable
                     ->icon('heroicon-m-ellipsis-vertical')
                     ->label(null)
                     ->tooltip(__('app.actions')),
-
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()
-                        ->before(function (Collection $records, DeleteBulkAction $action) use ($authUser) {
-                            foreach ($records as $record) {
-                                if (! $record->isManageableBy($authUser)) {
-                                    Notification::make()
-                                        ->danger()
-                                        ->title(__('app.unauthorized'))
-                                        ->body(__('app.unauthorized_management_body'))
-                                        ->send();
-
-                                    $action->halt();
-                                }
-                            }
-                        }),
+                    SafeDeleteBulkAction::make(),
                     BulkAction::make('activate')
                         ->label(__('app.activate_selected'))
                         ->icon('heroicon-m-check-circle')
                         ->color('success')
-                        ->action(fn (Collection $records) => $records->each->update(['is_active' => true]))
-                        ->deselectRecordsAfterCompletion()
-                        ->successNotificationTitle(__('app.activated_successfully')),
+                        ->visible(static fn (): bool => Auth::user()?->can('update_user') ?? false)
+                        ->authorize('update_user')
+                        ->action(static function (Collection $records): void {
+                            $actor = Auth::user();
+                            $actor = $actor instanceof User ? $actor : null;
+                            $service = SafeDeletionService::make();
+
+                            $updatedCount = 0;
+                            $skippedNames = [];
+                            $lastException = null;
+
+                            foreach ($records as $record) {
+                                if (! $record instanceof User) {
+                                    continue;
+                                }
+
+                                try {
+                                    $service->activate($record, $actor);
+                                    $updatedCount++;
+                                } catch (DeletionException $e) {
+                                    $skippedNames[] = $record->name;
+                                    $lastException = $e;
+                                }
+                            }
+
+                            $separator = app()->getLocale() === 'ar' ? '، ' : ', ';
+
+                            if ($updatedCount === 0 && empty($skippedNames)) {
+                                return;
+                            }
+
+                            if ($updatedCount === 0) {
+                                Notification::make()
+                                    ->danger()
+                                    ->title(__('deletion.bulk_none_updated_title'))
+                                    ->body(count($skippedNames) === 1 && $lastException !== null
+                                        ? $lastException->getMessage()
+                                        : __('deletion.bulk_none_updated_body', ['records' => implode($separator, $skippedNames)]))
+                                    ->send();
+
+                                throw (new Halt)->rollBackDatabaseTransaction(true);
+                            }
+
+                            if (! empty($skippedNames)) {
+                                Notification::make()
+                                    ->warning()
+                                    ->title(__('deletion.bulk_activation_partial_title'))
+                                    ->body(__('deletion.bulk_activation_partial_body', [
+                                        'updated' => $updatedCount,
+                                        'skipped' => count($skippedNames),
+                                        'records' => implode($separator, $skippedNames),
+                                    ]))
+                                    ->send();
+
+                                return;
+                            }
+
+                            Notification::make()
+                                ->success()
+                                ->title(__('app.activated_successfully'))
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
                     BulkAction::make('deactivate')
                         ->label(__('app.deactivate_selected'))
                         ->icon('heroicon-m-x-circle')
                         ->color('danger')
-                        ->action(fn (Collection $records) => $records->each->update(['is_active' => false]))
-                        ->deselectRecordsAfterCompletion()
-                        ->successNotificationTitle(__('app.deactivated_successfully')),
+                        ->requiresConfirmation()
+                        ->visible(static fn (): bool => Auth::user()?->can('update_user') ?? false)
+                        ->authorize('update_user')
+                        ->action(static function (Collection $records): void {
+                            $actor = Auth::user();
+                            $actor = $actor instanceof User ? $actor : null;
+                            $service = SafeDeletionService::make();
+
+                            $updatedCount = 0;
+                            $skippedNames = [];
+                            $lastException = null;
+
+                            foreach ($records as $record) {
+                                if (! $record instanceof User) {
+                                    continue;
+                                }
+
+                                try {
+                                    $service->deactivate($record, $actor);
+                                    $updatedCount++;
+                                } catch (DeletionException $e) {
+                                    $skippedNames[] = $record->name;
+                                    $lastException = $e;
+                                }
+                            }
+
+                            $separator = app()->getLocale() === 'ar' ? '، ' : ', ';
+
+                            if ($updatedCount === 0 && empty($skippedNames)) {
+                                return;
+                            }
+
+                            if ($updatedCount === 0) {
+                                Notification::make()
+                                    ->danger()
+                                    ->title(__('deletion.bulk_none_updated_title'))
+                                    ->body(count($skippedNames) === 1 && $lastException !== null
+                                        ? $lastException->getMessage()
+                                        : __('deletion.bulk_none_updated_body', ['records' => implode($separator, $skippedNames)]))
+                                    ->send();
+
+                                throw (new Halt)->rollBackDatabaseTransaction(true);
+                            }
+
+                            if (! empty($skippedNames)) {
+                                Notification::make()
+                                    ->warning()
+                                    ->title(__('deletion.bulk_deactivation_partial_title'))
+                                    ->body(__('deletion.bulk_deactivation_partial_body', [
+                                        'updated' => $updatedCount,
+                                        'skipped' => count($skippedNames),
+                                        'records' => implode($separator, $skippedNames),
+                                    ]))
+                                    ->send();
+
+                                return;
+                            }
+
+                            Notification::make()
+                                ->success()
+                                ->title(__('app.deactivated_successfully'))
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
                 ]),
             ])
             ->defaultSort('created_at', 'desc');

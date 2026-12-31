@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\Attributes\Tables;
 
+use App\Filament\Actions\SafeDeleteBulkAction;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Table;
 
@@ -23,7 +23,7 @@ class AttributesTable
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    SafeDeleteBulkAction::make(),
                 ]),
             ]);
     }

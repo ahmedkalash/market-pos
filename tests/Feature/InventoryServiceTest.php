@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\AdjustmentReason;
 use App\Enums\MovementDirection;
 use App\Enums\MovementType;
+use App\Enums\Roles;
 use App\Exceptions\InsufficientStockException;
+use App\Filament\Resources\InventoryMovements\Pages\ManageInventoryMovements;
 use App\Models\Company;
 use App\Models\InventoryMovement;
 use App\Models\Product;
@@ -16,7 +19,9 @@ use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use App\Services\InventoryService;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class InventoryServiceTest extends TestCase
@@ -96,6 +101,7 @@ class InventoryServiceTest extends TestCase
         $this->assertEquals('Found extra during count', $movement->notes);
         $this->assertEquals($this->user->id, $movement->user_id);
         $this->assertEquals($this->store->id, $movement->store_id);
+        $this->assertEquals($this->store->company_id, $movement->company_id);
     }
 
     public function test_adjust_stock_subtract_decreases_quantity(): void
@@ -227,5 +233,111 @@ class InventoryServiceTest extends TestCase
 
         $this->assertCount(1, $movements);
         $this->assertInstanceOf(InventoryMovement::class, $movements->first());
+    }
+
+    public function test_inventory_movements_persist_company_id_without_auth_and_enforce_multi_tenant_and_store_scoping(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $companyA = Company::factory()->create(['is_active' => true]);
+        app(CreateDefaultCompanyRolesAction::class)->execute($companyA);
+        $storeA1 = Store::factory()->create(['company_id' => $companyA->id, 'is_active' => true]);
+        $storeA2 = Store::factory()->create(['company_id' => $companyA->id, 'is_active' => true]);
+
+        setPermissionsTeamId($companyA->id);
+        $companyAAdmin = User::factory()->create([
+            'company_id' => $companyA->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $companyAAdmin->assignRole(Roles::COMPANY_ADMIN->value);
+
+        $storeA1Manager = User::factory()->create([
+            'company_id' => $companyA->id,
+            'store_id' => $storeA1->id,
+            'is_active' => true,
+        ]);
+        $storeA1Manager->assignRole(Roles::STORE_MANAGER->value);
+
+        $companyB = Company::factory()->create(['is_active' => true]);
+        app(CreateDefaultCompanyRolesAction::class)->execute($companyB);
+        $storeB1 = Store::factory()->create(['company_id' => $companyB->id, 'is_active' => true]);
+
+        setPermissionsTeamId($companyB->id);
+        $companyBAdmin = User::factory()->create([
+            'company_id' => $companyB->id,
+            'store_id' => null,
+            'is_active' => true,
+        ]);
+        $companyBAdmin->assignRole(Roles::COMPANY_ADMIN->value);
+
+        // Create variants in Store A1, Store A2, and Store B1 (Company B)
+        $variantA1 = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $companyA->id,
+            'store_id' => $storeA1->id,
+            'product_id' => Product::factory()->create(['company_id' => $companyA->id, 'store_id' => $storeA1->id])->id,
+            'uom_id' => UnitOfMeasure::factory()->create(['company_id' => $companyA->id, 'store_id' => $storeA1->id])->id,
+        ]);
+        $variantA2 = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $companyA->id,
+            'store_id' => $storeA2->id,
+            'product_id' => Product::factory()->create(['company_id' => $companyA->id, 'store_id' => $storeA2->id])->id,
+            'uom_id' => UnitOfMeasure::factory()->create(['company_id' => $companyA->id, 'store_id' => $storeA2->id])->id,
+        ]);
+        $variantB1 = ProductVariant::factory()->withStock(50)->create([
+            'company_id' => $companyB->id,
+            'store_id' => $storeB1->id,
+            'product_id' => Product::factory()->create(['company_id' => $companyB->id, 'store_id' => $storeB1->id])->id,
+            'uom_id' => UnitOfMeasure::factory()->create(['company_id' => $companyB->id, 'store_id' => $storeB1->id])->id,
+        ]);
+
+        // Unauthenticated (CLI/queue) calls must still populate company_id from the variant
+        auth()->logout();
+        $movementA1 = $this->service->adjustStock($variantA1, 5, MovementDirection::In, AdjustmentReason::StocktakeCorrection);
+        $movementA2 = $this->service->adjustStock($variantA2, 7, MovementDirection::In, AdjustmentReason::StocktakeCorrection);
+        $movementB1 = $this->service->adjustStock($variantB1, 9, MovementDirection::In, AdjustmentReason::StocktakeCorrection);
+
+        $this->assertSame($companyA->id, $movementA1->company_id);
+        $this->assertSame($companyA->id, $movementA2->company_id);
+        $this->assertSame($companyB->id, $movementB1->company_id);
+        $this->assertSame($companyA->id, $movementA1->company->id);
+
+        // 1. Company A Admin sees BOTH Store A1 & Store A2 movements, and NEVER Company B's movement
+        setPermissionsTeamId($companyA->id);
+        $this->actingAs($companyAAdmin);
+        $visibleToCompanyAAdmin = InventoryMovement::query()->pluck('id')->all();
+        $this->assertContains($movementA1->id, $visibleToCompanyAAdmin);
+        $this->assertContains($movementA2->id, $visibleToCompanyAAdmin);
+        $this->assertNotContains($movementB1->id, $visibleToCompanyAAdmin);
+
+        Livewire::test(ManageInventoryMovements::class)
+            ->assertCanSeeTableRecords([$movementA1, $movementA2])
+            ->assertCanNotSeeTableRecords([$movementB1]);
+
+        // 2. Store A1 Manager sees ONLY Store A1's movement (not Store A2, not Company B)
+        $this->actingAs($storeA1Manager);
+        $visibleToStoreManager = InventoryMovement::query()->pluck('id')->all();
+        $this->assertSame([$movementA1->id], $visibleToStoreManager);
+
+        Livewire::test(ManageInventoryMovements::class)
+            ->assertCanSeeTableRecords([$movementA1])
+            ->assertCanNotSeeTableRecords([$movementA2, $movementB1]);
+
+        // 3. Company B Admin sees ONLY Company B's movement (never Company A's)
+        setPermissionsTeamId($companyB->id);
+        $this->actingAs($companyBAdmin);
+        $visibleToCompanyBAdmin = InventoryMovement::query()->pluck('id')->all();
+        $this->assertSame([$movementB1->id], $visibleToCompanyBAdmin);
+
+        Livewire::test(ManageInventoryMovements::class)
+            ->assertCanSeeTableRecords([$movementB1])
+            ->assertCanNotSeeTableRecords([$movementA1, $movementA2]);
+
+        // 4. Unauthenticated CLI/system context sees movements across all companies
+        auth()->logout();
+        $visibleUnscoped = InventoryMovement::query()->pluck('id')->all();
+        $this->assertContains($movementA1->id, $visibleUnscoped);
+        $this->assertContains($movementA2->id, $visibleUnscoped);
+        $this->assertContains($movementB1->id, $visibleUnscoped);
     }
 }

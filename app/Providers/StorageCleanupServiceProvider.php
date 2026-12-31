@@ -18,7 +18,8 @@ class StorageCleanupServiceProvider extends ServiceProvider
     {
         // 1. Handle Attribute-Based File Cleanup (Standard FileUpload)
         // Optimized with early bails for non-file-bearing models.
-        Event::listen('eloquent.deleting: *', function (string $event, array $models) {
+        // Listen on `deleted` (post-SQL delete) so rolled-back or halted deletes never destroy files on disk.
+        Event::listen('eloquent.deleted: *', function (string $event, array $models) {
             foreach ($models as $model) {
                 if ($this->shouldCleanup($model) && $this->shouldCleanupOnDeletion($model)) {
                     $this->cleanupAttributeFiles($model);
@@ -40,8 +41,8 @@ class StorageCleanupServiceProvider extends ServiceProvider
         Event::listen('eloquent.forceDeleted: *', function (string $event, array $models) {
             foreach ($models as $model) {
                 if ($model instanceof HasMedia) {
-                    // Explicitly clear all media collections to purge physical files.
-                    $model->clearMediaCollection();
+                    // Explicitly delete all media records across every collection to purge physical files.
+                    $model->media()->get()->each->delete();
                 }
             }
         });

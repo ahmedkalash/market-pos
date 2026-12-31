@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Contracts\ImmutableLedgerRecord;
 use App\Enums\CashShiftStatus;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
+use App\Models\Concerns\PreventsLedgerDeletion;
 use App\Services\CashShiftService;
 use Database\Factories\CashShiftFactory;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -14,10 +16,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class CashShift extends Model
+class CashShift extends Model implements ImmutableLedgerRecord
 {
     /** @use HasFactory<CashShiftFactory> */
-    use BelongsToCompany, BelongsToStore, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasFactory, PreventsLedgerDeletion;
 
     /** @var array<string, mixed>|null */
     protected ?array $cachedBreakdown = null;

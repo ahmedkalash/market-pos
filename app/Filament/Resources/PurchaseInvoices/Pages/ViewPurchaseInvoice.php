@@ -4,12 +4,12 @@ namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
 use App\Enums\InvoiceType;
 use App\Filament\Actions\FinalizeDocumentAction;
+use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
 use App\Models\PurchaseInvoice;
 use App\Services\PurchaseInvoiceService;
 use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\ViewRecord;
 
 class ViewPurchaseInvoice extends ViewRecord
@@ -45,7 +45,7 @@ class ViewPurchaseInvoice extends ViewRecord
                 ->authorize('update_purchase_invoice')
                 ->visible(fn (PurchaseInvoice $record): bool => $record->isDraft()),
 
-            DeleteAction::make()
+            SafeDeleteAction::make()
                 ->authorize('delete_purchase_invoice')
                 ->visible(fn (PurchaseInvoice $record): bool => $record->isDraft()),
 

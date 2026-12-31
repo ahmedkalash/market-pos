@@ -2,14 +2,26 @@
 
 namespace App\Models;
 
+use App\Contracts\CompanyWideSharedEntity;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\ProtectsSharedEntityActiveStatus;
 use Illuminate\Database\Eloquent\Model;
 
-class Vendor extends Model
+class Vendor extends Model implements CompanyWideSharedEntity
 {
     use BelongsToCompany;
     use HasActiveScope;
+    use ProtectsSharedEntityActiveStatus;
+
+    /**
+     * Default attribute values for newly instantiated models (overwritten by DB values on existing records).
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_active' => true,
+    ];
 
     protected $fillable = [
         'company_id',

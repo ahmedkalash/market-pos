@@ -3,15 +3,14 @@
 namespace App\Filament\Resources\Stores\RelationManagers;
 
 use App\Enums\Roles;
+use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeDeleteBulkAction;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\AssociateAction;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use Filament\Actions\DissociateAction;
-use Filament\Actions\DissociateBulkAction;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -20,6 +19,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 use Spatie\Permission\Models\Role;
 
 class UsersRelationManager extends RelationManager
@@ -72,9 +72,28 @@ class UsersRelationManager extends RelationManager
                     ->visible(fn () => auth()->user()->can('update_store'))
                     ->label(__('store_settings.actions.add_user_to_store'))
                     ->preloadRecordSelect()
-                    ->recordSelectOptionsQuery(fn (Builder $query) => $query
-                        ->whereDoesntHave('roles', fn ($q) => $q->where('name', Roles::COMPANY_ADMIN->value))
-                    ),
+                    ->recordSelectOptionsQuery(function (Builder $query): Builder {
+                        /** @var User|null $actor */
+                        $actor = Auth::user();
+
+                        if (! $actor) {
+                            return $query->whereRaw('1 = 0');
+                        }
+
+                        $query->where('users.id', '!=', $actor->id)
+                            ->where('users.company_id', $actor->company_id)
+                            ->whereDoesntHave('roles', static fn (Builder $q) => $q->where('name', Roles::COMPANY_ADMIN->value));
+
+                        if ($actor->isStoreLevel()) {
+                            $query->where('users.store_id', $actor->store_id);
+
+                            if (! $actor->isStoreManager()) {
+                                $query->whereDoesntHave('roles', static fn (Builder $q) => $q->where('name', Roles::STORE_MANAGER->value));
+                            }
+                        }
+
+                        return $query;
+                    }),
             ])
             ->recordActions([
                 ActionGroup::make([
@@ -82,20 +101,18 @@ class UsersRelationManager extends RelationManager
                         ->label(__('filament-actions::edit.single.label'))
                         ->icon(Heroicon::PencilSquare)
                         ->color('primary')
-                        ->url(fn (User $record): string => UserResource::getUrl('edit', ['record' => $record])),
-                    DissociateAction::make()
-                        ->visible(fn () => auth()->user()->can('update_store'))
-                        ->label(__('store_settings.actions.dissociate_user_from_store')),
+                        ->visible(static fn (User $record): bool => UserResource::canEdit($record))
+                        ->url(static fn (User $record): string => UserResource::getUrl('edit', ['record' => $record])),
+                    SafeDeleteAction::make()
+                        ->authorize(static fn (User $record): bool => UserResource::canDelete($record))
+                        ->visible(static fn (User $record): bool => UserResource::canDelete($record)),
                 ]),
-
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DissociateBulkAction::make()
-                        ->visible(fn () => auth()->user()->can('update_user'))
-                        ->label(__('store_settings.actions.dissociate_user_from_store')),
-                    DeleteBulkAction::make()
-                        ->visible(fn () => auth()->user()->can('delete_user')),
+                    SafeDeleteBulkAction::make()
+                        ->authorize(static fn (): bool => UserResource::canDeleteAny())
+                        ->visible(static fn (): bool => UserResource::canDeleteAny()),
                 ]),
             ]);
     }

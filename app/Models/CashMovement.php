@@ -2,18 +2,20 @@
 
 namespace App\Models;
 
+use App\Contracts\ImmutableLedgerRecord;
 use App\Enums\CashMovementType;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
+use App\Models\Concerns\PreventsLedgerDeletion;
 use Database\Factories\CashMovementFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class CashMovement extends Model
+class CashMovement extends Model implements ImmutableLedgerRecord
 {
     /** @use HasFactory<CashMovementFactory> */
-    use BelongsToCompany, BelongsToStore, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasFactory, PreventsLedgerDeletion;
 
     /** @var list<string> */
     protected $fillable = [
