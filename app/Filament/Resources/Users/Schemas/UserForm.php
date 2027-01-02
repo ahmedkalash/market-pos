@@ -3,11 +3,12 @@
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Enums\Roles;
+use App\Filament\Forms\Components\SafeActiveToggle;
+use App\Filament\Schemas\Components\StoreClosedCallout;
 use App\Models\User;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -25,6 +26,8 @@ class UserForm
 
         return $schema
             ->components([
+                StoreClosedCallout::forClosedStoreUser(),
+
                 Section::make(__('app.user_details'))
                     ->schema([
                         TextInput::make('name')
@@ -55,11 +58,9 @@ class UserForm
                             ->label(__('app.phone'))
                             ->tel(),
 
-                        Toggle::make('is_active')
+                        SafeActiveToggle::make()
                             ->label(__('app.active'))
-                            ->default(true)
-                            ->disabled(fn (?User $record) => $record && $record->id === $authUser->id)
-                            ->dehydrated(),
+                            ->visibleOn('create'),
 
                         SpatieMediaLibraryFileUpload::make('avatar')
                             ->label(__('app.avatar'))

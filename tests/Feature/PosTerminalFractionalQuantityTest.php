@@ -5,8 +5,7 @@ namespace Tests\Feature;
 use App\Enums\BarcodeScanStatus;
 use App\Enums\SaleInvoiceStatus;
 use App\Filament\Pages\PosTerminal;
-use App\Filament\Resources\UnitOfMeasures\Pages\CreateUnitOfMeasure;
-use App\Filament\Resources\UnitOfMeasures\Pages\EditUnitOfMeasure;
+use App\Filament\Resources\UnitOfMeasures\Pages\ListUnitOfMeasures;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\ProductBarcode;
@@ -327,8 +326,8 @@ class PosTerminalFractionalQuantityTest extends TestCase
         config()->set('app.bilingual_enabled', true);
         $this->actingAs($this->user);
 
-        Livewire::test(CreateUnitOfMeasure::class)
-            ->fillForm([
+        Livewire::test(ListUnitOfMeasures::class)
+            ->callAction('create', data: [
                 'store_id' => $this->store->id,
                 'name_en' => 'Ton',
                 'name_ar' => 'طن',
@@ -337,20 +336,18 @@ class PosTerminalFractionalQuantityTest extends TestCase
                 'allow_decimals' => true,
                 'allowed_decimals' => 3,
             ])
-            ->call('create')
-            ->assertHasNoFormErrors()
+            ->assertHasNoActionErrors()
             ->assertNotified();
 
         $created = UnitOfMeasure::where('name_en', 'Ton')->firstOrFail();
         $this->assertTrue($created->allow_decimals);
         $this->assertSame(3, $created->allowed_decimals);
 
-        Livewire::test(EditUnitOfMeasure::class, ['record' => $created->id])
-            ->fillForm([
+        Livewire::test(ListUnitOfMeasures::class)
+            ->callTableAction('edit', $created, data: [
                 'allow_decimals' => false,
             ])
-            ->call('save')
-            ->assertHasNoFormErrors()
+            ->assertHasNoTableActionErrors()
             ->assertNotified();
 
         $created->refresh();

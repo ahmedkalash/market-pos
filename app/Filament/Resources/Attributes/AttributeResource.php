@@ -100,10 +100,14 @@ class AttributeResource extends Resource
                     ->required(fn () => $user->isCompanyLevel())
                     ->searchable(['name_en', 'name_ar'])
                     ->preload()
-                    ->visible(fn () => $user->isCompanyLevel()),
+                    ->visible(fn () => $user->isCompanyLevel())
+                    ->disabled(fn (string $operation): bool => $operation === 'edit')
+                    ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
                 Hidden::make('store_id')
                     ->default(fn () => $user->store_id)
-                    ->visible(fn () => $user->isStoreLevel()),
+                    ->visible(fn () => $user->isStoreLevel())
+                    ->disabled(fn (string $operation): bool => $operation === 'edit')
+                    ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
 
                 TextInput::make('name_en')
                     ->label(__('product.name_english'))
@@ -124,6 +128,7 @@ class AttributeResource extends Resource
         $user = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->columns([
                 TextColumn::make(lang_suffix('store.name'))
                     ->label(__('app.store'))
@@ -165,7 +170,8 @@ class AttributeResource extends Resource
             ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([
                 ActionGroup::make([
-                    EditAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (Attribute $record): bool => $record->store?->is_active ?? true),
                     SafeDeleteAction::make(),
                 ]),
             ])

@@ -10,6 +10,7 @@ return [
     'description_en' => 'الوصف (انجليزي)',
     'description_ar' => 'الوصف (عربي)',
     'parent_category' => 'الفئة الأم',
+    'parent_category_helper' => 'يمكنك اختيار فئة أم تابعة لنفس الفرع لتنظيم الفئات بشكل هرمي (اختياري).',
     'no_parent_category' => 'لا توجد فئة أم',
     'active' => 'نشط',
     'active_status' => 'حالة التفعيل',

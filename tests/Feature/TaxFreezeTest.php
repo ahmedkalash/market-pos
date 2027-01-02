@@ -18,7 +18,7 @@ use App\Filament\Resources\Customers\Pages\ManageCustomers;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Stores\Pages\EditStore;
-use App\Filament\Resources\Vendors\Pages\CreateVendor;
+use App\Filament\Resources\Vendors\Pages\ListVendors;
 use App\Models\Company;
 use App\Models\Plan;
 use App\Models\Product;
@@ -409,7 +409,8 @@ class TaxFreezeTest extends TestCase
     {
         $this->actingAs($this->companyAdmin);
 
-        Livewire::test(CreateVendor::class)
+        Livewire::test(ListVendors::class)
+            ->mountAction('create')
             ->assertSchemaComponentExists('tax_number');
 
         Livewire::test(ManageCustomers::class)

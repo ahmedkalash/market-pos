@@ -26,7 +26,17 @@ class SaleInvoiceItemFactory extends Factory
 
         return [
             'sale_invoice_id' => SaleInvoice::factory(),
-            'product_variant_id' => ProductVariant::factory(),
+            'product_variant_id' => function (array $attributes) {
+                $invoice = isset($attributes['sale_invoice_id'])
+                    ? SaleInvoice::find($attributes['sale_invoice_id'])
+                    : null;
+
+                return ProductVariant::factory()->state(
+                    $invoice
+                        ? ['company_id' => $invoice->company_id, 'store_id' => $invoice->store_id]
+                        : []
+                );
+            },
             'quantity' => $quantity,
             'unit_price' => $unitPrice,
             'subtotal' => $subtotal,

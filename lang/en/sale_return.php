@@ -71,4 +71,7 @@ return [
     'original_invoice_not_finalized' => 'Cannot finalize a sale return for an unfinalized original sale invoice.',
     'finalize_no_shift_clears_cash_source' => 'Note: You currently have no open shift. Finalizing now will not link this return to any shift and will clear the saved cash source.',
     'cash_source_not_tracked_no_shift' => 'Not tracked (finalized without an open shift).',
+    'inactive_items_banner_title' => 'Deactivated Product(s) Selected',
+    'inactive_items_banner_body' => 'The following returned item(s) belong to a deactivated product or variant: :items. Stock will be added back to inactive item(s) upon finalization.',
+    'finalize_inactive_items_warning' => 'Warning: This return includes deactivated product(s): :items. Stock will be added back to inactive item(s). Are you sure you want to proceed?',
 ];

@@ -310,4 +310,8 @@ return [
     'filtering_by' => 'Filtering by:',
     'uom_decimals_not_allowed' => ':product is sold in :uom and only accepts whole numbers.',
     'uom_max_decimals_exceeded' => ':product (:uom) allows at most :decimals decimal places.',
+    'customer_inactive' => 'The selected customer is inactive. Please choose another customer or switch to Walk-in.',
+    'shipping_destination_inactive' => 'The selected shipping destination is inactive. Please choose another destination or clear shipping.',
+    'held_cart_customer_inactive_warning' => 'The customer on this held cart has been deactivated. Click here to switch to Walk-in or choose an active customer before checkout.',
+    'held_cart_shipping_destination_inactive_warning' => 'The shipping destination on this held cart has been deactivated. Click here to select an active destination or clear shipping before checkout.',
 ];

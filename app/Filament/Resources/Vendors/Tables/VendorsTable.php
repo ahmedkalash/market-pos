@@ -4,12 +4,12 @@ namespace App\Filament\Resources\Vendors\Tables;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
 use App\Models\User;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Support\Enums\Width;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -57,10 +57,9 @@ class VendorsTable
                     ->wrap()
                     ->copyable()
                     ->tooltip(__('app.click_to_copy_item')),
-                IconColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('vendor.is_active'))
-                    ->boolean()
-                    ->sortable(),
+                    ->permission('update_vendor'),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))
                     ->dateTime()

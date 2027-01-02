@@ -4,9 +4,10 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasLocalizedName;
+    use BelongsToCompany, BelongsToStore, HasActiveStatus, HasFactory, HasLocalizedName;
 
     /** @var list<string> */
     protected $fillable = [
@@ -79,5 +80,15 @@ class Product extends Model
             $q->where('name_en', 'like', "%{$name}%")
                 ->orWhere('name_ar', 'like', "%{$name}%");
         });
+    }
+
+    public function isEffectivelyActive(): bool
+    {
+        return $this->isActive() && (bool) ($this->store?->is_active ?? false);
+    }
+
+    protected function applyEffectiveActiveConstraints(Builder $query): void
+    {
+        $query->whereHas('store', static fn (Builder $store): Builder => $store->where('is_active', true));
     }
 }

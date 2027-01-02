@@ -6,7 +6,7 @@ use App\Enums\ExtraItemActionType;
 use App\Enums\InvoiceType;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class InvoiceExtraItemPreset extends Model
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory;
+    use BelongsToCompany, BelongsToStore, HasActiveStatus, HasFactory;
 
     /** @var list<string> */
     protected $fillable = [
@@ -63,5 +63,15 @@ class InvoiceExtraItemPreset extends Model
     public function forPurchaseReturn(Builder $query): Builder
     {
         return $query->where('invoice_type', InvoiceType::PurchaseReturn);
+    }
+
+    public function isEffectivelyActive(): bool
+    {
+        return $this->isActive() && (bool) ($this->store?->is_active ?? false);
+    }
+
+    protected function applyEffectiveActiveConstraints(Builder $query): void
+    {
+        $query->whereHas('store', static fn (Builder $store): Builder => $store->where('is_active', true));
     }
 }

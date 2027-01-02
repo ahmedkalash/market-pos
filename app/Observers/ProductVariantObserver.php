@@ -76,15 +76,11 @@ class ProductVariantObserver
             return;
         }
 
-        // 1. Fire alert if stock is low and alert hasn't been fired yet (only for active variant/product/store)
+        // 1. Fire alert if stock is low and alert hasn't been fired yet (only for effectively active variant/product/store)
         if ($productVariant->isLowStock() && ! $productVariant->low_stock_alert_fired) {
-            $productVariant->loadMissing('product.store');
+            $productVariant->loadMissing(['product.store', 'store']);
 
-            if (
-                ! $productVariant->is_active
-                || ! $productVariant->product?->is_active
-                || ! $productVariant->product?->store?->is_active
-            ) {
+            if (! $productVariant->isEffectivelyActive()) {
                 return;
             }
 

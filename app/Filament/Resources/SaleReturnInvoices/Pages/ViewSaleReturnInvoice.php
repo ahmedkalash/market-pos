@@ -5,6 +5,7 @@ namespace App\Filament\Resources\SaleReturnInvoices\Pages;
 use App\Enums\InvoiceType;
 use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
@@ -24,7 +25,7 @@ class ViewSaleReturnInvoice extends ViewRecord
         /** @var SaleReturnInvoice $record */
         $record = parent::resolveRecord($key);
 
-        return $record->load(['cashShift.user']);
+        return $record->load(['store', 'cashShift.user', 'items.variant.product']);
     }
 
     protected function getHeaderActions(): array
@@ -38,6 +39,7 @@ class ViewSaleReturnInvoice extends ViewRecord
                     storeId: $record->store_id,
                     refundMethod: $record->refund_method,
                     refundCashSource: $record->refund_cash_source,
+                    inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesForDocument($record),
                 ))
                 ->successNotificationTitle(__('sale_return.finalize_success'))
                 ->failureNotificationTitle(__('sale_return.finalize_failed'))
@@ -64,7 +66,7 @@ class ViewSaleReturnInvoice extends ViewRecord
 
             EditAction::make()
                 ->authorize('update_sale_return')
-                ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized()),
+                ->visible(fn (SaleReturnInvoice $record): bool => ! $record->isFinalized() && ($record->store?->is_active ?? true)),
 
             SafeDeleteAction::make()
                 ->authorize('delete_sale_return')

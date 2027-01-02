@@ -59,6 +59,11 @@ class InventoryService
                 ->lockForUpdate()
                 ->findOrFail($variant->id);
 
+            $companyId = $lockedVariant->company_id ?? $lockedVariant->product->company_id;
+            $storeId = $lockedVariant->store_id ?? $lockedVariant->product->store_id;
+
+            SafeDeletionService::make()->assertStoreIsActive((int) $storeId);
+
             // Resolve direction from type
             $direction = $type->getDirection();
 
@@ -70,9 +75,6 @@ class InventoryService
                     available: (float) $lockedVariant->quantity,
                 );
             }
-
-            $companyId = $lockedVariant->company_id ?? $lockedVariant->product->company_id;
-            $storeId = $lockedVariant->store_id ?? $lockedVariant->product->store_id;
 
             // 1. Insert immutable movement record
             $movement = InventoryMovement::create([

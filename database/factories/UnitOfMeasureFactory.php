@@ -27,7 +27,11 @@ class UnitOfMeasureFactory extends Factory
 
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'name_en' => $units[$index],
             'name_ar' => 'وحدة '.fake()->unique()->word(),
             'abbreviation_en' => $abbreviations[$index],

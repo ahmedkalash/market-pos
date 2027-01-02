@@ -57,10 +57,10 @@
 
                 <!-- Header Dropdowns -->
                 <div class="relative" x-data="{ open: false }">
-                    <button @click="$wire.storeList.length > 1 ? open = !open : null" @click.outside="open = false" class="flex items-center gap-2 bg-primary-50 border border-primary-200 rounded-xl px-4 py-1.5 text-sm font-bold hover:bg-primary-100 transition-colors text-primary-600" :class="$wire.storeList.length > 1 ? 'cursor-pointer' : 'cursor-default'">
+                    <button @click="canSwitchStore ? open = !open : null" @click.outside="open = false" class="flex items-center gap-2 bg-primary-50 border border-primary-200 rounded-xl px-4 py-1.5 text-sm font-bold hover:bg-primary-100 transition-colors text-primary-600" :class="canSwitchStore ? 'cursor-pointer' : 'cursor-default'">
                         <i class="ph ph-warehouse text-lg"></i>
                         <span x-text="$wire.storeName"></span>
-                        <i class="ph ph-caret-down text-primary-600/70 ms-1" x-show="$wire.storeList.length > 1"></i>
+                        <i class="ph ph-caret-down text-primary-600/70 ms-1" x-show="canSwitchStore"></i>
                     </button>
                     <div x-show="open" x-transition x-cloak class="absolute top-full mt-2 start-0 min-w-[200px] bg-white border border-gray-200 shadow-lg rounded-xl z-50 py-2 max-h-64 overflow-y-auto">
                         <template x-for="store in $wire.storeList" :key="store.id">
@@ -422,6 +422,26 @@
                             x-cloak>
                         <i class="ph ph-warning-circle text-sm shrink-0 text-danger-600"></i>
                         <span x-text="globalDiscountViolationMessage"></span>
+                    </button>
+
+                    <!-- Inactive Customer Inline Warning (Held Cart Rehydration) -->
+                    <button type="button"
+                            x-show="selectedCustomerId && !selectedCustomerIsActive"
+                            @click="selectCustomer(null)"
+                            class="w-full mb-3 px-3 py-2 bg-danger-50 border border-danger-200 text-danger-700 rounded-lg text-[11px] font-bold flex items-center gap-2 text-start hover:bg-danger-100 transition-colors"
+                            x-cloak>
+                        <i class="ph ph-warning-circle text-sm shrink-0 text-danger-600"></i>
+                        <span>{{ __('pos.held_cart_customer_inactive_warning') }}</span>
+                    </button>
+
+                    <!-- Inactive Shipping Destination Inline Warning (Held Cart Rehydration) -->
+                    <button type="button"
+                            x-show="shippingDestinationId && !shippingDestinationIsActive"
+                            @click="openShippingModal()"
+                            class="w-full mb-3 px-3 py-2 bg-danger-50 border border-danger-200 text-danger-700 rounded-lg text-[11px] font-bold flex items-center gap-2 text-start hover:bg-danger-100 transition-colors"
+                            x-cloak>
+                        <i class="ph ph-warning-circle text-sm shrink-0 text-danger-600"></i>
+                        <span>{{ __('pos.held_cart_shipping_destination_inactive_warning') }}</span>
                     </button>
 
                     <!-- Totals Grid Display -->
@@ -2566,6 +2586,9 @@
                 get stores() {
                     return this.$wire.storeList || [];
                 },
+                get canSwitchStore() {
+                    return this.stores.some(s => s.id !== this.storeId);
+                },
                 get categories() {
                     return this.$wire.categoryList || [];
                 },
@@ -2601,6 +2624,7 @@
 
                 shippingCost: 0,
                 shippingDestinationId: null,
+                shippingDestinationIsActive: true,
                 shippingAddress: '',
 
                 extraItems: [],
@@ -2613,6 +2637,7 @@
                 // Customer selection
                 selectedCustomerId: null,
                 selectedCustomerName: '{{ __('pos.walk_in') }}',
+                selectedCustomerIsActive: true,
 
                 // Category selection
                 selectedCategoryId: null,
@@ -3063,6 +3088,10 @@
                         return true;
                     }
 
+                    if ((this.selectedCustomerId && !this.selectedCustomerIsActive) || (this.shippingDestinationId && !this.shippingDestinationIsActive)) {
+                        return true;
+                    }
+
                     return this.cart.some(item => {
                         const inactiveViolated = item.is_active === false;
                         const wholesaleViolated = item.priceType === 'wholesale' && item.wholesale_qty_threshold > 0 && item.qty < item.wholesale_qty_threshold;
@@ -3097,6 +3126,7 @@
 
                 // Customer selection & inline creation
                 selectCustomer(c) {
+                    this.selectedCustomerIsActive = true;
                     if (!c) {
                         this.selectedCustomerId = null;
                         this.selectedCustomerName = '{{ __('pos.walk_in') }}';
@@ -3642,6 +3672,7 @@
                     this.globalDiscountType = 'fixed';
                     this.shippingCost = 0;
                     this.shippingDestinationId = null;
+                    this.shippingDestinationIsActive = true;
                     this.shippingAddress = '';
                     this.paymentMethod = 'cash';
                     this.selectCustomer(null);
@@ -4028,6 +4059,7 @@
 
                     this.shippingCost = cost;
                     this.shippingDestinationId = destId;
+                    this.shippingDestinationIsActive = !destId || this.shippingDestinations.some(d => parseInt(d.id) === destId);
                     this.shippingAddress = this.modalData.address || '';
                     this.closeModal();
                 },
@@ -4264,6 +4296,7 @@
                     // Hydrate customer
                     this.selectedCustomerId = draft.customer_id;
                     this.selectedCustomerName = draft.customer_name || '{{ __('pos.walk_in') }}';
+                    this.selectedCustomerIsActive = draft.customer_is_active !== false;
 
                     // Hydrate payment method (fallback to cash if a back-office draft used a disabled method like split)
                     this.paymentMethod = this.enabledPaymentMethods.includes(draft.payment_method) ? draft.payment_method : 'cash';
@@ -4274,6 +4307,7 @@
 
                     // Hydrate shipping
                     this.shippingDestinationId = draft.shipping_destination_id;
+                    this.shippingDestinationIsActive = draft.shipping_destination_is_active !== false;
                     this.shippingCost = parseFloat(draft.shipping_cost) || 0;
                     this.shippingAddress = draft.shipping_address || '';
 

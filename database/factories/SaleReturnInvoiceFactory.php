@@ -25,9 +25,22 @@ class SaleReturnInvoiceFactory extends Factory
     {
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
-            'customer_id' => Customer::factory(),
-            'original_invoice_id' => SaleInvoice::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
+            'customer_id' => fn (array $attributes) => Customer::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
+            'original_invoice_id' => fn (array $attributes) => SaleInvoice::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                    'store_id' => $attributes['store_id'] ?? auth()->user()?->store_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'return_number' => 'SR-'.date('Y').'-'.str_pad((string) $this->faker->unique()->numberBetween(1, 999999), 6, '0', STR_PAD_LEFT),
             'status' => SaleReturnStatus::Draft,
             'return_reason' => $this->faker->sentence(),
@@ -36,7 +49,11 @@ class SaleReturnInvoiceFactory extends Factory
             'total_refund_amount' => 0,
             'notes' => $this->faker->optional()->paragraph(),
             'returned_at' => now()->toDateString(),
-            'created_by' => User::factory(),
+            'created_by' => fn (array $attributes) => User::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
         ];
     }
 
@@ -45,7 +62,11 @@ class SaleReturnInvoiceFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'status' => SaleReturnStatus::Finalized,
             'finalized_at' => now(),
-            'finalized_by' => User::factory(),
+            'finalized_by' => fn (array $resolvedAttributes) => User::factory()->state(
+                array_filter([
+                    'company_id' => $resolvedAttributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
         ]);
     }
 }

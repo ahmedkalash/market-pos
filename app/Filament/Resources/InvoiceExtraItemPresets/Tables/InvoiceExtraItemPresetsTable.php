@@ -4,13 +4,17 @@ namespace App\Filament\Resources\InvoiceExtraItemPresets\Tables;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
+use App\Models\InvoiceExtraItemPreset;
 use App\Models\User;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 
 class InvoiceExtraItemPresetsTable
@@ -21,6 +25,7 @@ class InvoiceExtraItemPresetsTable
         $user = Auth::user()->load('company');
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->columns([
                 TextColumn::make(lang_suffix('store.name'))
                     ->label(__('app.store'))
@@ -29,6 +34,7 @@ class InvoiceExtraItemPresetsTable
                     ->hidden($user->isStoreLevel()),
                 TextColumn::make('name')
                     ->label(__('app.name'))
+                    ->description(static fn (InvoiceExtraItemPreset $record): ?string => ($record->is_active && ! ($record->store?->is_active ?? true)) ? __('deletion.store_closed_badge') : null)
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('action_type')
@@ -44,9 +50,9 @@ class InvoiceExtraItemPresetsTable
                 TextColumn::make('invoice_type')
                     ->label(__('extra_item.invoice_type'))
                     ->badge(),
-                ToggleColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('app.is_active'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_invoice_extra_item_preset') ?? false)),
+                    ->permission('update_invoice_extra_item_preset'),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))
                     ->dateTime()
@@ -60,11 +66,19 @@ class InvoiceExtraItemPresetsTable
             ])
             ->recordActionsColumnLabel(__('app.actions'))
             ->filters([
-                //
+                SelectFilter::make('store_id')
+                    ->label(__('app.store'))
+                    ->relationship('store', lang_suffix('name'))
+                    ->searchable(['name_en', 'name_ar'])
+                    ->preload()
+                    ->visible(fn () => $user->isCompanyLevel()),
+                TernaryFilter::make('is_active')
+                    ->label(__('app.is_active')),
             ])
             ->recordActions([
                 ActionGroup::make([
-                    EditAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (InvoiceExtraItemPreset $record): bool => $record->store?->is_active ?? true),
                     SafeDeleteAction::make(),
                 ]),
             ])

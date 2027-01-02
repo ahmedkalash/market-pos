@@ -7,6 +7,7 @@ use App\Enums\SequenceType;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\SaleInvoiceException;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
@@ -23,6 +24,7 @@ use Throwable;
 
 class CreateSaleInvoice extends CreateRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleInvoiceResource::class;

@@ -16,6 +16,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -66,21 +67,25 @@ class UsersRelationManager extends RelationManager
                     ->getOptionLabelFromRecordUsing(fn (Role $record) => is_standard_role($record->name) ? __('roles.'.$record->name) : $record->name)
                     ->multiple()
                     ->preload(),
+
+                TernaryFilter::make('is_active')
+                    ->label(__('app.active')),
             ])
             ->headerActions([
                 AssociateAction::make()
-                    ->visible(fn () => auth()->user()->can('update_store'))
+                    ->visible(fn (): bool => (auth()->user()?->can('update_store') ?? false) && (bool) $this->getOwnerRecord()->is_active)
                     ->label(__('store_settings.actions.add_user_to_store'))
                     ->preloadRecordSelect()
                     ->recordSelectOptionsQuery(function (Builder $query): Builder {
                         /** @var User|null $actor */
                         $actor = Auth::user();
 
-                        if (! $actor) {
-                            return $query->whereRaw('1 = 0');
+                        if (! $actor || ! (bool) $this->getOwnerRecord()->is_active) {
+                            return $query->whereKey([]);
                         }
 
-                        $query->where('users.id', '!=', $actor->id)
+                        $query->active()
+                            ->where('users.id', '!=', $actor->id)
                             ->where('users.company_id', $actor->company_id)
                             ->whereDoesntHave('roles', static fn (Builder $q) => $q->where('name', Roles::COMPANY_ADMIN->value));
 

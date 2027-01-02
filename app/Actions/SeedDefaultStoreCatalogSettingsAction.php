@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Models\Attribute;
 use App\Models\Store;
 use App\Models\UnitOfMeasure;
+use App\Support\ActiveStoreGuard;
 
 class SeedDefaultStoreCatalogSettingsAction
 {
@@ -13,11 +14,13 @@ class SeedDefaultStoreCatalogSettingsAction
      */
     public function execute(Store $store): void
     {
-        // 1. Seed Default Units of Measure
-        $this->seedDefaultUnitsOfMeasure($store);
+        ActiveStoreGuard::withoutGuard(function () use ($store): void {
+            // 1. Seed Default Units of Measure
+            $this->seedDefaultUnitsOfMeasure($store);
 
-        // 2. Seed Default Attributes
-        $this->seedDefaultAttributes($store);
+            // 2. Seed Default Attributes
+            $this->seedDefaultAttributes($store);
+        });
     }
 
     private function seedDefaultUnitsOfMeasure(Store $store): void

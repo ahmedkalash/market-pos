@@ -175,7 +175,7 @@ class PurchaseInvoiceService
 
             SafeDeletionService::make()->assertStoreIsActive((int) $invoice->store_id);
 
-            $invoice->load('items.variant.product');
+            $invoice->load(['items.variant.product', 'items.variant.store']);
 
             foreach ($invoice->items as $item) {
                 /** @var ?ProductVariant $variant */
@@ -184,6 +184,10 @@ class PurchaseInvoiceService
                 // Guard: variant must belong to the invoice's store (handle BelongsToStore filtering cross-store variants to null)
                 if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $invoice->store_id) {
                     throw PurchaseInvoiceException::invoiceVariantWrongStore((int) $item->product_variant_id, (int) $invoice->store_id);
+                }
+
+                if (! $variant->isEffectivelyActive()) {
+                    throw PurchaseInvoiceException::variantInactive($variant->full_qualified_name);
                 }
 
                 // Update the variant's purchase_price BEFORE calling InventoryService

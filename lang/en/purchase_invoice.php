@@ -136,4 +136,5 @@ return [
     'search_by_name_helper' => 'Only the first :max results are displayed. Type more letters for closer results.',
     'items_section_subtotal' => 'Items Subtotal(Before Discount)',
     'items_section_line_total' => 'Items Total (After Discount)',
+    'variant_inactive' => 'Item :item is currently inactive and cannot be purchased. Remove it or reactivate it before finalizing.',
 ];

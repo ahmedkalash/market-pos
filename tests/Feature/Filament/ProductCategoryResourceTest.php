@@ -4,8 +4,6 @@ namespace Tests\Feature\Filament;
 
 use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\Roles;
-use App\Filament\Resources\ProductCategories\Pages\CreateProductCategory;
-use App\Filament\Resources\ProductCategories\Pages\EditProductCategory;
 use App\Filament\Resources\ProductCategories\Pages\ListProductCategories;
 use App\Models\Company;
 use App\Models\ProductCategory;
@@ -48,8 +46,6 @@ class ProductCategoryResourceTest extends TestCase
         $company = Company::factory()->create(['is_active' => true]);
         $admin = $this->createAdminForCompany($company);
 
-        $this->actingAs($admin);
-
         $store = Store::factory()->create(['company_id' => $company->id]);
         $categories = ProductCategory::factory()->count(3)->create([
             'company_id' => $company->id,
@@ -63,6 +59,8 @@ class ProductCategoryResourceTest extends TestCase
             'company_id' => $otherCompany->id,
             'store_id' => $otherStore->id,
         ]);
+
+        $this->actingAs($admin);
 
         Livewire::test(ListProductCategories::class)
             ->assertCanSeeTableRecords($categories)
@@ -79,15 +77,14 @@ class ProductCategoryResourceTest extends TestCase
 
         $store = Store::factory()->create(['company_id' => $company->id]);
 
-        Livewire::test(CreateProductCategory::class)
-            ->fillForm([
+        Livewire::test(ListProductCategories::class)
+            ->callAction('create', data: [
                 'name_en' => 'Test Category',
                 'name_ar' => 'Test Category AR',
                 'store_id' => $store->id,
                 'is_active' => true,
             ])
-            ->call('create')
-            ->assertHasNoFormErrors();
+            ->assertHasNoActionErrors();
 
         $this->assertDatabaseHas('product_categories', [
             'name_en' => 'Test Category',
@@ -109,15 +106,12 @@ class ProductCategoryResourceTest extends TestCase
         $parent = ProductCategory::factory()->create(['company_id' => $company->id, 'store_id' => $store->id]);
         $child = ProductCategory::factory()->create(['company_id' => $company->id, 'store_id' => $store->id]);
 
-        Livewire::test(EditProductCategory::class, [
-            'record' => $child->getRouteKey(),
-        ])
-            ->fillForm([
+        Livewire::test(ListProductCategories::class)
+            ->callTableAction('edit', $child, data: [
                 'name_en' => 'Updated Child',
                 'parent_id' => $parent->id,
             ])
-            ->call('save')
-            ->assertHasNoFormErrors();
+            ->assertHasNoTableActionErrors();
 
         $this->assertDatabaseHas('product_categories', [
             'id' => $child->id,

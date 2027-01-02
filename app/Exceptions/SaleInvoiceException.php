@@ -68,4 +68,12 @@ class SaleInvoiceException extends BusinessLogicException
             'store_id' => $storeId,
         ]);
     }
+
+    public static function variantInactive(string $item): static
+    {
+        return new static(
+            __('sale_invoice.finalize_failed'),
+            __('sale_invoice.variant_inactive', ['item' => $item])
+        );
+    }
 }

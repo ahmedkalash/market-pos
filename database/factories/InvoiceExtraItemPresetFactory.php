@@ -22,7 +22,11 @@ class InvoiceExtraItemPresetFactory extends Factory
     {
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'name' => $this->faker->words(3, true),
             'action_type' => $this->faker->randomElement([ExtraItemActionType::Addition, ExtraItemActionType::Subtraction]),
             'amount' => $this->faker->randomFloat(2, 5, 50),

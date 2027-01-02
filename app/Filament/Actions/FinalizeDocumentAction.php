@@ -47,7 +47,7 @@ class FinalizeDocumentAction extends Action
         $this->requiresConfirmation();
         $this->successNotificationTitle(__('app.finalized_successfully'));
         $this->failureNotificationTitle(__('app.operation_failed'));
-        $this->visible(static fn (FinalizableDocument $record): bool => $record->isDraft());
+        $this->visible(static fn (FinalizableDocument & Model $record): bool => $record->isDraft() && ($record->store?->is_active ?? true));
 
         $this->action(function (FinalizableDocument & Model $record): void {
             // Guard upfront outside runDocumentOperation() so missing using() surfaces loudly

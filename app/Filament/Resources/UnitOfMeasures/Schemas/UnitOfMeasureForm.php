@@ -31,10 +31,14 @@ class UnitOfMeasureForm
                     ->searchable(['name_en', 'name_ar'])
                     ->preload()
                     ->helperText(__('unit_of_measure.store_helper'))
-                    ->visible(fn () => $user->isCompanyLevel()),
+                    ->visible(fn () => $user->isCompanyLevel())
+                    ->disabled(fn (string $operation): bool => $operation === 'edit')
+                    ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
                 Hidden::make('store_id')
                     ->default(fn () => $user->store_id)
-                    ->visible(fn () => $user->isStoreLevel()),
+                    ->visible(fn () => $user->isStoreLevel())
+                    ->disabled(fn (string $operation): bool => $operation === 'edit')
+                    ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
                 TextInput::make('name_ar')
                     ->label(static fn (): string => is_bilingual_enabled() ? __('unit_of_measure.name_ar') : __('app.name'))
                     ->helperText(__('unit_of_measure.name_ar_helper'))

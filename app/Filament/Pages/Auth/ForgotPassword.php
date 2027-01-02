@@ -101,7 +101,10 @@ class ForgotPassword extends RequestPasswordReset
         $email = Str::lower($this->data['email'] ?? '');
 
         // Identify user system-wide (ignoring company scope)
-        $user = User::withoutGlobalScopes()->where('email', $email)->first();
+        $user = User::withoutGlobalScopes()
+            ->with(['company', 'store'])
+            ->where('email', $email)
+            ->first();
 
         if (! $user) {
             throw ValidationException::withMessages([
@@ -109,9 +112,7 @@ class ForgotPassword extends RequestPasswordReset
             ]);
         }
 
-        // If user is inactive, we still send OTP to avoid leaking account status if appropriate,
-        // but verifyOtpCode or the final step should handle it.
-        // For now, let's keep it simple as identifying the user.
+        $this->assertUserCanResetPassword($user);
 
         $this->sendOtp();
     }
@@ -123,6 +124,18 @@ class ForgotPassword extends RequestPasswordReset
         if (blank($email)) {
             return;
         }
+
+        /** @var User|null $user */
+        $user = User::withoutGlobalScopes()
+            ->with(['company', 'store'])
+            ->where('email', $email)
+            ->first();
+
+        if (! $user) {
+            return;
+        }
+
+        $this->assertUserCanResetPassword($user, notify: true);
 
         // Rate limit OTP generation
         $rateLimitKey = 'otp-send-reset-'.sha1($email);
@@ -170,14 +183,17 @@ class ForgotPassword extends RequestPasswordReset
     {
         $data = $this->form->getState();
 
-        /** @var User $user */
+        /** @var User|null $user */
         $user = User::withoutGlobalScopes()
+            ->with(['company', 'store'])
             ->where('email', Str::lower($data['email']))
             ->first();
 
         if (! $user) {
             return;
         }
+
+        $this->assertUserCanResetPassword($user, notify: true);
 
         $user->update([
             'password' => Hash::make($data['password']),
@@ -189,6 +205,40 @@ class ForgotPassword extends RequestPasswordReset
             ->send();
 
         $this->redirect(filament()->getLoginUrl());
+    }
+
+    /**
+     * Block password reset & OTP generation for deactivated users, inactive companies
+     * (exempting Super Admins), and store-level users assigned to inactive stores.
+     *
+     * @throws ValidationException
+     */
+    private function assertUserCanResetPassword(User $user, bool $notify = false): void
+    {
+        $errorMessage = null;
+
+        if (! $user->is_active) {
+            $errorMessage = __('deletion.account_deactivated');
+        } elseif (! $user->isSuperAdmin() && ! $user->company?->isActive()) {
+            $errorMessage = __('app.suspended_msg');
+        } elseif ($user->isStoreLevel() && ! $user->store?->is_active) {
+            $errorMessage = __('deletion.store_deactivated');
+        }
+
+        if ($errorMessage === null) {
+            return;
+        }
+
+        if ($notify) {
+            FilamentNotification::make()
+                ->danger()
+                ->title($errorMessage)
+                ->send();
+        }
+
+        throw ValidationException::withMessages([
+            'data.email' => $errorMessage,
+        ]);
     }
 
     protected function getFormActions(): array

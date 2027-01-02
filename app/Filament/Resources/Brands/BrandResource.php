@@ -2,25 +2,23 @@
 
 namespace App\Filament\Resources\Brands;
 
-use App\Exceptions\DeletionException;
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Filament\Resources\Brands\Pages\ManageBrands;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
 use App\Models\Brand;
 use App\Models\User;
-use App\Services\SafeDeletionService;
 use BackedEnum;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
-use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -101,13 +99,9 @@ class BrandResource extends Resource
                     ->visible(static fn (): bool => is_bilingual_enabled())
                     ->required(static fn (): bool => is_bilingual_enabled())
                     ->maxLength(255),
-                Toggle::make('is_active')
+                SafeActiveToggle::make()
                     ->label(__('brand.is_active'))
-                    ->helperText(__('brand.is_active_helper'))
-                    ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
-                    ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
-                    ->default(true)
-                    ->required(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false),
+                    ->helperText(__('brand.is_active_helper')),
             ]);
     }
 
@@ -125,32 +119,9 @@ class BrandResource extends Resource
                     ->visible(static fn (): bool => is_bilingual_enabled())
                     ->searchable()
                     ->sortable(),
-                ToggleColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('brand.is_active'))
-                    ->disabled(static fn (): bool => ! ((Auth::user()?->isCompanyLevel() ?? false) && (Auth::user()?->can('update_brand') ?? false)))
-                    ->updateStateUsing(static function (Brand $record, mixed $state): bool {
-                        $actor = Auth::user();
-                        $actor = $actor instanceof User ? $actor : null;
-
-                        try {
-                            if ((bool) $state) {
-                                SafeDeletionService::make()->activate($record, $actor);
-                            } else {
-                                SafeDeletionService::make()->deactivate($record, $actor);
-                            }
-                        } catch (DeletionException $e) {
-                            Notification::make()
-                                ->danger()
-                                ->title($e->getTitle())
-                                ->body($e->getMessage())
-                                ->send();
-
-                            return (bool) $record->fresh()?->is_active;
-                        }
-
-                        return (bool) $state;
-                    })
-                    ->sortable(),
+                    ->permission('update_brand'),
                 TextColumn::make('created_at')
                     ->label(__('app.created_at'))
                     ->dateTime()
@@ -161,7 +132,8 @@ class BrandResource extends Resource
                     ->sortable(),
             ])
             ->filters([
-                //
+                TernaryFilter::make('is_active')
+                    ->label(__('brand.is_active')),
             ])
             ->recordActions([
                 ActionGroup::make([

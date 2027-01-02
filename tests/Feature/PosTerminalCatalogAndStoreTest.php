@@ -38,6 +38,8 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
 
     public function test_company_level_user_cannot_checkout_without_selecting_store(): void
     {
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
         /** @var User $companyAdmin */
         $companyAdmin = User::factory()->create([
             'company_id' => $this->company->id,
@@ -107,6 +109,8 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
 
     public function test_company_level_user_cannot_hold_cart_without_selecting_store(): void
     {
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
         /** @var User $companyAdmin */
         $companyAdmin = User::factory()->create([
             'company_id' => $this->company->id,
@@ -139,6 +143,8 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
 
     public function test_company_level_user_cannot_create_shipping_destination_without_selecting_store(): void
     {
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
         /** @var User $companyAdmin */
         $companyAdmin = User::factory()->create([
             'company_id' => $this->company->id,
@@ -158,8 +164,6 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
         $this->assertFalse($result['success']);
         $this->assertNull($result['data']);
         $this->assertSame(__('pos.select_store_first'), $result['message']);
-        $this->assertArrayHasKey('store_id', $result['errors']);
-        $this->assertContains(__('pos.select_store_first'), $result['errors']['store_id']);
     }
 
     public function test_shipping_destinations_and_presets_are_isolated_by_store_for_company_level_user(): void
@@ -234,6 +238,8 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
 
     public function test_company_level_user_cannot_switch_to_non_existent_or_other_company_store(): void
     {
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
         /** @var User $companyAdmin */
         $companyAdmin = User::factory()->create([
             'company_id' => $this->company->id,
@@ -788,5 +794,147 @@ class PosTerminalCatalogAndStoreTest extends PosTerminalTestCase
         $response->assertSee('/^-?(?:\\d+(?:\\.\\d+)?|\\.\\d+)$/.test(normalized)', false);
         $response->assertDontSee('amount = 100;', false);
         $response->assertDontSee('amount = this.modalData.subtotal;', false);
+    }
+
+    public function test_company_level_user_auto_selects_sole_active_store_on_mount_and_can_checkout_directly(): void
+    {
+        // Inactive sibling stores must not prevent auto-selecting the sole active store
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => false]);
+
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $this->grantPosPermissions($companyAdmin);
+
+        $this->actingAs($companyAdmin);
+        $sessionKey = $companyAdmin->posActiveStoreSessionKey();
+        session()->forget($sessionKey);
+
+        $cart = [
+            [
+                'variant_id' => $this->variant->id,
+                'name' => $this->variant->full_qualified_name,
+                'price_type' => 'retail',
+                'qty' => 1,
+            ],
+        ];
+
+        $component = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $this->store->id)
+            ->assertSet('storeName', $this->store->name);
+
+        $this->assertCount(1, $component->get('storeList'));
+        $this->assertSame($this->store->id, session($sessionKey));
+
+        $component->call('processCheckout', $cart, [
+            'payment_method' => 'cash',
+            'shipping_cost' => 0,
+        ])->assertDispatched('checkout-successful');
+
+        $this->assertDatabaseHas('sale_invoices', [
+            'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
+        ]);
+    }
+
+    public function test_company_level_user_with_multiple_active_stores_does_not_auto_select(): void
+    {
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $this->grantPosPermissions($companyAdmin);
+
+        $this->actingAs($companyAdmin);
+        $sessionKey = $companyAdmin->posActiveStoreSessionKey();
+        session()->forget($sessionKey);
+
+        $component = Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', null)
+            ->assertSet('storeName', __('pos.select_store'));
+
+        $this->assertCount(2, $component->get('storeList'));
+        $this->assertFalse(session()->has($sessionKey));
+    }
+
+    public function test_company_level_user_with_zero_active_stores_mounts_cleanly_with_empty_catalog(): void
+    {
+        $this->store->update(['is_active' => false]);
+
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $this->grantPosPermissions($companyAdmin);
+
+        $this->actingAs($companyAdmin);
+        $sessionKey = $companyAdmin->posActiveStoreSessionKey();
+        session()->forget($sessionKey);
+
+        $component = Livewire::test(PosTerminal::class)
+            ->assertSuccessful()
+            ->assertSet('storeId', null)
+            ->assertSet('storeName', __('pos.select_store'));
+
+        $this->assertSame([], $component->get('storeList'));
+        $this->assertFalse(session()->has($sessionKey));
+    }
+
+    public function test_company_level_user_persisted_store_deactivation_auto_selects_sole_remaining_or_clears_when_multiple_remain(): void
+    {
+        $storeB = Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
+        /** @var User $companyAdmin */
+        $companyAdmin = User::factory()->create([
+            'company_id' => $this->company->id,
+            'store_id' => null,
+        ]);
+        $this->grantPosPermissions($companyAdmin);
+
+        $this->actingAs($companyAdmin);
+        $sessionKey = $companyAdmin->posActiveStoreSessionKey();
+
+        // Case 1: Persisted store deactivated with exactly 1 other active store remaining -> auto-selects storeB
+        session()->put($sessionKey, $this->store->id);
+        $this->store->update(['is_active' => false]);
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', $storeB->id)
+            ->assertSet('storeName', $storeB->name);
+        $this->assertSame($storeB->id, session($sessionKey));
+
+        // Case 2: Persisted store deactivated with 2+ other active stores remaining -> clears session and stays null
+        $storeC = Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+        $this->store->update(['is_active' => true]);
+
+        session()->put($sessionKey, $storeB->id);
+        $storeB->update(['is_active' => false]);
+
+        Livewire::test(PosTerminal::class)
+            ->assertSet('storeId', null)
+            ->assertSet('storeName', __('pos.select_store'));
+        $this->assertFalse(session()->has($sessionKey));
+    }
+
+    public function test_pos_terminal_store_dropdown_uses_reactive_can_switch_store_getter(): void
+    {
+        $this->actingAs($this->user);
+        setPermissionsTeamId($this->company->id);
+
+        $response = $this->get(PosTerminal::getUrl());
+        $response->assertOk();
+
+        $response->assertDontSee('$wire.storeList.length > 1', false);
+        $response->assertSee('get canSwitchStore()', false);
+        $response->assertSee('this.stores.some(s => s.id !== this.storeId)', false);
+        $response->assertSee('@click="canSwitchStore ? open = !open : null"', false);
+        $response->assertSee(':class="canSwitchStore ? \'cursor-pointer\' : \'cursor-default\'"', false);
+        $response->assertSee('x-show="canSwitchStore"', false);
     }
 }

@@ -4,14 +4,14 @@ namespace App\Models;
 
 use App\Contracts\CompanyWideSharedEntity;
 use App\Models\Concerns\BelongsToCompany;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\ProtectsSharedEntityActiveStatus;
 use Illuminate\Database\Eloquent\Model;
 
 class Vendor extends Model implements CompanyWideSharedEntity
 {
     use BelongsToCompany;
-    use HasActiveScope;
+    use HasActiveStatus;
     use ProtectsSharedEntityActiveStatus;
 
     /**

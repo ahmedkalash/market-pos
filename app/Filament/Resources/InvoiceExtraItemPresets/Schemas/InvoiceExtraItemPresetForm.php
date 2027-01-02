@@ -4,12 +4,12 @@ namespace App\Filament\Resources\InvoiceExtraItemPresets\Schemas;
 
 use App\Enums\ExtraItemActionType;
 use App\Enums\InvoiceType;
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Models\User;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,9 +46,8 @@ class InvoiceExtraItemPresetForm
                             ->label(__('extra_item.invoice_type'))
                             ->options(InvoiceType::class)
                             ->required(),
-                        Toggle::make('is_active')
-                            ->label(__('app.is_active'))
-                            ->default(true),
+                        SafeActiveToggle::make()
+                            ->label(__('app.is_active')),
                         Textarea::make('notes')
                             ->label(__('app.notes'))
                             ->maxLength(65535)
@@ -64,7 +63,9 @@ class InvoiceExtraItemPresetForm
         if ($user->isStoreLevel()) {
             return Hidden::make('store_id')
                 ->required()
-                ->default($user->store_id);
+                ->default($user->store_id)
+                ->disabled(fn (string $operation): bool => $operation === 'edit')
+                ->dehydrated(fn (string $operation): bool => $operation !== 'edit');
         }
 
         return Select::make('store_id')
@@ -73,6 +74,8 @@ class InvoiceExtraItemPresetForm
             ->searchable(['name_en', 'name_ar'])
             ->preload()
             ->required()
+            ->disabled(fn (string $operation): bool => $operation === 'edit')
+            ->dehydrated(fn (string $operation): bool => $operation !== 'edit')
             ->helperText(__('sale_return.store_helper'));
     }
 }

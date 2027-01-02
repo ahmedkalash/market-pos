@@ -5,6 +5,8 @@ namespace App\Filament\Resources\PurchaseReturns\Schemas;
 use App\Enums\ExtraItemActionType;
 use App\Enums\SoundType;
 use App\Filament\Helpers\BarcodeScannerInput;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
+use App\Filament\Schemas\Components\StoreClosedCallout;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
@@ -21,6 +23,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -38,7 +41,16 @@ class PurchaseReturnForm
         /** @var User $user */
         $user = Auth::user()->load('company');
 
+        $inactiveItemNamesCache = [];
+        $resolveInactiveItemNames = static function (Get $get) use (&$inactiveItemNamesCache): array {
+            $items = (array) ($get('items') ?? []);
+            $cacheKey = (string) json_encode($items);
+
+            return $inactiveItemNamesCache[$cacheKey] ??= ReturnInactiveItemHelper::inactiveItemNamesFromFormItems($items);
+        };
+
         return $schema->components([
+            StoreClosedCallout::forDocument(),
             Fieldset::make('global_disable')
                 ->hiddenLabel()
                 ->extraAttributes([
@@ -54,7 +66,12 @@ class PurchaseReturnForm
                         ->columns(4)
                         ->schema([
                             Hidden::make('original_invoice_id')
-                                ->default(static::getOriginalInvoiceIdFromRequest())
+                                ->default(function (): ?int {
+                                    $invoiceId = static::getOriginalInvoiceIdFromRequest();
+                                    $invoice = $invoiceId ? PurchaseInvoice::query()->with('store')->returnable()->find($invoiceId) : null;
+
+                                    return ($invoice && ($invoice->store?->is_active ?? false)) ? $invoice->id : null;
+                                })
                                 ->required(),
 
                             TextInput::make('invoice_number_input')
@@ -63,8 +80,9 @@ class PurchaseReturnForm
                                 ->default(function () {
                                     // TODO: Refactor this to use a centralized getCachedOriginalInvoice method like SaleReturnInvoiceForm
                                     $invoiceId = static::getOriginalInvoiceIdFromRequest();
+                                    $invoice = $invoiceId ? PurchaseInvoice::query()->with('store')->returnable()->find($invoiceId) : null;
 
-                                    return $invoiceId ? PurchaseInvoice::query()->find($invoiceId)?->invoice_number : null;
+                                    return ($invoice && ($invoice->store?->is_active ?? false)) ? $invoice->invoice_number : null;
                                 })
                                 ->live(onBlur: true)
                                 ->stateBindingModifiers(['blur', 'trim'])
@@ -75,11 +93,19 @@ class PurchaseReturnForm
 
                                     if ($state) {
                                         $invoice = PurchaseInvoice::query()
+                                            ->with('store')
                                             ->returnable()
                                             ->where('invoice_number', $state)
                                             ->first();
 
-                                        if ($invoice) {
+                                        if ($invoice && ! ($invoice->store?->is_active ?? false)) {
+                                            Notification::make()
+                                                ->danger()
+                                                ->title(__('app.operation_failed'))
+                                                ->body(__('deletion.inactive_store_operation_not_allowed'))
+                                                ->send();
+                                            SoundType::Error->dispatch($livewire);
+                                        } elseif ($invoice) {
                                             self::hydrateOriginalInvoiceMetadata($set, $invoice);
                                             Notification::make()->success()->title(__('purchase_return.invoice_found_success'))->send();
                                             SoundType::ScanAdd->dispatch($livewire);
@@ -101,12 +127,13 @@ class PurchaseReturnForm
 
                             Select::make('vendor_id')
                                 ->label(__('purchase_return.vendor'))
-                                ->relationship('vendor', 'name', fn (Builder $query, ?Model $record) => $query->active($record?->vendor_id))
+                                ->relationship('vendor', 'name')
                                 ->default(function () {
                                     // TODO: Refactor this to use a centralized getCachedOriginalInvoice method like SaleReturnInvoiceForm
                                     $invoiceId = static::getOriginalInvoiceIdFromRequest();
+                                    $invoice = $invoiceId ? PurchaseInvoice::query()->with('store')->returnable()->find($invoiceId) : null;
 
-                                    return $invoiceId ? PurchaseInvoice::query()->find($invoiceId)?->vendor_id : null;
+                                    return ($invoice && ($invoice->store?->is_active ?? false)) ? $invoice->vendor_id : null;
                                 })
                                 ->required()
                                 ->disabled()
@@ -234,6 +261,16 @@ class PurchaseReturnForm
 
                                     static::addOriginalItemToReturn($originalItem, $get, $set, $livewire);
                                 }),
+
+                            Callout::make(__('purchase_return.inactive_items_banner_title'))
+                                ->description(static fn (Get $get): string => __('purchase_return.inactive_items_banner_body', [
+                                    'items' => implode(', ', $resolveInactiveItemNames($get)),
+                                ]))
+                                ->icon('heroicon-m-exclamation-triangle')
+                                ->warning()
+                                ->columnSpanFull()
+                                ->visible(static fn (Get $get, ?Model $record): bool => ! ($record?->isFinalized() ?? false)
+                                    && $resolveInactiveItemNames($get) !== []),
 
                             Repeater::make('items')
                                 ->columnSpanFull()
@@ -376,7 +413,20 @@ class PurchaseReturnForm
                                         ->dehydrated(false)
                                         ->live()
                                         ->searchable()
-                                        ->options((InvoiceExtraItemPreset::query()->forPurchaseReturn()->active()->pluck('name', 'id')))
+                                        ->options(static function (Get $get): array {
+                                            $storeId = $get('../../store_id');
+
+                                            if (! $storeId) {
+                                                return [];
+                                            }
+
+                                            return InvoiceExtraItemPreset::query()
+                                                ->forPurchaseReturn()
+                                                ->effectivelyActive()
+                                                ->filterByStore((int) $storeId)
+                                                ->pluck('name', 'id')
+                                                ->all();
+                                        })
                                         ->afterStateUpdated(function ($state, Get $get, Set $set) {
                                             $preset = InvoiceExtraItemPreset::query()->find((int) $state);
                                             if ($preset) {
@@ -705,20 +755,38 @@ class PurchaseReturnForm
 
         return Select::make('store_id')
             ->label(__('purchase_return.store'))
-            ->relationship('store', lang_suffix('name'), fn (Builder $query, ?Model $record) => $query->active($record?->store_id))
+            ->relationship('store', lang_suffix('name'))
             ->searchable(['name_en', 'name_ar'])
             ->preload()
             ->default(function () {
                 // TODO: Refactor this to use a centralized getCachedOriginalInvoice method like SaleReturnInvoiceForm
                 $invoiceId = static::getOriginalInvoiceIdFromRequest();
+                $invoice = $invoiceId ? PurchaseInvoice::query()->with('store')->returnable()->find($invoiceId) : null;
 
-                return $invoiceId ? PurchaseInvoice::query()->find($invoiceId)?->store_id : null;
+                return ($invoice && ($invoice->store?->is_active ?? false)) ? $invoice->store_id : null;
             })
             ->required()
             ->disabled()
             ->dehydrated(fn (string $operation): bool => $operation !== 'edit')
             ->helperText(__('purchase_return.store_helper'))
             ->columnSpan(1);
+    }
+
+    /**
+     * Build the finalize confirmation modal description, appending a warning when
+     * returning deactivated product(s)/variant(s).
+     *
+     * @param  list<string>  $inactiveItemNames
+     */
+    public static function finalizeModalDescription(
+        string $baseDescription,
+        array $inactiveItemNames = [],
+    ): string | HtmlString {
+        $warnings = $inactiveItemNames === []
+            ? []
+            : [__('purchase_return.finalize_inactive_items_warning', ['items' => implode(', ', $inactiveItemNames)])];
+
+        return ReturnInactiveItemHelper::formatModalDescriptionWithWarnings($baseDescription, $warnings);
     }
 
     /**

@@ -138,4 +138,5 @@ return [
     'deductions_exceed_total_message' => 'Some deductions make the invoice total negative.',
     'cash_shift' => 'Cash Shift',
     'cash_shift_helper' => 'Automatically linked to the finalizing user\'s open shift in this store when finalized.',
+    'variant_inactive' => 'Item :item is currently inactive and cannot be sold. Remove it or reactivate it before finalizing.',
 ];

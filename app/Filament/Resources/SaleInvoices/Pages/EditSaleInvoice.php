@@ -6,6 +6,7 @@ use App\Enums\SaleChannel;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\SaleInvoiceException;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\SaleInvoices\SaleInvoiceResource;
 use App\Models\SaleInvoice;
@@ -21,6 +22,7 @@ use Throwable;
 
 class EditSaleInvoice extends EditRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleInvoiceResource::class;
@@ -55,7 +57,7 @@ class EditSaleInvoice extends EditRecord
     }
 
     /**
-     * Prevent editing finalized invoices — redirect back to view.
+     * Prevent editing finalized invoices or drafts belonging to an inactive store — redirect back to view.
      */
     public function mount(int | string $record): void
     {
@@ -64,7 +66,7 @@ class EditSaleInvoice extends EditRecord
         /** @var SaleInvoice $invoice */
         $invoice = $this->record;
 
-        if ($invoice->isFinalized()) {
+        if ($invoice->isFinalized() || ! ($invoice->store?->is_active ?? true)) {
             $this->redirect($this->getResource()::getUrl('view', ['record' => $invoice]));
         }
     }

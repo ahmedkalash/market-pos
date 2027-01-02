@@ -5,11 +5,12 @@ namespace App\Models;
 use App\Enums\Roles;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasAvatar;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -22,7 +23,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements FilamentUser, HasAvatar, HasMedia
 {
     /** @use HasFactory<UserFactory> */
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasRoles, InteractsWithMedia, Notifiable;
+    use BelongsToCompany, BelongsToStore, HasActiveStatus, HasFactory, HasRoles, InteractsWithMedia, Notifiable;
 
     /**
      * @var list<string>
@@ -112,6 +113,27 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasMedia
     public function isStoreLevel(): bool
     {
         return $this->company_id !== null && $this->store_id !== null;
+    }
+
+    public function isEffectivelyActive(): bool
+    {
+        if ($this->isInactive()) {
+            return false;
+        }
+
+        if ($this->isCompanyLevel()) {
+            return true;
+        }
+
+        return (bool) ($this->store?->is_active ?? false);
+    }
+
+    protected function applyEffectiveActiveConstraints(Builder $query): void
+    {
+        $query->where(function (Builder $storeCheck): void {
+            $storeCheck->whereNull($this->qualifyColumn('store_id'))
+                ->orWhereHas('store', static fn (Builder $store): Builder => $store->where('is_active', true));
+        });
     }
 
     /**

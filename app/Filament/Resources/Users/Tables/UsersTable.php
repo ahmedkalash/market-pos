@@ -6,10 +6,10 @@ use App\Enums\Roles;
 use App\Exceptions\DeletionException;
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Actions\SafeToggleActiveAction;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use App\Services\SafeDeletionService;
-use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -23,6 +23,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Permission\Models\Role;
@@ -35,6 +36,7 @@ class UsersTable
         $authUser = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->recordUrl(null)
             ->recordActionsColumnLabel(__('app.actions'))
             ->searchPlaceholder(__('app.search_users_placeholder'))
@@ -46,6 +48,7 @@ class UsersTable
 
                 TextColumn::make('name')
                     ->label(__('app.name'))
+                    ->description(static fn (User $record): ?string => ($record->is_active && $record->store_id !== null && ! ($record->store?->is_active ?? true)) ? __('deletion.store_closed_badge') : null)
                     ->searchable()
                     ->sortable(),
 
@@ -125,40 +128,9 @@ class UsersTable
                         ->visible(static fn (User $record): bool => UserResource::canEdit($record)),
                     SafeDeleteAction::make()
                         ->visible(static fn (User $record): bool => UserResource::canDelete($record)),
-                    Action::make('toggleActive')
-                        ->label(static fn (User $record): string => $record->is_active ? __('app.deactivate') : __('app.activate'))
-                        ->icon(static fn (User $record): string => $record->is_active ? 'heroicon-m-x-circle' : 'heroicon-m-check-circle')
-                        ->color(static fn (User $record): string => $record->is_active ? 'danger' : 'success')
-                        ->requiresConfirmation()
+                    SafeToggleActiveAction::make()
                         ->visible(static fn (User $record): bool => UserResource::canEdit($record))
-                        ->authorize(static fn (User $record): bool => UserResource::canEdit($record))
-                        ->action(static function (User $record): void {
-                            $actor = Auth::user();
-                            $actor = $actor instanceof User ? $actor : null;
-
-                            try {
-                                if ($record->is_active) {
-                                    SafeDeletionService::make()->deactivate($record, $actor);
-                                } else {
-                                    SafeDeletionService::make()->activate($record, $actor);
-                                }
-                            } catch (DeletionException $e) {
-                                Notification::make()
-                                    ->danger()
-                                    ->title($e->getTitle())
-                                    ->body($e->getMessage())
-                                    ->send();
-
-                                throw (new Halt)->rollBackDatabaseTransaction(true);
-                            }
-
-                            $record->refresh();
-
-                            Notification::make()
-                                ->success()
-                                ->title($record->is_active ? __('app.activated_successfully') : __('app.deactivated_successfully'))
-                                ->send();
-                        }),
+                        ->authorize(static fn (User $record): bool => UserResource::canEdit($record)),
                 ])
                     ->icon('heroicon-m-ellipsis-vertical')
                     ->label(null)

@@ -122,7 +122,7 @@ class PurchaseReturn extends Model implements FinalizableDocument
      */
     public function createdBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'created_by')->withoutGlobalScopes();
+        return $this->belongsTo(User::class, 'created_by')->withoutGlobalScope('store');
     }
 
     /**
@@ -130,7 +130,7 @@ class PurchaseReturn extends Model implements FinalizableDocument
      */
     public function finalizedBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'finalized_by')->withoutGlobalScopes();
+        return $this->belongsTo(User::class, 'finalized_by')->withoutGlobalScope('store');
     }
 
     #[Scope]

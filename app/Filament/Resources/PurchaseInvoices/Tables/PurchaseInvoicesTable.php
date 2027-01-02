@@ -39,6 +39,7 @@ class PurchaseInvoicesTable
         $currencySymbol = $user->company->currency_symbol ?? 'ج.م';
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['store', 'vendor', 'createdBy', 'finalizedBy']))
             ->columns([
                 TextColumn::make('invoice_number')
                     ->label(__('purchase_invoice.invoice_number'))
@@ -429,7 +430,7 @@ class PurchaseInvoicesTable
                         ->icon('heroicon-o-arrow-uturn-left')
                         ->color('warning')
                         ->authorize('create_purchase_return')
-                        ->visible(fn (PurchaseInvoice $record): bool => $record->isFinalized() && ! $record->isFullyReturned())
+                        ->visible(fn (PurchaseInvoice $record): bool => $record->isFinalized() && ! $record->isFullyReturned() && ($record->store?->is_active ?? true))
                         ->url(fn (PurchaseInvoice $record): string => PurchaseReturnResource::getUrl('create', [
                             'original_invoice_id' => $record->id,
                         ])),
@@ -455,7 +456,7 @@ class PurchaseInvoicesTable
                         ->authorize('view_purchase_invoice'),
                     EditAction::make()
                         ->authorize('update_purchase_invoice')
-                        ->visible(fn (PurchaseInvoice $record): bool => ! $record->isFinalized()),
+                        ->visible(fn (PurchaseInvoice $record): bool => ! $record->isFinalized() && ($record->store?->is_active ?? true)),
                     SafeDeleteAction::make()
                         ->authorize('delete_purchase_invoice')
                         ->visible(fn (PurchaseInvoice $record): bool => ! $record->isFinalized()),

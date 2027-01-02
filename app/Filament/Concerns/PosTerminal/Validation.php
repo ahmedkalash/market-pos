@@ -82,7 +82,7 @@ trait Validation
                     Rule::in([$companyId]),
                     'exists:companies,id',
                 ],
-                'meta.customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('company_id', $companyId)],
+                'meta.customer_id' => ['nullable', 'integer', Rule::exists('customers', 'id')->where('company_id', $companyId)->where('is_active', true)],
                 'meta.payment_method' => ['required', Rule::enum(PaymentMethod::class)],
                 'meta.global_discount_amount' => [
                     'required_with:meta.global_discount_type',
@@ -92,7 +92,7 @@ trait Validation
                     'max:'.(($metaData['global_discount_type'] ?? null) === DiscountType::Percentage->value ? 100 : 999999999.99),
                 ],
                 'meta.global_discount_type' => ['required_with:meta.global_discount_amount', 'nullable', Rule::enum(DiscountType::class)],
-                'meta.shipping_destination_id' => ['nullable', 'integer', Rule::exists('shipping_destinations', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
+                'meta.shipping_destination_id' => ['nullable', 'integer', Rule::exists('shipping_destinations', 'id')->where('company_id', $companyId)->where('store_id', $storeId)->where('is_active', true)],
                 'meta.shipping_cost' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
                 'meta.shipping_address' => ['nullable', 'string', 'max:65535'],
                 'meta.draft_invoice_id' => ['nullable', 'integer', Rule::exists('sale_invoices', 'id')->where('company_id', $companyId)->where('store_id', $storeId)],
@@ -109,6 +109,8 @@ trait Validation
                 'meta.store_id.required' => __('pos.select_store_first'),
                 'meta.store_id.in' => __('pos.store_not_found'),
                 'meta.store_id.exists' => __('pos.store_not_found'),
+                'meta.customer_id.exists' => __('pos.customer_inactive'),
+                'meta.shipping_destination_id.exists' => __('pos.shipping_destination_inactive'),
                 'meta.draft_invoice_id.exists' => __('pos.draft_not_found'),
             ]
         )->validate();

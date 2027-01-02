@@ -50,6 +50,7 @@ class ProductTenantTest extends TestCase
 
         $uom = UnitOfMeasure::factory()->create([
             'company_id' => $this->company->id,
+            'store_id' => $this->store->id,
         ]);
 
         Livewire::actingAs($this->companyUser)

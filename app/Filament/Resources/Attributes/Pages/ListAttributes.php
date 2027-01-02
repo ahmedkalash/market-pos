@@ -2,12 +2,15 @@
 
 namespace App\Filament\Resources\Attributes\Pages;
 
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Resources\Attributes\AttributeResource;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 
 class ListAttributes extends ListRecords
 {
+    use HandlesBusinessLogicExceptions;
+
     protected static string $resource = AttributeResource::class;
 
     protected function getHeaderActions(): array

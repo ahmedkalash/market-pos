@@ -24,7 +24,11 @@ class ProductCategoryFactory extends Factory
 
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'name_en' => ucfirst($nameEn),
             'name_ar' => $nameAr,
             'is_active' => true,

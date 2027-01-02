@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Users\Pages;
 use App\Enums\Roles;
 use App\Exceptions\DeletionException;
 use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Actions\SafeToggleActiveAction;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use App\Services\SafeDeletionService;
@@ -14,13 +16,16 @@ use Illuminate\Support\Facades\Auth;
 
 class EditUser extends EditRecord
 {
-    protected static string $resource = UserResource::class;
+    use HandlesBusinessLogicExceptions;
 
-    protected bool $wasDeactivated = false;
+    protected static string $resource = UserResource::class;
 
     protected function getHeaderActions(): array
     {
         return [
+            SafeToggleActiveAction::make()
+                ->visible(static fn (User $record): bool => UserResource::canEdit($record))
+                ->authorize(static fn (User $record): bool => UserResource::canEdit($record)),
             SafeDeleteAction::make(),
         ];
     }
@@ -64,34 +69,27 @@ class EditUser extends EditRecord
             $data['store_id'] = $this->getRecord()->store_id;
         }
 
+        // Active status transitions on EditUser go exclusively through the confirmation header action.
+        unset($data['is_active']);
+
         return $data;
     }
 
     protected function beforeSave(): void
     {
-        $this->wasDeactivated = false;
-
         /** @var User $record */
         $record = $this->getRecord();
         $actor = Auth::user();
         $actor = $actor instanceof User ? $actor : null;
 
-        $service = SafeDeletionService::make();
+        $newRole = $this->data['role'] ?? null;
 
-        $newActiveState = array_key_exists('is_active', $this->data)
-            ? (bool) $this->data['is_active']
-            : (bool) $record->is_active;
+        if (! is_string($newRole) || blank($newRole)) {
+            return;
+        }
 
         try {
-            if ($record->is_active && ! $newActiveState) {
-                $service->assertCanDeactivateUser($record, $actor);
-                $this->wasDeactivated = true;
-            }
-
-            $newRole = $this->data['role'] ?? null;
-            if (is_string($newRole) && filled($newRole)) {
-                $service->assertCanChangeUserRole($record, $newRole, $actor);
-            }
+            SafeDeletionService::make()->assertCanChangeUserRole($record, $newRole, $actor);
         } catch (DeletionException $e) {
             Notification::make()
                 ->danger()
@@ -99,7 +97,6 @@ class EditUser extends EditRecord
                 ->body($e->getMessage())
                 ->send();
 
-            $this->wasDeactivated = false;
             $this->halt(true);
         }
     }
@@ -117,11 +114,6 @@ class EditUser extends EditRecord
 
         if ($role) {
             $record->syncRoles([$role]);
-        }
-
-        if ($this->wasDeactivated) {
-            SafeDeletionService::make()->revokeSessionsForUser((int) $record->id);
-            $this->wasDeactivated = false;
         }
     }
 }

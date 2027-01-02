@@ -22,8 +22,28 @@ class SaleReturnInvoiceItemFactory extends Factory
     {
         return [
             'sale_return_invoice_id' => SaleReturnInvoice::factory(),
-            'product_variant_id' => ProductVariant::factory(),
-            'original_item_id' => SaleInvoiceItem::factory(),
+            'product_variant_id' => function (array $attributes) {
+                $returnInvoice = isset($attributes['sale_return_invoice_id'])
+                    ? SaleReturnInvoice::find($attributes['sale_return_invoice_id'])
+                    : null;
+
+                return ProductVariant::factory()->state(
+                    $returnInvoice
+                        ? ['company_id' => $returnInvoice->company_id, 'store_id' => $returnInvoice->store_id]
+                        : []
+                );
+            },
+            'original_item_id' => function (array $attributes) {
+                $returnInvoice = isset($attributes['sale_return_invoice_id'])
+                    ? SaleReturnInvoice::find($attributes['sale_return_invoice_id'])
+                    : null;
+
+                return SaleInvoiceItem::factory()->state(
+                    $returnInvoice
+                        ? ['sale_invoice_id' => $returnInvoice->original_invoice_id]
+                        : []
+                );
+            },
             'quantity' => $this->faker->randomFloat(3, 1, 10),
             'unit_price' => $this->faker->randomFloat(4, 10, 100),
             'unit_discount_amount' => 0,

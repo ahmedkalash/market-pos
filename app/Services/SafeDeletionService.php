@@ -208,6 +208,10 @@ class SafeDeletionService
                 throw DeletionException::unauthorizedManagement();
             }
 
+            if ($locked->getAttribute('store_id') !== null) {
+                $this->assertStoreIsActive((int) $locked->getAttribute('store_id'));
+            }
+
             if ($this->supportsActiveFlag($locked) && $locked->getAttribute('is_active')) {
                 $locked->update(['is_active' => false]);
             }
@@ -247,6 +251,10 @@ class SafeDeletionService
 
             if (($locked instanceof Store || $this->isCompanyWideSharedEntity($locked)) && $actor?->isStoreLevel()) {
                 throw DeletionException::unauthorizedManagement();
+            }
+
+            if ($locked->getAttribute('store_id') !== null) {
+                $this->assertStoreIsActive((int) $locked->getAttribute('store_id'));
             }
 
             if ($this->supportsActiveFlag($locked) && ! $locked->getAttribute('is_active')) {
@@ -335,10 +343,14 @@ class SafeDeletionService
     }
 
     /**
-     * Immediately delete all active database sessions for a single user.
+     * Immediately delete all active database sessions and clear remember-me token for a single user.
      */
     public function revokeSessionsForUser(int $userId): void
     {
+        DB::table('users')
+            ->where('id', $userId)
+            ->update(['remember_token' => null]);
+
         if (config('session.driver') !== 'database') {
             return;
         }
@@ -353,19 +365,23 @@ class SafeDeletionService
     }
 
     /**
-     * Immediately delete all active database sessions for all store-level users of a store.
+     * Immediately delete all active database sessions and clear remember-me tokens for all store-level users of a store.
      */
     public function revokeSessionsForStore(int $storeId): void
     {
-        if (config('session.driver') !== 'database') {
-            return;
-        }
-
         $storeUserIds = User::query()
             ->where('store_id', $storeId)
             ->pluck('id');
 
         if ($storeUserIds->isEmpty()) {
+            return;
+        }
+
+        DB::table('users')
+            ->whereIn('id', $storeUserIds->all())
+            ->update(['remember_token' => null]);
+
+        if (config('session.driver') !== 'database') {
             return;
         }
 

@@ -5,14 +5,17 @@ namespace Tests\Feature\Filament;
 use App\Actions\CreateDefaultCompanyRolesAction;
 use App\Enums\Roles;
 use App\Filament\Resources\Brands\Pages\ManageBrands;
+use App\Filament\Resources\Customers\Pages\ManageCustomers;
 use App\Filament\Resources\InvoiceExtraItemPresets\Pages\ListInvoiceExtraItemPresets;
 use App\Filament\Resources\ProductCategories\Pages\ListProductCategories;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\RelationManagers\VariantsRelationManager;
 use App\Filament\Resources\ShippingDestinations\Pages\ManageShippingDestinations;
+use App\Filament\Resources\Vendors\Pages\ListVendors;
 use App\Models\Brand;
 use App\Models\Company;
+use App\Models\Customer;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -22,6 +25,7 @@ use App\Models\Store;
 use App\Models\TaxClass;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
+use App\Models\Vendor;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -267,5 +271,45 @@ class ToggleColumnAuthorizationTest extends TestCase
         $this->assertFalse($adminPresets->instance()->getTable()->getColumn('is_active')->isDisabled());
         $adminPresets->call('updateTableColumnState', 'is_active', (string) $preset->getKey(), false);
         $this->assertFalse((bool) $preset->fresh()->is_active);
+    }
+
+    public function test_customer_and_vendor_safe_active_toggle_columns_enforce_company_level_and_update_permissions(): void
+    {
+        $customer = Customer::factory()->create([
+            'company_id' => $this->company->id,
+            'is_active' => true,
+        ]);
+
+        $vendor = Vendor::create([
+            'company_id' => $this->company->id,
+            'name' => 'Global Supplier',
+            'is_active' => true,
+        ]);
+
+        // Store Manager has update_customer / update_vendor, but Option A+ locks is_active toggling to Company-Level
+        $this->actingAs($this->manager);
+
+        $managerCustomers = Livewire::test(ManageCustomers::class);
+        $this->assertTrue($managerCustomers->instance()->getTable()->getColumn('is_active')->isDisabled());
+        $managerCustomers->call('updateTableColumnState', 'is_active', (string) $customer->getKey(), false);
+        $this->assertTrue((bool) $customer->fresh()->is_active);
+
+        $managerVendors = Livewire::test(ListVendors::class);
+        $this->assertTrue($managerVendors->instance()->getTable()->getColumn('is_active')->isDisabled());
+        $managerVendors->call('updateTableColumnState', 'is_active', (string) $vendor->getKey(), false);
+        $this->assertTrue((bool) $vendor->fresh()->is_active);
+
+        // Company Admin can toggle both cleanly
+        $this->actingAs($this->companyAdmin);
+
+        $adminCustomers = Livewire::test(ManageCustomers::class);
+        $this->assertFalse($adminCustomers->instance()->getTable()->getColumn('is_active')->isDisabled());
+        $adminCustomers->call('updateTableColumnState', 'is_active', (string) $customer->getKey(), false);
+        $this->assertFalse((bool) $customer->fresh()->is_active);
+
+        $adminVendors = Livewire::test(ListVendors::class);
+        $this->assertFalse($adminVendors->instance()->getTable()->getColumn('is_active')->isDisabled());
+        $adminVendors->call('updateTableColumnState', 'is_active', (string) $vendor->getKey(), false);
+        $this->assertFalse((bool) $vendor->fresh()->is_active);
     }
 }

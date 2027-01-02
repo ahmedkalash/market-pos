@@ -4,7 +4,9 @@ namespace App\Filament\Resources\ShippingDestinations;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Filament\Resources\ShippingDestinations\Pages\ManageShippingDestinations;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
 use App\Models\ShippingDestination;
 use App\Models\User;
 use BackedEnum;
@@ -14,13 +16,12 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -107,10 +108,14 @@ class ShippingDestinationResource extends Resource
                 ->required()
                 ->searchable(['name_en', 'name_ar'])
                 ->preload()
-                ->visible(fn () => $user?->isCompanyLevel()),
+                ->visible(fn () => $user?->isCompanyLevel())
+                ->disabled(fn (string $operation): bool => $operation === 'edit')
+                ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
             Hidden::make('store_id')
                 ->default($user->store_id)
-                ->visible(fn () => $user?->isStoreLevel()),
+                ->visible(fn () => $user?->isStoreLevel())
+                ->disabled(fn (string $operation): bool => $operation === 'edit')
+                ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
             TextInput::make('name')
                 ->label(__('shipping.destination_name'))
                 ->required()
@@ -122,9 +127,8 @@ class ShippingDestinationResource extends Resource
                 ->default(0)
                 ->minValue(0)
                 ->prefix($user->company->currency_symbol ?? 'ج.م'),
-            Toggle::make('is_active')
-                ->label(__('shipping.is_active'))
-                ->default(true),
+            SafeActiveToggle::make()
+                ->label(__('shipping.is_active')),
         ];
     }
 
@@ -140,6 +144,7 @@ class ShippingDestinationResource extends Resource
         $user = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->recordActionsColumnLabel(__('app.actions'))
             ->columns([
                 TextColumn::make(lang_suffix('store.name'))
@@ -150,6 +155,7 @@ class ShippingDestinationResource extends Resource
                     ->visible(fn () => $user->isCompanyLevel()),
                 TextColumn::make('name')
                     ->label(__('shipping.destination_name'))
+                    ->description(static fn (ShippingDestination $record): ?string => ($record->is_active && ! ($record->store?->is_active ?? true)) ? __('deletion.store_closed_badge') : null)
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('cost')
@@ -159,10 +165,9 @@ class ShippingDestinationResource extends Resource
                     ->badge()
                     ->color('info')
                     ->sortable(),
-                ToggleColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('shipping.is_active'))
-                    ->disabled(fn (): bool => ! ($user?->can('update_shipping_destination') ?? false))
-                    ->sortable(),
+                    ->permission('update_shipping_destination'),
             ])
             ->filters([
                 SelectFilter::make('store_id')
@@ -171,10 +176,13 @@ class ShippingDestinationResource extends Resource
                     ->searchable(['name_en', 'name_ar'])
                     ->preload()
                     ->visible(fn () => $user->isCompanyLevel()),
+                TernaryFilter::make('is_active')
+                    ->label(__('shipping.is_active')),
             ])
             ->recordActions([
                 ActionGroup::make([
-                    EditAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (ShippingDestination $record): bool => $record->store?->is_active ?? true),
                     SafeDeleteAction::make(),
                 ])->label(__('app.actions')),
             ])

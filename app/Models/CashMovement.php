@@ -52,7 +52,7 @@ class CashMovement extends Model implements ImmutableLedgerRecord
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'user_id')->withoutGlobalScopes();
+        return $this->belongsTo(User::class, 'user_id')->withoutGlobalScope('store');
     }
 
     public function signedAmount(): float

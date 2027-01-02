@@ -4,10 +4,14 @@ namespace App\Filament\Resources\Products\RelationManagers;
 
 use App\Enums\AdjustmentReason;
 use App\Enums\MovementDirection;
+use App\Exceptions\BusinessLogicException;
 use App\Exceptions\InsufficientStockException;
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Filament\Resources\InventoryMovements\InventoryMovementResource;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\ProductVariant;
@@ -35,6 +39,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
@@ -50,6 +55,8 @@ use Illuminate\Validation\Rules\Unique;
 
 class VariantsRelationManager extends RelationManager
 {
+    use HandlesBusinessLogicExceptions;
+
     protected static string $relationship = 'variants';
 
     public array $tempVariantAttributes = [];
@@ -69,6 +76,11 @@ class VariantsRelationManager extends RelationManager
     public static function getPluralModelLabel(): ?string
     {
         return __('product.variants');
+    }
+
+    private function isOwnerStoreActive(): bool
+    {
+        return (bool) ($this->getOwnerRecord()->store?->is_active ?? true);
     }
 
     public function form(Schema $schema): Schema
@@ -98,7 +110,11 @@ class VariantsRelationManager extends RelationManager
                         Select::make('uom_id')
                             ->label(__('unit_of_measure.unit_of_measure'))
                             ->helperText(__('unit_of_measure.uom_helper'))
-                            ->relationship('unitOfMeasure', lang_suffix('name'))
+                            ->relationship(
+                                'unitOfMeasure',
+                                lang_suffix('name'),
+                                fn (Builder $query): Builder => $query->filterByStore((int) $this->getOwnerRecord()->store_id)
+                            )
                             ->required()
                             ->searchable(['name_en', 'name_ar'])
                             ->preload(),
@@ -159,10 +175,9 @@ class VariantsRelationManager extends RelationManager
                             ->minValue(0)
                             ->nullable(),
 
-                        Toggle::make('is_active')
+                        SafeActiveToggle::make()
                             ->label(__('app.active'))
-                            ->helperText(__('product.is_active_helper'))
-                            ->default(true),
+                            ->helperText(__('product.is_active_helper')),
                     ])
                     ->columns(3),
 
@@ -340,9 +355,9 @@ class VariantsRelationManager extends RelationManager
                                 Select::make('attribute_id')
                                     ->label(__('attribute.attribute'))
                                     ->helperText(__('attribute.attribute_helper'))
-                                    ->options(function () {
-                                        return Attribute::query()->pluck(lang_suffix('name'), 'id');
-                                    })
+                                    ->options(fn () => Attribute::query()
+                                        ->filterByStore((int) $this->getOwnerRecord()->store_id)
+                                        ->pluck(lang_suffix('name'), 'id'))
                                     ->live()
                                     ->required()
                                     ->createOptionForm([
@@ -355,14 +370,24 @@ class VariantsRelationManager extends RelationManager
                                             ->required(),
                                     ])
                                     ->createOptionUsing(function (array $data) use ($companyId) {
-                                        $attribute = Attribute::create([
-                                            'company_id' => $companyId,
-                                            'store_id' => $this->getOwnerRecord()->store_id,
-                                            'name_en' => is_bilingual_enabled() && filled($data['name_en'] ?? null) ? trim((string) $data['name_en']) : null,
-                                            'name_ar' => $data['name_ar'],
-                                        ]);
+                                        try {
+                                            $attribute = Attribute::create([
+                                                'company_id' => $companyId,
+                                                'store_id' => $this->getOwnerRecord()->store_id,
+                                                'name_en' => is_bilingual_enabled() && filled($data['name_en'] ?? null) ? trim((string) $data['name_en']) : null,
+                                                'name_ar' => $data['name_ar'],
+                                            ]);
 
-                                        return $attribute->id;
+                                            return $attribute->id;
+                                        } catch (BusinessLogicException $e) {
+                                            Notification::make()
+                                                ->danger()
+                                                ->title($e->getTitle())
+                                                ->body($e->getMessage())
+                                                ->send();
+
+                                            throw (new Halt)->rollBackDatabaseTransaction(true);
+                                        }
                                     }),
 
                                 Select::make('attribute_value_id')
@@ -386,13 +411,23 @@ class VariantsRelationManager extends RelationManager
                                             ->required(),
                                     ])
                                     ->createOptionUsing(function (array $data, Get $get) {
-                                        $value = AttributeValue::create([
-                                            'attribute_id' => $get('attribute_id'),
-                                            'value_en' => is_bilingual_enabled() && filled($data['value_en'] ?? null) ? trim((string) $data['value_en']) : null,
-                                            'value_ar' => $data['value_ar'],
-                                        ]);
+                                        try {
+                                            $value = AttributeValue::create([
+                                                'attribute_id' => $get('attribute_id'),
+                                                'value_en' => is_bilingual_enabled() && filled($data['value_en'] ?? null) ? trim((string) $data['value_en']) : null,
+                                                'value_ar' => $data['value_ar'],
+                                            ]);
 
-                                        return $value->id;
+                                            return $value->id;
+                                        } catch (BusinessLogicException $e) {
+                                            Notification::make()
+                                                ->danger()
+                                                ->title($e->getTitle())
+                                                ->body($e->getMessage())
+                                                ->send();
+
+                                            throw (new Halt)->rollBackDatabaseTransaction(true);
+                                        }
                                     })
                                     ->disabled(fn (Get $get) => ! $get('attribute_id')),
                             ])
@@ -410,12 +445,29 @@ class VariantsRelationManager extends RelationManager
         $user = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['store', 'product']))
             ->recordTitleAttribute(lang_suffix('name'))
             ->recordActionsColumnLabel(__('app.actions'))
             ->columns([
                 TextColumn::make('name_ar')
                     ->label(__('app.name'))
-                    ->description(static fn (ProductVariant $record): ?string => is_bilingual_enabled() ? $record->name_en : null)
+                    ->description(static function (ProductVariant $record): ?string {
+                        $parts = [];
+
+                        if (is_bilingual_enabled() && filled($record->name_en)) {
+                            $parts[] = $record->name_en;
+                        }
+
+                        if ($record->is_active) {
+                            if (! ($record->store?->is_active ?? true)) {
+                                $parts[] = __('deletion.store_closed_badge');
+                            } elseif (! ($record->product?->is_active ?? true)) {
+                                $parts[] = __('deletion.product_inactive_badge');
+                            }
+                        }
+
+                        return $parts !== [] ? implode(' · ', $parts) : null;
+                    })
                     ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
 
@@ -531,22 +583,22 @@ class VariantsRelationManager extends RelationManager
 
                 ToggleColumn::make('retail_is_price_negotiable')
                     ->label(__('product.negotiable'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false) || ! $this->isOwnerStoreActive())
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 ToggleColumn::make('wholesale_is_price_negotiable')
                     ->label(__('product.wholesale_is_price_negotiable'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false) || ! $this->isOwnerStoreActive())
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 ToggleColumn::make('wholesale_enabled')
                     ->label(__('product.wholesale_enabled'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false))
+                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false) || ! $this->isOwnerStoreActive())
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                ToggleColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('app.active'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false)),
+                    ->permission('update_product'),
             ])
             ->filters([
                 TernaryFilter::make('is_active')
@@ -605,7 +657,11 @@ class VariantsRelationManager extends RelationManager
 
                 SelectFilter::make('uom_id')
                     ->label(__('unit_of_measure.unit_of_measure'))
-                    ->relationship('unitOfMeasure', lang_suffix('name'))
+                    ->relationship(
+                        'unitOfMeasure',
+                        lang_suffix('name'),
+                        fn (Builder $query): Builder => $query->filterByStore((int) $this->getOwnerRecord()->store_id)
+                    )
                     ->searchable(['name_en', 'name_ar'])
                     ->preload(),
 
@@ -673,7 +729,9 @@ class VariantsRelationManager extends RelationManager
                     ->schema([
                         Select::make('attribute_id')
                             ->label(__('attribute.attribute'))
-                            ->options(fn () => Attribute::query()->pluck(lang_suffix('name'), 'id'))
+                            ->options(fn () => Attribute::query()
+                                ->filterByStore((int) $this->getOwnerRecord()->store_id)
+                                ->pluck(lang_suffix('name'), 'id'))
                             ->live()
                             ->afterStateUpdated(fn (Set $set) => $set('attribute_value_id', null)),
                         Select::make('attribute_value_id')
@@ -786,6 +844,7 @@ class VariantsRelationManager extends RelationManager
             ->filtersFormColumns(4)
             ->headerActions([
                 CreateAction::make()
+                    ->visible(fn (): bool => $this->isOwnerStoreActive())
                     ->modalWidth(Width::SevenExtraLarge)
                     ->label(__('product.add_variant'))
                     ->mutateDataUsing(function (array $data): array {
@@ -816,6 +875,7 @@ class VariantsRelationManager extends RelationManager
             ->recordActions([
                 ActionGroup::make([
                     EditAction::make()
+                        ->visible(fn (): bool => $this->isOwnerStoreActive())
                         ->modalWidth(Width::SevenExtraLarge)
                         ->mutateRecordDataUsing(function (array $data, Model $record): array {
                             $data['variant_attributes'] = $record->attributeValues->map(function ($value) {
@@ -843,6 +903,7 @@ class VariantsRelationManager extends RelationManager
                         ->visible(static fn (): bool => Auth::user()?->can('delete_product') ?? false),
 
                     Action::make('adjustStock')
+                        ->visible(fn (): bool => $this->isOwnerStoreActive())
                         ->label(__('inventory.adjust_stock'))
                         ->icon(Heroicon::AdjustmentsHorizontal)
                         ->color('warning')
@@ -914,6 +975,8 @@ class VariantsRelationManager extends RelationManager
                                     ->danger()
                                     ->title(__('inventory.insufficient_stock'))
                                     ->send();
+
+                                throw (new Halt)->rollBackDatabaseTransaction(true);
                             }
                         })
                         ->requiresConfirmation(),

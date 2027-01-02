@@ -500,11 +500,12 @@ class SaleInvoicesTable
                         ->label(__('app.create_return'))
                         ->icon('heroicon-o-arrow-uturn-left')
                         ->color('warning')
+                        ->authorize('create_sale_return')
                         ->url(fn (SaleInvoice $record): string => SaleReturnInvoiceResource::getUrl('create', ['original_invoice_id' => $record->id]))
-                        ->visible(fn (SaleInvoice $record): bool => $record->isFinalized()),
+                        ->visible(fn (SaleInvoice $record): bool => $record->isFinalized() && ! $record->isFullyReturned() && ($record->store?->is_active ?? true)),
                     EditAction::make()
                         ->authorize('update_sale_invoice')
-                        ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized()),
+                        ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized() && ($record->store?->is_active ?? true)),
                     SafeDeleteAction::make()
                         ->authorize('delete_sale_invoice')
                         ->visible(fn (SaleInvoice $record): bool => ! $record->isFinalized()),

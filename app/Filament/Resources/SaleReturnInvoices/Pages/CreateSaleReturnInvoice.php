@@ -7,9 +7,12 @@ use App\Enums\PaymentMethod;
 use App\Enums\SequenceType;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\SaleReturnException;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
+use App\Models\SaleInvoice;
 use App\Models\SaleReturnInvoice;
 use App\Models\User;
 use App\Services\SaleInvoiceService;
@@ -21,15 +24,40 @@ use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\HtmlString;
 use Livewire\Attributes\On;
 use Throwable;
 
 /** @property SaleReturnInvoice|null $record */
 class CreateSaleReturnInvoice extends CreateRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleReturnInvoiceResource::class;
+
+    public function mount(): void
+    {
+        $originalInvoiceId = request()->integer('original_invoice_id');
+
+        if ($originalInvoiceId > 0) {
+            $originalInvoice = SaleInvoice::query()->with('store')->find($originalInvoiceId);
+
+            if ($originalInvoice && ! ($originalInvoice->store?->is_active ?? false)) {
+                Notification::make()
+                    ->danger()
+                    ->title(__('app.operation_failed'))
+                    ->body(__('deletion.inactive_store_operation_not_allowed'))
+                    ->send();
+
+                $this->redirect(SaleReturnInvoiceResource::getUrl('index'));
+
+                return;
+            }
+        }
+
+        parent::mount();
+    }
 
     #[On('cash-shift-updated')]
     public function refreshCashShiftState(): void
@@ -53,7 +81,13 @@ class CreateSaleReturnInvoice extends CreateRecord
                 ->label(__('sale_return.create_and_finalize'))
                 ->requiresConfirmation()
                 ->modalHeading(__('sale_return.finalize_confirm_title'))
-                ->modalDescription(__('sale_return.finalize_confirm_body'))
+                ->modalDescription(fn (): string | HtmlString => SaleReturnInvoiceForm::finalizeModalDescription(
+                    baseDescription: __('sale_return.finalize_confirm_body'),
+                    storeId: $this->data['store_id'] ?? Auth::user()?->store_id,
+                    refundMethod: $this->data['refund_method'] ?? null,
+                    refundCashSource: $this->data['refund_cash_source'] ?? null,
+                    inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesFromFormItems((array) ($this->data['items'] ?? [])),
+                ))
                 ->authorize(['create_sale_return', 'finalize_sale_return']) // Assuming similar permissions pattern, Filament uses standard policy methods implicitly but here we can rely on standard policies or just authorize
                 ->icon('heroicon-o-check-badge')
                 ->color('success')

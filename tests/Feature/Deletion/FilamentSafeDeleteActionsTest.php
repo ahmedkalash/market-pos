@@ -481,14 +481,20 @@ class FilamentSafeDeleteActionsTest extends TestCase
             'status' => CashShiftStatus::Open,
         ]);
 
+        // Form save ignores injected is_active (hidden on EditStore); toggleActive header action enforces open-shift guard
         Livewire::test(EditStore::class, ['record' => $this->store->getRouteKey()])
             ->fillForm(['is_active' => false])
             ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertTrue((bool) $this->store->fresh()->is_active);
+
+        Livewire::test(EditStore::class, ['record' => $this->store->getRouteKey()])
+            ->callAction('toggleActive')
             ->assertNotified(__('deletion.deactivation_blocked_title'));
 
         $this->assertTrue((bool) $this->store->fresh()->is_active);
 
-        // Close shift -> saving is_active = false succeeds and revokes store user sessions
+        // Close shift -> calling toggleActive header action succeeds and revokes store user sessions
         $shift->update(['status' => CashShiftStatus::Closed, 'closed_at' => now()]);
 
         DB::table('sessions')->insert([
@@ -501,9 +507,8 @@ class FilamentSafeDeleteActionsTest extends TestCase
         ]);
 
         Livewire::test(EditStore::class, ['record' => $this->store->getRouteKey()])
-            ->fillForm(['is_active' => false])
-            ->call('save')
-            ->assertHasNoFormErrors();
+            ->callAction('toggleActive')
+            ->assertNotified(__('app.deactivated_successfully'));
 
         $this->assertFalse((bool) $this->store->fresh()->is_active);
         $this->assertDatabaseMissing('sessions', ['user_id' => $this->cashier->id]);

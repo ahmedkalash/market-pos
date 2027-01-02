@@ -4,6 +4,7 @@ namespace App\Filament\Resources\UnitOfMeasures\Tables;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Models\UnitOfMeasure;
 use App\Models\User;
 use Auth;
 use Filament\Actions\ActionGroup;
@@ -13,6 +14,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class UnitOfMeasuresTable
 {
@@ -22,6 +24,7 @@ class UnitOfMeasuresTable
         $user = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->recordActionsColumnLabel(__('app.actions'))
             ->columns([
                 TextColumn::make(lang_suffix('store.name'))
@@ -71,7 +74,8 @@ class UnitOfMeasuresTable
             ])
             ->recordActions([
                 ActionGroup::make([
-                    EditAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (UnitOfMeasure $record): bool => $record->store?->is_active ?? true),
                     SafeDeleteAction::make(),
                 ]),
             ])

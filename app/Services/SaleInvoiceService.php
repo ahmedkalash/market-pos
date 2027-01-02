@@ -320,6 +320,7 @@ class SaleInvoiceService
             // Eager load the required relationships for inventory deduction
             $invoice->load([
                 'items.variant.product',
+                'items.variant.store',
                 'extraItems',
             ]);
 
@@ -331,6 +332,10 @@ class SaleInvoiceService
                 // Guard: ensure the variant actually belongs to the same store as the invoice
                 if (! $variant || ! $variant->product || (int) $variant->product->store_id !== (int) $invoice->store_id) {
                     throw SaleInvoiceException::variantWrongStore((int) $item->product_variant_id, (int) $invoice->store_id);
+                }
+
+                if (! $variant->isEffectivelyActive()) {
+                    throw SaleInvoiceException::variantInactive($variant->full_qualified_name);
                 }
 
                 if ($item->price_type === PriceType::Wholesale && ! $variant->wholesale_enabled) {

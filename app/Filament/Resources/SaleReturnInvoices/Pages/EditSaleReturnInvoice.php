@@ -7,7 +7,9 @@ use App\Enums\PaymentMethod;
 use App\Exceptions\CashShiftException;
 use App\Exceptions\SaleReturnException;
 use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\SaleReturnInvoices\SaleReturnInvoiceResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
@@ -24,6 +26,7 @@ use Livewire\Attributes\On;
 
 class EditSaleReturnInvoice extends EditRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = SaleReturnInvoiceResource::class;
@@ -50,6 +53,10 @@ class EditSaleReturnInvoice extends EditRecord
         parent::mount($record);
 
         abort_if($this->record->isFinalized(), 403, __('sale_return.cannot_edit_finalized'));
+
+        if (! ($this->record->store?->is_active ?? true)) {
+            $this->redirect($this->getResource()::getUrl('view', ['record' => $this->record]));
+        }
     }
 
     protected function getHeaderActions(): array
@@ -66,6 +73,7 @@ class EditSaleReturnInvoice extends EditRecord
                     storeId: $this->data['store_id'] ?? $this->record?->store_id,
                     refundMethod: $this->data['refund_method'] ?? $this->record?->refund_method,
                     refundCashSource: $this->data['refund_cash_source'] ?? $this->record?->refund_cash_source,
+                    inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesFromFormItems((array) ($this->data['items'] ?? [])),
                 ))
                 ->authorize('finalize_sale_return')
                 ->mountUsing(function (): void {

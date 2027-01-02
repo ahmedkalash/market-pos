@@ -7,7 +7,9 @@ use App\Enums\ExtraItemActionType;
 use App\Enums\PaymentMethod;
 use App\Enums\SoundType;
 use App\Filament\Helpers\BarcodeScannerInput;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\CashShifts\CashShiftResource;
+use App\Filament\Schemas\Components\StoreClosedCallout;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -27,6 +29,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -63,8 +66,17 @@ class SaleReturnInvoiceForm
         /** @var User $user */
         $user = Auth::user()->load('company');
 
+        $inactiveItemNamesCache = [];
+        $resolveInactiveItemNames = static function (Get $get) use (&$inactiveItemNamesCache): array {
+            $items = (array) ($get('items') ?? []);
+            $cacheKey = (string) json_encode($items);
+
+            return $inactiveItemNamesCache[$cacheKey] ??= ReturnInactiveItemHelper::inactiveItemNamesFromFormItems($items);
+        };
+
         return $schema
             ->components([
+                StoreClosedCallout::forDocument(),
                 Fieldset::make('global_disable')
                     ->hiddenLabel()
                     ->extraAttributes([
@@ -103,11 +115,19 @@ class SaleReturnInvoiceForm
 
                                         if ($state) {
                                             $invoice = SaleInvoice::query()
+                                                ->with('store')
                                                 ->returnable()
                                                 ->where('invoice_number', $state)
                                                 ->first();
 
-                                            if ($invoice) {
+                                            if ($invoice && ! ($invoice->store?->is_active ?? false)) {
+                                                Notification::make()
+                                                    ->danger()
+                                                    ->title(__('app.operation_failed'))
+                                                    ->body(__('deletion.inactive_store_operation_not_allowed'))
+                                                    ->send();
+                                                SoundType::Error->dispatch($livewire);
+                                            } elseif ($invoice) {
                                                 self::hydrateOriginalInvoiceMetadata($set, $invoice);
                                                 Notification::make()->success()->title(__('sale_return.invoice_found_success'))->send();
                                                 SoundType::ScanAdd->dispatch($livewire);
@@ -123,7 +143,11 @@ class SaleReturnInvoiceForm
                                     ->columnSpan(1),
 
                                 Hidden::make('original_invoice_id')
-                                    ->default(self::getOriginalInvoiceIdFromRequest())
+                                    ->default(function (): ?int {
+                                        $invoiceId = self::getOriginalInvoiceIdFromRequest();
+
+                                        return self::getCachedOriginalInvoice($invoiceId)?->id;
+                                    })
                                     ->required(),
 
                                 Select::make('customer_id')
@@ -131,7 +155,7 @@ class SaleReturnInvoiceForm
                                     ->columnSpan(1)
                                     ->label(__('app.customer'))
                                     ->placeholder(__('pos.walk_in'))
-                                    ->relationship('customer', 'name', fn (Builder $query, ?Model $record) => $query->active($record?->customer_id))
+                                    ->relationship('customer', 'name')
                                     ->default(function () {
                                         $invoiceId = self::getOriginalInvoiceIdFromRequest();
 
@@ -145,7 +169,7 @@ class SaleReturnInvoiceForm
                                     ->native(false)
                                     ->columnSpan(1)
                                     ->label(__('app.store'))
-                                    ->relationship('store', lang_suffix('name'), fn (Builder $query, ?Model $record) => $query->active($record?->store_id))
+                                    ->relationship('store', lang_suffix('name'))
                                     ->preload()
                                     ->default(function () {
                                         $invoiceId = self::getOriginalInvoiceIdFromRequest();
@@ -371,6 +395,16 @@ class SaleReturnInvoiceForm
                                         static::addOriginalItemToReturn($originalItem, $get, $set, $livewire);
                                     }),
 
+                                Callout::make(__('sale_return.inactive_items_banner_title'))
+                                    ->description(static fn (Get $get): string => __('sale_return.inactive_items_banner_body', [
+                                        'items' => implode(', ', $resolveInactiveItemNames($get)),
+                                    ]))
+                                    ->icon('heroicon-m-exclamation-triangle')
+                                    ->warning()
+                                    ->columnSpanFull()
+                                    ->visible(static fn (Get $get, ?SaleReturnInvoice $record): bool => ! ($record?->isFinalized() ?? false)
+                                        && $resolveInactiveItemNames($get) !== []),
+
                                 Repeater::make('items')
                                     ->relationship('items')
                                     ->mutateRelationshipDataBeforeFillUsing(function (array $data, Model $record): array {
@@ -516,7 +550,20 @@ class SaleReturnInvoiceForm
                                             ->dehydrated(false)
                                             ->live()
                                             ->searchable()
-                                            ->options(InvoiceExtraItemPreset::query()->forSaleReturn()->pluck('name', 'id'))
+                                            ->options(static function (Get $get): array {
+                                                $storeId = $get('../../store_id');
+
+                                                if (! $storeId) {
+                                                    return [];
+                                                }
+
+                                                return InvoiceExtraItemPreset::query()
+                                                    ->forSaleReturn()
+                                                    ->effectivelyActive()
+                                                    ->filterByStore((int) $storeId)
+                                                    ->pluck('name', 'id')
+                                                    ->all();
+                                            })
                                             ->afterStateUpdated(function ($state, Get $get, Set $set, $livewire) {
                                                 $preset = InvoiceExtraItemPreset::find((int) $state);
                                                 if ($preset) {
@@ -767,44 +814,47 @@ class SaleReturnInvoiceForm
     }
 
     /**
-     * Build the finalize confirmation modal description, appending a notice when
-     * finalizing a cash return with a saved cash source outside an open shift.
+     * Build the finalize confirmation modal description, appending warnings when
+     * finalizing a cash return with a saved cash source outside an open shift
+     * and/or when returning deactivated product(s)/variant(s).
+     *
+     * @param  list<string>  $inactiveItemNames
      */
     public static function finalizeModalDescription(
         string $baseDescription,
         mixed $storeId,
         mixed $refundMethod,
         mixed $refundCashSource,
+        array $inactiveItemNames = [],
     ): string | HtmlString {
+        $warnings = [];
+
         $cashSourceValue = $refundCashSource instanceof CashSource
             ? $refundCashSource->value
             : (filled($refundCashSource) ? (string) $refundCashSource : null);
 
         if (
-            self::normalizePaymentMethodValue($refundMethod) !== PaymentMethod::Cash->value
-            || $cashSourceValue === null
-            || ! filled($storeId)
-            || self::hasActiveShiftForStore($storeId)
+            self::normalizePaymentMethodValue($refundMethod) === PaymentMethod::Cash->value
+            && $cashSourceValue !== null
+            && filled($storeId)
+            && ! self::hasActiveShiftForStore($storeId)
         ) {
-            return $baseDescription;
+            $requiresBackOfficeOpenShift = (bool) Store::query()
+                ->whereKey((int) $storeId)
+                ->value('back_office_require_open_shift');
+
+            if (! $requiresBackOfficeOpenShift) {
+                $warnings[] = __('sale_return.finalize_no_shift_clears_cash_source');
+            }
         }
 
-        $requiresBackOfficeOpenShift = (bool) Store::query()
-            ->whereKey((int) $storeId)
-            ->value('back_office_require_open_shift');
-
-        if ($requiresBackOfficeOpenShift) {
-            return $baseDescription;
+        if ($inactiveItemNames !== []) {
+            $warnings[] = __('sale_return.finalize_inactive_items_warning', [
+                'items' => implode(', ', $inactiveItemNames),
+            ]);
         }
 
-        $warning = e(__('sale_return.finalize_no_shift_clears_cash_source'));
-
-        return new HtmlString(
-            '<span>'.e($baseDescription).'</span>'
-            .'<div style="margin-top: 0.75rem; padding: 0.625rem 0.75rem; border-radius: 0.5rem; border: 1px solid #f59e0b; background-color: rgba(245, 158, 11, 0.12); color: #b45309; font-size: 0.875rem; font-weight: 500; text-align: start;">'
-            .'⚠️ '.$warning
-            .'</div>'
-        );
+        return ReturnInactiveItemHelper::formatModalDescriptionWithWarnings($baseDescription, $warnings);
     }
 
     /**
@@ -878,13 +928,16 @@ class SaleReturnInvoiceForm
         }
 
         if (app()->runningUnitTests()) {
-            return SaleInvoice::query()->returnable()->find($invoiceId);
+            $invoice = SaleInvoice::query()->with('store')->returnable()->find($invoiceId);
+
+            return ($invoice && ($invoice->store?->is_active ?? false)) ? $invoice : null;
         }
 
         $cacheKey = 'cached_returnable_invoice_'.(Auth::id() ?? 0).'_'.$invoiceId;
 
         if (! request()->attributes->has($cacheKey)) {
-            request()->attributes->set($cacheKey, SaleInvoice::query()->returnable()->find($invoiceId));
+            $invoice = SaleInvoice::query()->with('store')->returnable()->find($invoiceId);
+            request()->attributes->set($cacheKey, ($invoice && ($invoice->store?->is_active ?? false)) ? $invoice : null);
         }
 
         return request()->attributes->get($cacheKey);

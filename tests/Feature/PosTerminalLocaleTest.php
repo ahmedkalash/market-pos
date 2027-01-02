@@ -178,13 +178,13 @@ class PosTerminalLocaleTest extends TestCase
         Livewire::test(PosTerminal::class)
             ->assertSet('storeId', $this->storeA->id);
 
-        // If the persisted store is deleted, mount cleans up the stale session key
+        // If the persisted store is deleted and only one active store remains, mount auto-selects it and updates the session key
         $this->storeA->delete();
 
         Livewire::test(PosTerminal::class)
-            ->assertSet('storeId', null);
+            ->assertSet('storeId', $this->storeB->id);
 
-        $this->assertFalse(session()->has($sessionKey));
+        $this->assertSame($this->storeB->id, session($sessionKey));
     }
 
     public function test_store_level_user_and_cross_company_admin_cannot_forge_persisted_store_id(): void

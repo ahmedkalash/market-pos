@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\CompanyWideSharedEntity;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\ProtectsSharedEntityActiveStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Customer extends Model implements CompanyWideSharedEntity
 {
     use Concerns\BelongsToCompany;
-    use HasActiveScope;
+    use HasActiveStatus;
     use HasFactory;
     use ProtectsSharedEntityActiveStatus;
 

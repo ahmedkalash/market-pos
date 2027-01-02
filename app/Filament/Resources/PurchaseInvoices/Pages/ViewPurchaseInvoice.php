@@ -16,6 +16,14 @@ class ViewPurchaseInvoice extends ViewRecord
 {
     protected static string $resource = PurchaseInvoiceResource::class;
 
+    protected function resolveRecord(int | string $key): PurchaseInvoice
+    {
+        /** @var PurchaseInvoice $record */
+        $record = parent::resolveRecord($key);
+
+        return $record->load(['store']);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -43,7 +51,7 @@ class ViewPurchaseInvoice extends ViewRecord
                 ->icon('heroicon-o-pencil-square')
                 ->url(fn (PurchaseInvoice $record): string => PurchaseInvoiceResource::getUrl('edit', ['record' => $record]))
                 ->authorize('update_purchase_invoice')
-                ->visible(fn (PurchaseInvoice $record): bool => $record->isDraft()),
+                ->visible(fn (PurchaseInvoice $record): bool => $record->isDraft() && ($record->store?->is_active ?? true)),
 
             SafeDeleteAction::make()
                 ->authorize('delete_purchase_invoice')
@@ -61,7 +69,7 @@ class ViewPurchaseInvoice extends ViewRecord
                 ->icon('heroicon-o-arrow-uturn-left')
                 ->color('warning')
                 ->authorize('create_purchase_return')
-                ->visible(fn (PurchaseInvoice $record): bool => $record->isFinalized() && ! $record->isFullyReturned())
+                ->visible(fn (PurchaseInvoice $record): bool => $record->isFinalized() && ! $record->isFullyReturned() && ($record->store?->is_active ?? true))
                 ->url(fn (PurchaseInvoice $record): string => PurchaseReturnResource::getUrl('create', [
                     'original_invoice_id' => $record->id,
                 ])),

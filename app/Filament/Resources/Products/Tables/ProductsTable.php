@@ -4,8 +4,10 @@ namespace App\Filament\Resources\Products\Tables;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
+use App\Models\Product;
 use App\Models\UnitOfMeasure;
 use App\Models\User;
 use Filament\Actions\ActionGroup;
@@ -18,7 +20,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -35,9 +36,11 @@ class ProductsTable
         $user = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->columns([
                 TextColumn::make(lang_suffix('name'))
                     ->label(__('app.name'))
+                    ->description(static fn (Product $record): ?string => ($record->is_active && ! ($record->store?->is_active ?? true)) ? __('deletion.store_closed_badge') : null)
                     ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
 
@@ -67,9 +70,9 @@ class ProductsTable
                     ->badge()
                     ->color('info'),
 
-                ToggleColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('app.active'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product') ?? false)),
+                    ->permission('update_product'),
             ])
             ->filters([
                 SelectFilter::make('store_id')

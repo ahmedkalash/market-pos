@@ -4,6 +4,8 @@ namespace App\Filament\Resources\ProductCategories\Tables;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
+use App\Models\ProductCategory;
 use App\Models\User;
 use Auth;
 use Filament\Actions\ActionGroup;
@@ -11,10 +13,10 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\SpatieMediaLibraryImageColumn;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ProductCategoriesTable
 {
@@ -24,6 +26,7 @@ class ProductCategoriesTable
         $user = Auth::user();
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('store'))
             ->recordActionsColumnLabel(__('app.actions'))
             ->columns([
                 SpatieMediaLibraryImageColumn::make('image')
@@ -45,6 +48,7 @@ class ProductCategoriesTable
                     ->sortable(),
                 TextColumn::make('name_ar')
                     ->label(static fn (): string => is_bilingual_enabled() ? __('product_category.name_ar') : __('app.name'))
+                    ->description(static fn (ProductCategory $record): ?string => ($record->is_active && ! ($record->store?->is_active ?? true)) ? __('deletion.store_closed_badge') : null)
                     ->searchable()
                     ->sortable(),
                 TextColumn::make(lang_suffix('parent.name'))
@@ -54,9 +58,9 @@ class ProductCategoriesTable
                     ->badge()
                     ->searchable(['name_en', 'name_ar'])
                     ->sortable(),
-                ToggleColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('product_category.active'))
-                    ->disabled(fn (): bool => ! (Auth::user()?->can('update_product_category') ?? false)),
+                    ->permission('update_product_category'),
                 TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()
@@ -75,7 +79,8 @@ class ProductCategoriesTable
             ])
             ->recordActions([
                 ActionGroup::make([
-                    EditAction::make(),
+                    EditAction::make()
+                        ->visible(static fn (ProductCategory $record): bool => $record->store?->is_active ?? true),
                     SafeDeleteAction::make(),
                 ]),
             ])

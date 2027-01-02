@@ -10,6 +10,7 @@ use App\Models\CashShift;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\CashShiftService;
+use App\Support\ActiveStoreGuard;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -147,7 +148,7 @@ class HeaderCashShiftSwitcher extends Component implements HasActions, HasSchema
                     ? (int) ($data['store_id'] ?? 0)
                     : (int) $user->store_id;
 
-                if ($storeId <= 0 || ! Store::query()->active()->whereKey($storeId)->exists()) {
+                if ($storeId <= 0 || ! ActiveStoreGuard::isStoreActive($storeId)) {
                     Notification::make()
                         ->danger()
                         ->title(__('cash_shift.open_shift_failed'))

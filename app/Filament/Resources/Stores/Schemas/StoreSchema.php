@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Stores\Schemas;
 
+use App\Filament\Forms\Components\SafeActiveToggle;
+use App\Filament\Schemas\Components\StoreClosedCallout;
 use App\Models\Store;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
@@ -27,6 +29,8 @@ class StoreSchema
     {
         return $schema
             ->components([
+                StoreClosedCallout::forInactiveStore(),
+
                 Callout::make(__('store_settings.info'))
                     ->description(str('<li>'.__('store_settings.inheritance.callout_description').'</li> <li>'.__('store_settings.fields.compliance_note').'</li>')
                         ->toHtmlString())
@@ -59,12 +63,11 @@ class StoreSchema
                                             ->email()
                                             ->maxLength(255),
 
-                                        Toggle::make('is_active')
+                                        SafeActiveToggle::make()
                                             ->label(__('app.active'))
                                             ->helperText(__('store_settings.helpers.is_active'))
-                                            ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
-                                            ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
-                                            ->default(true),
+                                            ->companyLevelOnly()
+                                            ->visibleOn('create'),
 
                                         Toggle::make('pos_require_open_shift')
                                             ->label(__('store_settings.fields.pos_require_open_shift'))

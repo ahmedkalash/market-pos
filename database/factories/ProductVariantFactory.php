@@ -25,7 +25,16 @@ class ProductVariantFactory extends Factory
         $purchasePrice = $retailPrice * 0.7; // 30% margin
 
         return [
-            'product_id' => Product::factory(),
+            'product_id' => fn (array $attributes) => Product::factory()->state(
+                array_filter([
+                    'company_id' => is_numeric($attributes['company_id'] ?? null)
+                        ? (int) $attributes['company_id']
+                        : auth()->user()?->company_id,
+                    'store_id' => is_numeric($attributes['store_id'] ?? null)
+                        ? (int) $attributes['store_id']
+                        : auth()->user()?->store_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'company_id' => function (array $attributes) {
                 $product = Product::find($attributes['product_id']);
 
@@ -34,9 +43,20 @@ class ProductVariantFactory extends Factory
             'store_id' => function (array $attributes) {
                 $product = Product::find($attributes['product_id']);
 
-                return $product ? $product->store_id : Store::factory();
+                return $product
+                    ? $product->store_id
+                    : Store::factory()->state(
+                        array_filter([
+                            'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                        ], static fn (mixed $value): bool => $value !== null)
+                    );
             },
-            'uom_id' => UnitOfMeasure::factory(),
+            'uom_id' => fn (array $attributes) => UnitOfMeasure::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                    'store_id' => $attributes['store_id'] ?? auth()->user()?->store_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'name_en' => fake()->unique()->words(2, true),
             'name_ar' => 'متغير '.fake()->unique()->word(),
             'retail_price' => $retailPrice,

@@ -49,4 +49,12 @@ class PurchaseInvoiceException extends BusinessLogicException
             __('purchase_return.exceeds_returnable_quantity', ['max' => $max])
         );
     }
+
+    public static function variantInactive(string $item): static
+    {
+        return new static(
+            __('purchase_invoice.finalize_failed'),
+            __('purchase_invoice.variant_inactive', ['item' => $item])
+        );
+    }
 }

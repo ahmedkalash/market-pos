@@ -14,6 +14,7 @@ use App\Enums\Roles;
 use App\Enums\SaleInvoiceStatus;
 use App\Enums\SaleReturnStatus;
 use App\Exceptions\CashShiftException;
+use App\Exceptions\DeletionException;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Company;
@@ -843,12 +844,12 @@ class CashShiftServiceTest extends TestCase
 
         $this->actingAs($this->cashierA);
 
-        // Inactive store in same company must be rejected before creating any shift
+        // Inactive store in same company must be rejected with DeletionException before creating any shift
         try {
             $service->openShift($inactiveStore->id, $this->cashierA->id, 100.00);
-            $this->fail('Expected ModelNotFoundException for inactive store.');
-        } catch (ModelNotFoundException) {
-            $this->addToAssertionCount(1);
+            $this->fail('Expected DeletionException for inactive store.');
+        } catch (DeletionException $e) {
+            $this->assertSame(__('deletion.inactive_store_operation_not_allowed'), $e->getMessage());
         }
 
         // Cross-company store must be rejected under BelongsToCompany scope

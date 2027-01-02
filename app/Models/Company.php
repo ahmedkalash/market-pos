@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Enums\CurrencyPosition;
 use App\Enums\RoundingRule;
 use App\Models\Concerns\HandlesFileStorage;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\HasLocalizedName;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,7 +20,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 class Company extends Model implements HasMedia
 {
     /** @use HasFactory<CompanyFactory> */
-    use HandlesFileStorage, HasActiveScope, HasFactory, HasLocalizedName, InteractsWithMedia, SoftDeletes;
+    use HandlesFileStorage, HasActiveStatus, HasFactory, HasLocalizedName, InteractsWithMedia, SoftDeletes;
 
     /**
      * @var list<string>
@@ -145,11 +145,6 @@ class Company extends Model implements HasMedia
     public function users(): HasMany
     {
         return $this->hasMany(User::class);
-    }
-
-    public function isActive(): bool
-    {
-        return $this->is_active;
     }
 
     public function isSubscriptionValid(): bool

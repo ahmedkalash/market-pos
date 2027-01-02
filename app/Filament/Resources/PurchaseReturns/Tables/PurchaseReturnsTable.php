@@ -6,6 +6,8 @@ use App\Enums\InvoiceType;
 use App\Enums\PurchaseReturnStatus;
 use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
+use App\Filament\Resources\PurchaseReturns\Schemas\PurchaseReturnForm;
 use App\Models\PurchaseReturn;
 use App\Models\User;
 use App\Services\PurchaseInvoiceService;
@@ -25,6 +27,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\HtmlString;
 
 class PurchaseReturnsTable
 {
@@ -35,6 +38,7 @@ class PurchaseReturnsTable
         $currencySymbol = $user->company->currency_symbol ?? 'ج.م';
 
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['store', 'vendor', 'originalInvoice', 'createdBy', 'finalizedBy']))
             ->columns([
                 TextColumn::make('return_number')
                     ->label(__('purchase_return.return_number'))
@@ -288,7 +292,10 @@ class PurchaseReturnsTable
                     FinalizeDocumentAction::make()
                         ->label(__('purchase_return.finalize'))
                         ->modalHeading(__('purchase_return.finalize_confirm_title'))
-                        ->modalDescription(__('purchase_return.finalize_confirm_body'))
+                        ->modalDescription(fn (PurchaseReturn $record): string | HtmlString => PurchaseReturnForm::finalizeModalDescription(
+                            baseDescription: __('purchase_return.finalize_confirm_body'),
+                            inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesForDocument($record),
+                        ))
                         ->successNotificationTitle(__('purchase_return.finalize_success'))
                         ->failureNotificationTitle(__('purchase_return.finalize_failed'))
                         ->authorize('finalize_purchase_return')
@@ -305,7 +312,7 @@ class PurchaseReturnsTable
                         ->authorize('view_purchase_return'),
                     EditAction::make()
                         ->authorize('update_purchase_return')
-                        ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized()),
+                        ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized() && ($record->store?->is_active ?? true)),
                     SafeDeleteAction::make()
                         ->authorize('delete_purchase_return')
                         ->visible(fn (PurchaseReturn $record): bool => ! $record->isFinalized()),

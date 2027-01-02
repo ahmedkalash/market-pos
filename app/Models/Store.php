@@ -4,8 +4,9 @@ namespace App\Models;
 
 use App\Actions\SeedDefaultStoreCatalogSettingsAction;
 use App\Models\Concerns\BelongsToCompany;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\HasLocalizedName;
+use App\Support\ActiveStoreGuard;
 use Database\Factories\StoreFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,11 +18,30 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 class Store extends Model implements HasMedia
 {
     /** @use HasFactory<StoreFactory> */
-    use BelongsToCompany, HasActiveScope, HasFactory, HasLocalizedName, InteractsWithMedia;
+    use BelongsToCompany, HasActiveStatus, HasFactory, HasLocalizedName, InteractsWithMedia;
 
+    /**
+     * Register model lifecycle hooks for cache invalidation and default store seeding.
+     *
+     * - `saved` / `deleted`: Invalidate this store's per-request hidden `Context` cache entry
+     *   (`store_active:{id}`) via {@see ActiveStoreGuard::forget()} so mid-request or mid-test
+     *   changes (such as flipping `is_active` or deleting the store) take effect immediately
+     *   instead of serving stale status.
+     * - `created`: Run {@see SeedDefaultStoreCatalogSettingsAction} to seed default units of
+     *   measure and attributes for the newly created store.
+     */
     protected static function booted(): void
     {
-        static::created(function (Store $store) {
+        // Clear only this store's cached active status so subsequent guard checks re-query the DB.
+        static::saved(static function (Store $store): void {
+            ActiveStoreGuard::forget((int) $store->id);
+        });
+
+        static::deleted(static function (Store $store): void {
+            ActiveStoreGuard::forget((int) $store->id);
+        });
+
+        static::created(static function (Store $store): void {
             app(SeedDefaultStoreCatalogSettingsAction::class)->execute($store);
         });
     }

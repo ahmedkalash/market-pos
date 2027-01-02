@@ -121,4 +121,7 @@ return [
     'pricing_breakdown' => 'Refund per unit calculation: :price (Base Price) - :unit_disc (Item Discount) - :global_disc (Prorated Global Discount) = :net Net. Note: Global discount was prorated across main items only.',
     'effective_unit_refund' => 'Effective Unit Refund',
     'item_refund_total' => 'Item Refund Total',
+    'inactive_items_banner_title' => 'Deactivated Product(s) Selected',
+    'inactive_items_banner_body' => 'The following returned item(s) belong to a deactivated product or variant: :items. Stock will be deducted from inactive item(s) upon finalization.',
+    'finalize_inactive_items_warning' => 'Warning: This return includes deactivated product(s): :items. Stock will be deducted from inactive item(s). Are you sure you want to proceed?',
 ];

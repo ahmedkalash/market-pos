@@ -237,6 +237,7 @@ class InventoryServiceTest extends TestCase
 
     public function test_inventory_movements_persist_company_id_without_auth_and_enforce_multi_tenant_and_store_scoping(): void
     {
+        auth()->logout();
         $this->seed(RolesAndPermissionsSeeder::class);
 
         $companyA = Company::factory()->create(['is_active' => true]);

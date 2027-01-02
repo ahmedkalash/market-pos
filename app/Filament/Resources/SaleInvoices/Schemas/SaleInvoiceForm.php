@@ -7,10 +7,12 @@ use App\Enums\ExtraItemActionType;
 use App\Enums\PaymentMethod;
 use App\Enums\PriceType;
 use App\Enums\SoundType;
+use App\Exceptions\BusinessLogicException;
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Filament\Helpers\BarcodeScannerInput;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\Customers\Schemas\CustomerForm;
-use App\Filament\Resources\ShippingDestinations\ShippingDestinationResource;
+use App\Filament\Schemas\Components\StoreClosedCallout;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
@@ -32,6 +34,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -45,7 +48,14 @@ class SaleInvoiceForm
         /** @var User $user */
         $user = Auth::user()->load('company');
 
+        $resolveStoreId = static function (Get $get, ?Model $record) use ($user): ?int {
+            $storeId = $get('store_id') ?: $record?->store_id ?: $user->store_id;
+
+            return $storeId ? (int) $storeId : null;
+        };
+
         return $schema->components([
+            StoreClosedCallout::forDocument(),
             Fieldset::make('global_disable')
                 ->hiddenLabel()
                 ->extraAttributes([
@@ -75,6 +85,14 @@ class SaleInvoiceForm
                                 ->searchable(['name_en', 'name_ar'])
                                 ->preload()
                                 ->live()
+                                ->afterStateUpdated(static function (Get $get, Set $set): void {
+                                    $set('items', []);
+                                    $set('extraItems', []);
+                                    $set('shipping_destination_id', null);
+                                    $set('shipping_cost', 0);
+                                    $set('shipping_address', '');
+                                    static::recalculateTotals($get, $set);
+                                })
                                 ->visible(fn () => $user->isCompanyLevel())
                                 ->disabled(fn (string $operation): bool => $operation === 'edit')
                                 ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
@@ -166,14 +184,17 @@ class SaleInvoiceForm
                                 ->searchable()
                                 ->allowHtml()
                                 ->options([])
-                                ->getSearchResultsUsing(function (string $search, $get) {
-                                    if (blank($search)) {
+                                ->getSearchResultsUsing(function (string $search, Get $get) {
+                                    $storeId = $get('store_id');
+
+                                    if (blank($search) || ! $storeId) {
                                         return [];
                                     }
 
                                     return ProductVariant::query()
-                                        ->filterByStore($get('store_id'))
-                                        ->with(['product', 'barcodes'])
+                                        ->filterByStore((int) $storeId)
+                                        ->effectivelyActive()
+                                        ->with(['product', 'store', 'barcodes'])
                                         ->fullNameSearch($search)
                                         ->limit(30)
                                         ->get()
@@ -194,7 +215,7 @@ class SaleInvoiceForm
                                     // Clear the select field so it can be used again
                                     $set('product_search', null);
 
-                                    $variant = ProductVariant::with(['product', 'barcodes'])->find($state);
+                                    $variant = ProductVariant::with(['product', 'store', 'barcodes'])->find($state);
 
                                     if (! $variant) {
                                         Notification::make()->warning()->title(__('sale_invoice.product_not_found'))->send();
@@ -578,7 +599,20 @@ class SaleInvoiceForm
                                         ->dehydrated(false)
                                         ->live()
                                         ->searchable()
-                                        ->options((InvoiceExtraItemPreset::query()->forSaleInvoice()->pluck('name', 'id')))
+                                        ->options(static function (Get $get): array {
+                                            $storeId = $get('../../store_id');
+
+                                            if (! $storeId) {
+                                                return [];
+                                            }
+
+                                            return InvoiceExtraItemPreset::query()
+                                                ->forSaleInvoice()
+                                                ->effectivelyActive()
+                                                ->filterByStore((int) $storeId)
+                                                ->pluck('name', 'id')
+                                                ->all();
+                                        })
                                         ->afterStateUpdated(function ($state, Get $get, Set $set) {
                                             $preset = InvoiceExtraItemPreset::find((int) $state);
                                             if ($preset) {
@@ -752,13 +786,68 @@ class SaleInvoiceForm
                         ->schema([
                             Select::make('shipping_destination_id')
                                 ->label(__('shipping.destination'))
-                                ->relationship('shippingDestination', 'name', fn (Builder $query, ?Model $record) => $query->active($record?->shipping_destination_id))
+                                ->placeholder(static fn (Get $get, ?Model $record): ?string => $resolveStoreId($get, $record) === null ? __('app.select_store_first') : null)
+                                ->helperText(static fn (Get $get, ?Model $record): string => $resolveStoreId($get, $record) === null ? __('app.select_store_first') : __('shipping.destination_helper'))
+                                ->disabled(static fn (Get $get, ?Model $record): bool => $resolveStoreId($get, $record) === null)
+                                ->relationship(
+                                    'shippingDestination',
+                                    'name',
+                                    static fn (Builder $query, Get $get, ?Model $record): Builder => $query
+                                        ->filterByStore($resolveStoreId($get, $record))
+                                        ->active($record?->shipping_destination_id)
+                                )
                                 ->searchable()
                                 ->preload()
                                 ->createOptionForm([
                                     Grid::make(2)
-                                        ->schema(ShippingDestinationResource::getFormSchema()),
+                                        ->schema([
+                                            TextInput::make('name')
+                                                ->label(__('shipping.destination_name'))
+                                                ->required()
+                                                ->maxLength(255),
+                                            TextInput::make('cost')
+                                                ->label(__('shipping.shipping_cost'))
+                                                ->required()
+                                                ->numeric()
+                                                ->default(0)
+                                                ->minValue(0)
+                                                ->prefix($user->company->currency_symbol ?? 'ج.م'),
+                                            SafeActiveToggle::make()
+                                                ->label(__('shipping.is_active')),
+                                        ]),
                                 ])
+                                ->createOptionUsing(function (array $data, Get $get, ?Model $record = null) use ($user, $resolveStoreId): int {
+                                    $storeId = $resolveStoreId($get, $record);
+
+                                    if (! $storeId) {
+                                        Notification::make()
+                                            ->danger()
+                                            ->title(__('pos.select_store_first'))
+                                            ->send();
+
+                                        throw (new Halt)->rollBackDatabaseTransaction(true);
+                                    }
+
+                                    try {
+                                        $destination = ShippingDestination::create([
+                                            'company_id' => $user->company_id,
+                                            'store_id' => (int) $storeId,
+                                            'name' => $data['name'],
+                                            'cost' => (float) ($data['cost'] ?? 0),
+                                            'is_active' => (bool) ($data['is_active'] ?? true),
+                                        ]);
+
+                                        return $destination->id;
+                                    } catch (BusinessLogicException $e) {
+                                        Notification::make()
+                                            ->danger()
+                                            ->title($e->getTitle())
+                                            ->body($e->getMessage())
+                                            ->send();
+
+                                        throw (new Halt)->rollBackDatabaseTransaction(true);
+                                    }
+                                })
                                 ->live()
                                 ->afterStateUpdated(function ($state, Set $set, Get $get) {
                                     if ($state) {
@@ -1068,6 +1157,19 @@ class SaleInvoiceForm
      */
     protected static function addVariantToInvoice(ProductVariant $variant, Get $get, Set $set, $livewire): void
     {
+        $variant->loadMissing(['product', 'store']);
+
+        if (! $variant->isEffectivelyActive()) {
+            Notification::make()
+                ->warning()
+                ->title(__('pos.barcode_product_inactive', ['name' => $variant->full_qualified_name]))
+                ->send();
+            SoundType::Error->dispatch($livewire);
+            $livewire->dispatch('focus-barcode');
+
+            return;
+        }
+
         // Check store boundary
         $storeId = $get('store_id');
 

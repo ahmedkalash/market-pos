@@ -310,4 +310,8 @@ return [
     'filtering_by' => 'تصفية حسب:',
     'uom_decimals_not_allowed' => 'المنتج :product يُباع بوحدة :uom ولا يقبل الكميات العشرية.',
     'uom_max_decimals_exceeded' => 'المنتج :product (:uom) يسمح بحد أقصى :decimals خانات عشرية.',
+    'customer_inactive' => 'العميل المحدد غير نشط. يرجى اختيار عميل آخر أو التبديل إلى عميل عام.',
+    'shipping_destination_inactive' => 'وجهة الشحن المحددة غير نشطة. يرجى اختيار وجهة أخرى أو إزالة الشحن.',
+    'held_cart_customer_inactive_warning' => 'تم تعطيل العميل المرتبط بهذه السلة المعلقة. اضغط هنا للتبديل إلى عميل نقدي أو اختر عميلاً نشطاً قبل إتمام الدفع.',
+    'held_cart_shipping_destination_inactive_warning' => 'تم تعطيل وجهة الشحن المرتبطة بهذه السلة المعلقة. اضغط هنا لاختيار وجهة نشطة أو مسح الشحن قبل إتمام الدفع.',
 ];

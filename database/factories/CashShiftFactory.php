@@ -21,8 +21,16 @@ class CashShiftFactory extends Factory
     {
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
-            'user_id' => User::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
+            'user_id' => fn (array $attributes) => User::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'closed_by' => null,
             'status' => CashShiftStatus::Open,
             'open_lock' => 1,
@@ -46,7 +54,13 @@ class CashShiftFactory extends Factory
             return [
                 'status' => CashShiftStatus::Closed,
                 'open_lock' => null,
-                'closed_by' => $attributes['user_id'] ?? User::factory(),
+                'closed_by' => fn (array $resolvedAttributes) => is_numeric($resolvedAttributes['user_id'] ?? null)
+                    ? (int) $resolvedAttributes['user_id']
+                    : User::factory()->state(
+                        array_filter([
+                            'company_id' => $resolvedAttributes['company_id'] ?? auth()->user()?->company_id,
+                        ], static fn (mixed $value): bool => $value !== null)
+                    ),
                 'expected_cash' => $resolvedExpected,
                 'actual_cash' => $resolvedActual,
                 'variance' => round($resolvedActual - $resolvedExpected, 2),

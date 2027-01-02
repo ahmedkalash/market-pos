@@ -85,6 +85,7 @@ class BarcodeLookupService
             ->where('barcode', $normalized)
             ->with([
                 'productVariant.product',
+                'productVariant.store',
                 'productVariant.unitOfMeasure',
                 'productVariant.barcodes',
             ])
@@ -99,7 +100,7 @@ class BarcodeLookupService
             );
         }
 
-        if ($requireActive && ! $variant->isFullyActive()) {
+        if ($requireActive && ! $variant->isEffectivelyActive()) {
             return new BarcodeLookupResultDTO(
                 status: BarcodeScanStatus::Inactive,
                 barcode: $normalized,

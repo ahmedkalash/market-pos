@@ -4,9 +4,8 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\HasLocalizedName;
-use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +16,7 @@ use Staudenmeir\LaravelAdjacencyList\Eloquent\HasRecursiveRelationships;
 
 class ProductCategory extends Model implements HasMedia
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasLocalizedName, HasRecursiveRelationships, InteractsWithMedia;
+    use BelongsToCompany, BelongsToStore, HasActiveStatus, HasFactory, HasLocalizedName, HasRecursiveRelationships, InteractsWithMedia;
 
     protected $fillable = [
         'company_id',
@@ -57,9 +56,13 @@ class ProductCategory extends Model implements HasMedia
         return true;
     }
 
-    #[Scope]
-    public function notActive(Builder $query): Builder
+    public function isEffectivelyActive(): bool
     {
-        return $query->where('is_active', false);
+        return $this->isActive() && (bool) ($this->store?->is_active ?? false);
+    }
+
+    protected function applyEffectiveActiveConstraints(Builder $query): void
+    {
+        $query->whereHas('store', static fn (Builder $store): Builder => $store->where('is_active', true));
     }
 }

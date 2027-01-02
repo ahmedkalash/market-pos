@@ -22,8 +22,17 @@ class ProductFactory extends Factory
     {
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
-            'category_id' => ProductCategory::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
+            'category_id' => fn (array $attributes) => ProductCategory::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                    'store_id' => $attributes['store_id'] ?? auth()->user()?->store_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'tax_class_id' => null,
             'name_en' => fake()->unique()->words(3, true),
             'name_ar' => 'منتج '.fake()->unique()->word(),

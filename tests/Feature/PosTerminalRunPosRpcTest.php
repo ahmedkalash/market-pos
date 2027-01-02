@@ -791,14 +791,13 @@ class PosTerminalRunPosRpcTest extends TestCase
             'name' => 'HQ Walk-In Customer',
         ]);
 
-        // 4. requireStore: false on createShippingDestination enters validator & flags store_id field error
+        // 4. requireStore: true on createShippingDestination rejects early via hasActiveStore() when storeId is null
         $component
             ->call('createShippingDestination', [
                 'name' => 'Cairo Zone',
                 'cost' => 25,
             ])
             ->assertReturned(fn (array $res): bool => $res['success'] === false
-                && isset($res['errors']['store_id'])
                 && $res['message'] === __('pos.select_store_first'));
     }
 

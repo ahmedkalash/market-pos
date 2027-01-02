@@ -4,6 +4,7 @@ namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
 use App\Enums\SequenceType;
 use App\Exceptions\PurchaseInvoiceException;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
@@ -19,6 +20,7 @@ use Throwable;
 
 class CreatePurchaseInvoice extends CreateRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = PurchaseInvoiceResource::class;

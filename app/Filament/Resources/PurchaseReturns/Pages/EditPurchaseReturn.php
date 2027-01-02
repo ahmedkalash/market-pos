@@ -2,8 +2,11 @@
 
 namespace App\Filament\Resources\PurchaseReturns\Pages;
 
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
+use App\Filament\Resources\PurchaseReturns\Schemas\PurchaseReturnForm;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
 use Filament\Actions\Action;
@@ -12,9 +15,11 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 
 class EditPurchaseReturn extends EditRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = PurchaseReturnResource::class;
@@ -25,7 +30,10 @@ class EditPurchaseReturn extends EditRecord
             Action::make('finalize')
                 ->label(__('purchase_return.finalize'))
                 ->modalHeading(__('purchase_return.finalize_confirm_title'))
-                ->modalDescription(__('purchase_return.finalize_confirm_body'))
+                ->modalDescription(fn (): string | HtmlString => PurchaseReturnForm::finalizeModalDescription(
+                    baseDescription: __('purchase_return.finalize_confirm_body'),
+                    inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesFromFormItems((array) ($this->data['items'] ?? [])),
+                ))
                 ->icon('heroicon-o-check-badge')
                 ->color('success')
                 ->requiresConfirmation()
@@ -49,7 +57,7 @@ class EditPurchaseReturn extends EditRecord
     }
 
     /**
-     * Prevent editing finalized returns — redirect back to view.
+     * Prevent editing finalized returns or drafts belonging to an inactive store — redirect back to view.
      */
     public function mount(int | string $record): void
     {
@@ -58,7 +66,7 @@ class EditPurchaseReturn extends EditRecord
         /** @var PurchaseReturn $return */
         $return = $this->record;
 
-        if ($return->isFinalized()) {
+        if ($return->isFinalized() || ! ($return->store?->is_active ?? true)) {
             $this->redirect($this->getResource()::getUrl('view', ['record' => $return]));
         }
     }

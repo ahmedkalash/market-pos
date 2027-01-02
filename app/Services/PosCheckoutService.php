@@ -11,10 +11,12 @@ use App\Enums\SaleInvoiceStatus;
 use App\Enums\SequenceType;
 use App\Exceptions\BusinessLogicException;
 use App\Exceptions\DraftInvoiceUnavailableException;
+use App\Models\Customer;
 use App\Models\ProductVariant;
 use App\Models\SaleInvoice;
 use App\Models\SaleInvoiceExtraItem;
 use App\Models\SaleInvoiceItem;
+use App\Models\ShippingDestination;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -104,6 +106,8 @@ class PosCheckoutService
         $meta = $metaData instanceof CheckoutMetaDataDTO ? $metaData : CheckoutMetaDataDTO::fromArray($metaData);
 
         return DB::transaction(function () use ($cartItems, $meta, $userId) {
+            SafeDeletionService::make()->assertStoreIsActive($meta->storeId);
+
             $invoice = $this->saveDraftInvoice($cartItems, $meta, $userId, $meta->draftInvoiceId, lockVariants: false);
 
             SaleInvoiceService::make()->recalculateTotals($invoice);
@@ -147,6 +151,8 @@ class PosCheckoutService
 
         $storeId = $metaData->storeId;
         $companyId = $metaData->companyId;
+
+        $this->assertActiveCustomerAndShippingDestination($metaData);
 
         if ($draftInvoiceId) {
             /** @var SaleInvoice|null $invoice */
@@ -200,7 +206,7 @@ class PosCheckoutService
 
         $variantIds = array_keys($seenVariantIds);
         $variants = ProductVariant::whereIn('id', $variantIds)
-            ->with('product')
+            ->with(['product', 'store'])
             ->filterByStore($storeId)
             ->orderBy('id')
             ->when($lockVariants, static fn ($query) => $query->lockForUpdate())
@@ -216,7 +222,7 @@ class PosCheckoutService
                 ]);
             }
 
-            if (! $variant->isFullyActive()) {
+            if (! $variant->isEffectivelyActive()) {
                 throw ValidationException::withMessages([
                     'cart' => __('pos.barcode_product_inactive', [
                         'name' => $variant->full_qualified_name,
@@ -270,6 +276,46 @@ class PosCheckoutService
         }
 
         return $invoice;
+    }
+
+    /**
+     * Ensure any supplied customer and shipping destination belong to this tenant/store and remain active.
+     *
+     * Enforced inside the service layer (in addition to `PosTerminal`'s `Validation` trait) so every
+     * caller — Livewire POS, future APIs, jobs, and service-level tests — upholds the same invariant.
+     *
+     * @throws ValidationException When the referenced customer or shipping destination is inactive or invalid.
+     */
+    private function assertActiveCustomerAndShippingDestination(CheckoutMetaDataDTO $metaData): void
+    {
+        if ($metaData->customerId !== null) {
+            $customerIsActive = Customer::query()
+                ->where('company_id', $metaData->companyId)
+                ->whereKey($metaData->customerId)
+                ->active()
+                ->exists();
+
+            if (! $customerIsActive) {
+                throw ValidationException::withMessages([
+                    'meta.customer_id' => __('pos.customer_inactive'),
+                ]);
+            }
+        }
+
+        if ($metaData->shippingDestinationId !== null) {
+            $destinationIsActive = ShippingDestination::query()
+                ->where('company_id', $metaData->companyId)
+                ->filterByStore($metaData->storeId)
+                ->whereKey($metaData->shippingDestinationId)
+                ->effectivelyActive()
+                ->exists();
+
+            if (! $destinationIsActive) {
+                throw ValidationException::withMessages([
+                    'meta.shipping_destination_id' => __('pos.shipping_destination_inactive'),
+                ]);
+            }
+        }
     }
 
     private function escapeLikeWildcards(string $term): string
@@ -370,9 +416,10 @@ class PosCheckoutService
             ->draft()
             ->with([
                 'customer',
-                'shippingDestination',
+                'shippingDestination.store',
                 'extraItems',
                 'items.variant.product.category',
+                'items.variant.store',
                 'items.variant.unitOfMeasure',
                 'items.variant.barcodes',
             ])
@@ -431,16 +478,24 @@ class PosCheckoutService
             'notes' => $extra->notes,
         ])->toArray();
 
+        $customerIsActive = $invoice->customer ? (bool) $invoice->customer->is_active : true;
+        $shippingDestinationIsActive = $invoice->shippingDestination
+            ? $invoice->shippingDestination->isEffectivelyActive()
+            : true;
+
         return [
             'id' => $invoice->id,
             'invoice_number' => $invoice->invoice_number,
             'hold_reference' => $invoice->hold_reference ?: '',
             'customer_id' => $invoice->customer_id,
             'customer_name' => $invoice->customer?->name ?? __('pos.walk_in'),
+            'customer_is_active' => $customerIsActive,
             'payment_method' => $invoice->payment_method?->value ?? 'cash',
             'global_discount_type' => $invoice->discount_type?->value ?? 'fixed',
             'global_discount_amount' => (float) ($invoice->discount_amount ?? 0),
             'shipping_destination_id' => $invoice->shipping_destination_id,
+            'shipping_destination_name' => $invoice->shippingDestination?->name,
+            'shipping_destination_is_active' => $shippingDestinationIsActive,
             'shipping_cost' => (float) ($invoice->shipping_cost ?? 0),
             'shipping_address' => $invoice->shipping_address ?? '',
             'extra_items' => $extraItems,

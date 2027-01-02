@@ -937,6 +937,7 @@ class PosTerminalCoverageGapsTest extends TestCase
 
     public function test_validate_checkout_payload_covers_cross_store_shipping_cross_company_draft_and_indexed_uom_errors(): void
     {
+        auth()->logout();
         $company2 = Company::factory()->create(['is_active' => true]);
         $store2 = Store::factory()->create(['company_id' => $company2->id, 'is_active' => true]);
         $foreignDraft = SaleInvoice::factory()->create([
@@ -944,6 +945,7 @@ class PosTerminalCoverageGapsTest extends TestCase
             'store_id' => $store2->id,
             'created_by' => $this->companyAdmin->id,
         ]);
+        $this->actingAs($this->companyAdmin);
 
         $destStoreB = ShippingDestination::factory()->create([
             'company_id' => $this->company->id,
@@ -1277,7 +1279,7 @@ class PosTerminalCoverageGapsTest extends TestCase
 
     public function test_pos_product_variant_dto_returns_null_image_without_probing_media_queries(): void
     {
-        $loadedVariant = $this->variantA->fresh(['product.category', 'unitOfMeasure', 'barcodes']);
+        $loadedVariant = $this->variantA->fresh(['product.category', 'store', 'unitOfMeasure', 'barcodes']);
 
         DB::flushQueryLog();
         DB::enableQueryLog();
@@ -1402,6 +1404,14 @@ class PosTerminalCoverageGapsTest extends TestCase
         ]);
         $this->assertTrue($shippingRes['success']);
 
+        // Pre-create store-level cashier while storeA is still active (creating new users on inactive stores is blocked)
+        $storeACashier = $this->createUserWithPermissions(
+            ['access_pos', 'create_sale_invoice', 'finalize_sale_invoice'],
+            $this->storeA->id
+        );
+        $this->actingAs($companyLevelAdmin);
+        setPermissionsTeamId($this->company->id);
+
         $this->storeA->update(['is_active' => false]);
 
         $inactiveStoreShipRes = $activeComponent->instance()->createShippingDestination([
@@ -1409,13 +1419,9 @@ class PosTerminalCoverageGapsTest extends TestCase
             'cost' => 10.00,
         ]);
         $this->assertFalse($inactiveStoreShipRes['success']);
-        $this->assertArrayHasKey('store_id', $inactiveStoreShipRes['errors']);
+        $this->assertSame(__('deletion.inactive_store_operation_not_allowed'), $inactiveStoreShipRes['message']);
 
         // Store-level user assigned to a deactivated store has storeId cleared and cannot validate checkout
-        $storeACashier = $this->createUserWithPermissions(
-            ['access_pos', 'create_sale_invoice', 'finalize_sale_invoice'],
-            $this->storeA->id
-        );
         $this->actingAs($storeACashier);
         setPermissionsTeamId($this->company->id);
 

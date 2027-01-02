@@ -22,7 +22,11 @@ class SaleInvoiceFactory extends Factory
     {
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'invoice_number' => 'SI-'.fake()->unique()->numerify('######'),
             'status' => SaleInvoiceStatus::Draft,
             'return_status' => SaleInvoiceReturnStatus::None,
@@ -32,7 +36,11 @@ class SaleInvoiceFactory extends Factory
             'total_tax_amount' => 0.00,
             'total_amount' => 0.00,
             'notes' => fake()->sentence(),
-            'created_by' => User::factory(),
+            'created_by' => fn (array $attributes) => User::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
         ];
     }
 
@@ -42,7 +50,11 @@ class SaleInvoiceFactory extends Factory
             'status' => SaleInvoiceStatus::Finalized,
             'payment_method' => PaymentMethod::Cash,
             'finalized_at' => now(),
-            'finalized_by' => User::factory(),
+            'finalized_by' => fn (array $resolvedAttributes) => User::factory()->state(
+                array_filter([
+                    'company_id' => $resolvedAttributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
         ]);
     }
 }

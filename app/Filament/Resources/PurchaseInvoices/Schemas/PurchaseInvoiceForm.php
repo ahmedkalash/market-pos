@@ -6,6 +6,7 @@ use App\Enums\DiscountType;
 use App\Enums\ExtraItemActionType;
 use App\Enums\SoundType;
 use App\Filament\Helpers\BarcodeScannerInput;
+use App\Filament\Schemas\Components\StoreClosedCallout;
 use App\Models\InvoiceExtraItemPreset;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -37,6 +38,7 @@ class PurchaseInvoiceForm
         $user = Auth::user()->load('company');
 
         return $schema->components([
+            StoreClosedCallout::forDocument(),
             Fieldset::make('global_disable')
                 ->hiddenLabel()
                 ->extraAttributes([
@@ -110,14 +112,17 @@ class PurchaseInvoiceForm
                                 ->searchable()
                                 ->allowHtml()
                                 ->options([])
-                                ->getSearchResultsUsing(function (string $search, $get) {
-                                    if (blank($search)) {
+                                ->getSearchResultsUsing(function (string $search, Get $get) {
+                                    $storeId = $get('store_id');
+
+                                    if (blank($search) || ! $storeId) {
                                         return [];
                                     }
 
                                     return ProductVariant::query()
-                                        ->filterByStore($get('store_id'))
-                                        ->with(['product', 'barcodes'])
+                                        ->filterByStore((int) $storeId)
+                                        ->effectivelyActive()
+                                        ->with(['product', 'store', 'barcodes'])
                                         ->fullNameSearch($search)
                                         ->limit(30)
                                         ->get()
@@ -138,7 +143,7 @@ class PurchaseInvoiceForm
                                     // Clear the select field so it can be used again
                                     $set('product_search', null);
 
-                                    $variant = ProductVariant::with(['product', 'barcodes'])
+                                    $variant = ProductVariant::with(['product', 'store', 'barcodes'])
                                         ->find($state);
 
                                     if (! $variant) {
@@ -359,7 +364,20 @@ class PurchaseInvoiceForm
                                         ->dehydrated(false)
                                         ->live()
                                         ->searchable()
-                                        ->options((InvoiceExtraItemPreset::query()->forPurchaseInvoice()->active()->pluck('name', 'id')))
+                                        ->options(static function (Get $get): array {
+                                            $storeId = $get('../../store_id');
+
+                                            if (! $storeId) {
+                                                return [];
+                                            }
+
+                                            return InvoiceExtraItemPreset::query()
+                                                ->forPurchaseInvoice()
+                                                ->effectivelyActive()
+                                                ->filterByStore((int) $storeId)
+                                                ->pluck('name', 'id')
+                                                ->all();
+                                        })
                                         ->afterStateUpdated(function ($state, Get $get, Set $set) {
                                             $preset = InvoiceExtraItemPreset::find((int) $state);
                                             if ($preset) {
@@ -635,6 +653,19 @@ class PurchaseInvoiceForm
      */
     protected static function addVariantToInvoice(ProductVariant $variant, Get $get, Set $set, $livewire): void
     {
+        $variant->loadMissing(['product', 'store']);
+
+        if (! $variant->isEffectivelyActive()) {
+            Notification::make()
+                ->warning()
+                ->title(__('pos.barcode_product_inactive', ['name' => $variant->full_qualified_name]))
+                ->send();
+            SoundType::Error->dispatch($livewire);
+            $livewire->dispatch('focus-barcode');
+
+            return;
+        }
+
         // Check store boundary
         $storeId = $get('store_id');
 
@@ -711,6 +742,11 @@ class PurchaseInvoiceForm
             ->required()
             ->searchable(['name_en', 'name_ar'])
             ->live()
+            ->afterStateUpdated(static function (Get $get, Set $set): void {
+                $set('items', []);
+                $set('extraItems', []);
+                static::recalculateTotals($get, $set);
+            })
             ->visible(fn () => $user->isCompanyLevel())
             ->disabled(fn (string $operation): bool => $operation === 'edit')
             ->dehydrated(fn (string $operation): bool => $operation !== 'edit');

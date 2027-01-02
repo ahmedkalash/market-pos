@@ -22,9 +22,22 @@ class CashMovementFactory extends Factory
     {
         return [
             'company_id' => Company::factory(),
-            'store_id' => Store::factory(),
-            'cash_shift_id' => CashShift::factory(),
-            'user_id' => User::factory(),
+            'store_id' => fn (array $attributes) => Store::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
+            'cash_shift_id' => fn (array $attributes) => CashShift::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                    'store_id' => $attributes['store_id'] ?? auth()->user()?->store_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
+            'user_id' => fn (array $attributes) => User::factory()->state(
+                array_filter([
+                    'company_id' => $attributes['company_id'] ?? auth()->user()?->company_id,
+                ], static fn (mixed $value): bool => $value !== null)
+            ),
             'type' => CashMovementType::CashIn,
             'amount' => 100.00,
             'reason' => fake()->sentence(3),

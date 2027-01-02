@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Exceptions\DeletionException;
+use App\Support\ActiveStoreGuard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -14,6 +16,16 @@ class AttributeValue extends Model
         'value_en',
         'value_ar',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(
+            /** @throws DeletionException */
+            static function (AttributeValue $value): void {
+                ActiveStoreGuard::guardChildModel($value, $value->attribute());
+            }
+        );
+    }
 
     /**
      * @return BelongsTo<Attribute, $this>

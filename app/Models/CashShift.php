@@ -84,7 +84,7 @@ class CashShift extends Model implements ImmutableLedgerRecord
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'user_id')->withoutGlobalScopes();
+        return $this->belongsTo(User::class, 'user_id')->withoutGlobalScope('store');
     }
 
     /**
@@ -92,7 +92,7 @@ class CashShift extends Model implements ImmutableLedgerRecord
      */
     public function closedBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'closed_by')->withoutGlobalScopes();
+        return $this->belongsTo(User::class, 'closed_by')->withoutGlobalScope('store');
     }
 
     /**

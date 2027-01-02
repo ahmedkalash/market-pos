@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\PurchaseInvoices\Pages;
 
 use App\Exceptions\PurchaseInvoiceException;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
 use App\Filament\Resources\PurchaseInvoices\PurchaseInvoiceResource;
 use App\Models\PurchaseInvoice;
@@ -17,6 +18,7 @@ use Throwable;
 
 class EditPurchaseInvoice extends EditRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = PurchaseInvoiceResource::class;
@@ -51,7 +53,7 @@ class EditPurchaseInvoice extends EditRecord
     }
 
     /**
-     * Prevent editing finalized invoices — redirect back to view.
+     * Prevent editing finalized invoices or drafts belonging to an inactive store — redirect back to view.
      */
     public function mount(int | string $record): void
     {
@@ -60,7 +62,7 @@ class EditPurchaseInvoice extends EditRecord
         /** @var PurchaseInvoice $invoice */
         $invoice = $this->record;
 
-        if ($invoice->isFinalized()) {
+        if ($invoice->isFinalized() || ! ($invoice->store?->is_active ?? true)) {
             $this->redirect($this->getResource()::getUrl('view', ['record' => $invoice]));
         }
     }

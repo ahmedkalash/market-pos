@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ProductCategories\Schemas;
 
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Models\User;
 use Auth;
 use Filament\Forms\Components\Hidden;
@@ -9,9 +10,10 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -23,6 +25,12 @@ class ProductCategoryForm
         /** @var User $user */
         $user = Auth::user();
 
+        $resolveStoreId = static function (Get $get, ?Model $record) use ($user): ?int {
+            $storeId = $get('store_id') ?: $record?->store_id ?: $user->store_id;
+
+            return $storeId ? (int) $storeId : null;
+        };
+
         return $schema
             ->components([
                 Section::make(__('product.general_information'))
@@ -33,12 +41,18 @@ class ProductCategoryForm
                                 ->label(__('app.store'))
                                 ->relationship('store', lang_suffix('name'), fn (Builder $query, ?Model $record) => $query->active($record?->store_id))
                                 ->required(fn () => $user->isCompanyLevel())
+                                ->live()
+                                ->afterStateUpdated(static fn (Set $set) => $set('parent_id', null))
                                 ->searchable(['name_en', 'name_ar'])
                                 ->preload()
-                                ->visible(fn () => $user->isCompanyLevel()),
+                                ->visible(fn () => $user->isCompanyLevel())
+                                ->disabled(fn (string $operation): bool => $operation === 'edit')
+                                ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
                             Hidden::make('store_id')
                                 ->default(fn () => $user->store_id)
-                                ->visible(fn () => $user->isStoreLevel()),
+                                ->visible(fn () => $user->isStoreLevel())
+                                ->disabled(fn (string $operation): bool => $operation === 'edit')
+                                ->dehydrated(fn (string $operation): bool => $operation !== 'edit'),
                             TextInput::make('name_en')
                                 ->label(__('product_category.name_en'))
                                 ->visible(static fn (): bool => is_bilingual_enabled())
@@ -50,23 +64,26 @@ class ProductCategoryForm
                                 ->maxLength(255),
                             Select::make('parent_id')
                                 ->label(__('product_category.parent_category'))
+                                ->placeholder(static fn (Get $get, ?Model $record): string => $resolveStoreId($get, $record) === null ? __('app.select_store_first') : __('product_category.no_parent_category'))
+                                ->helperText(static fn (Get $get, ?Model $record): string => $resolveStoreId($get, $record) === null ? __('app.select_store_first') : __('product_category.parent_category_helper'))
+                                ->disabled(static fn (Get $get, ?Model $record): bool => $resolveStoreId($get, $record) === null)
                                 ->relationship(
                                     name: 'parent',
                                     titleAttribute: lang_suffix('name'),
-                                    modifyQueryUsing: fn (Builder $query, Select $component) => $query
-                                        ->active()
-                                        ->where('id', '!=', $component->getRecord()?->id)
+                                    modifyQueryUsing: static fn (Builder $query, Get $get, ?Model $record): Builder => $query
+                                        ->filterByStore($resolveStoreId($get, $record))
+                                        ->active($record?->parent_id)
                                         ->when(
-                                            $component->getRecord(),
-                                            fn (Builder $query, $record) => $query->whereNotIn('id', $record->descendants()->withoutGlobalScopes()->pluck('id')->toArray())
+                                            $record !== null,
+                                            static fn (Builder $q): Builder => $q
+                                                ->where('id', '!=', $record->id)
+                                                ->whereNotIn('id', $record->descendants()->withoutGlobalScopes()->pluck('id')->toArray())
                                         )
                                 )
                                 ->searchable(['name_en', 'name_ar'])
                                 ->preload(),
-                            Toggle::make('is_active')
-                                ->label(__('product_category.active_status'))
-                                ->default(true)
-                                ->inline(false),
+                            SafeActiveToggle::make()
+                                ->label(__('product_category.active_status')),
                         ]),
 
                         Grid::make()

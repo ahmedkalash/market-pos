@@ -71,7 +71,7 @@ class InventoryMovement extends Model implements ImmutableLedgerRecord
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class)->withoutGlobalScopes();
+        return $this->belongsTo(User::class)->withoutGlobalScope('store');
     }
 
     /**

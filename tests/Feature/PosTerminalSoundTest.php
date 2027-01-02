@@ -164,7 +164,8 @@ class PosTerminalSoundTest extends TestCase
             ])
             ->assertDispatched('play-sound', type: SoundType::Error->value);
 
-        // 3. Missing store failure (company admin without selected store)
+        // 3. Missing store failure (company admin without selected store across multiple active stores)
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
         $this->actingAs($this->companyAdmin);
         setPermissionsTeamId($this->company->id);
 

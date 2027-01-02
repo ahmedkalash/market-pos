@@ -33,14 +33,14 @@ trait HandlesPosSaleReturns
                 }
 
                 $invoice = SaleInvoice::query()
-                    ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                    ->with(['customer:id,name', 'store:id,name_en,name_ar,is_active'])
                     ->filterByStore((int) $this->storeId)
                     ->where('invoice_number', $trimmed)
                     ->first();
 
                 if (! $invoice && $this->user->isCompanyLevel()) {
                     $invoice = SaleInvoice::query()
-                        ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                        ->with(['customer:id,name', 'store:id,name_en,name_ar,is_active'])
                         ->where('invoice_number', $trimmed)
                         ->first();
                 }
@@ -48,6 +48,12 @@ trait HandlesPosSaleReturns
                 if (! $invoice) {
                     return RpcResponse::error(
                         message: __('pos.return_invoice_not_found', ['number' => $trimmed])
+                    );
+                }
+
+                if (! ($invoice->store?->is_active ?? false)) {
+                    return RpcResponse::error(
+                        message: __('deletion.inactive_store_operation_not_allowed')
                     );
                 }
 
@@ -85,7 +91,7 @@ trait HandlesPosSaleReturns
                 $invoices = SaleInvoice::query()
                     ->filterByStore((int) $this->storeId)
                     ->returnable()
-                    ->with(['customer:id,name', 'store:id,name_en,name_ar'])
+                    ->with(['customer:id,name', 'store:id,name_en,name_ar,is_active'])
                     ->latest('finalized_at')
                     ->limit(6)
                     ->get()

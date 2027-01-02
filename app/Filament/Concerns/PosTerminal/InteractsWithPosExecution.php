@@ -5,6 +5,7 @@ namespace App\Filament\Concerns\PosTerminal;
 use App\Enums\SoundType;
 use App\Exceptions\BusinessLogicException;
 use App\Filament\Pages\PosTerminal;
+use App\Support\ActiveStoreGuard;
 use App\Support\RpcResponse;
 use Closure;
 use Filament\Notifications\Notification;
@@ -24,7 +25,23 @@ trait InteractsWithPosExecution
     }
 
     /**
-     * Ensure an active store is selected, optionally dispatching a danger notification and error sound.
+     * Resolve the localized error message if no store is selected or the selected store is inactive.
+     */
+    private function resolveInactiveStoreError(): ?string
+    {
+        if (! $this->storeId) {
+            return __('pos.select_store_first');
+        }
+
+        if (! ActiveStoreGuard::isStoreActive((int) $this->storeId)) {
+            return __('deletion.inactive_store_operation_not_allowed');
+        }
+
+        return null;
+    }
+
+    /**
+     * Ensure an active store is selected and still active in the database, optionally dispatching a danger notification and error sound.
      */
     private function hasActiveStore(
         ?string $title = null,
@@ -32,17 +49,21 @@ trait InteractsWithPosExecution
         bool $sendNotification = true,
         bool $dispatchErrorSound = false,
     ): bool {
-        if ($this->storeId) {
+        $errorMessage = $this->resolveInactiveStoreError();
+
+        if ($errorMessage === null) {
             return true;
         }
 
         if ($sendNotification) {
             $notification = Notification::make()
                 ->danger()
-                ->title($title ?? __('pos.select_store_first'));
+                ->title($title ?? $errorMessage);
 
-            if ($body !== null) {
-                $notification->body($body);
+            $resolvedBody = $body ?? ($title !== null ? $errorMessage : null);
+
+            if ($resolvedBody !== null) {
+                $notification->body($resolvedBody);
             }
 
             $notification->send();
@@ -78,7 +99,7 @@ trait InteractsWithPosExecution
             return;
         }
 
-        if ($requireStore && ! $this->hasActiveStore($failureTitle, __('pos.select_store_first'), dispatchErrorSound: $dispatchErrorSound)) {
+        if ($requireStore && ! $this->hasActiveStore($failureTitle, dispatchErrorSound: $dispatchErrorSound)) {
             return;
         }
 
@@ -145,8 +166,19 @@ trait InteractsWithPosExecution
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
-        if ($requireStore && ! $this->hasActiveStore(sendNotification: $notifyOnError)) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
+        if ($requireStore) {
+            $storeError = $this->resolveInactiveStoreError();
+
+            if ($storeError !== null) {
+                if ($notifyOnError) {
+                    Notification::make()
+                        ->danger()
+                        ->title($storeError)
+                        ->send();
+                }
+
+                return RpcResponse::error(message: $storeError);
+            }
         }
 
         try {

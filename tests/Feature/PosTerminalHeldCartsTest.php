@@ -950,6 +950,8 @@ class PosTerminalHeldCartsTest extends PosTerminalTestCase
 
     public function test_get_held_invoices_handles_missing_store_with_danger_notification(): void
     {
+        Store::factory()->create(['company_id' => $this->company->id, 'is_active' => true]);
+
         $admin = User::factory()->create([
             'company_id' => $this->company->id,
             'store_id' => null, // Company-level, no store selected initially

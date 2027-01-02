@@ -23,7 +23,7 @@ class ViewSaleInvoice extends ViewRecord
         /** @var SaleInvoice $record */
         $record = parent::resolveRecord($key);
 
-        return $record->load(['cashShift.user']);
+        return $record->load(['store', 'cashShift.user']);
     }
 
     protected function getHeaderActions(): array
@@ -56,7 +56,7 @@ class ViewSaleInvoice extends ViewRecord
                 ->icon('heroicon-o-pencil-square')
                 ->url(fn (SaleInvoice $record): string => SaleInvoiceResource::getUrl('edit', ['record' => $record]))
                 ->authorize('update_sale_invoice')
-                ->visible(fn (SaleInvoice $record): bool => $record->isDraft()),
+                ->visible(fn (SaleInvoice $record): bool => $record->isDraft() && ($record->store?->is_active ?? true)),
 
             SafeDeleteAction::make()
                 ->authorize('delete_sale_invoice')
@@ -73,8 +73,9 @@ class ViewSaleInvoice extends ViewRecord
                 ->label(__('app.create_return'))
                 ->icon('heroicon-o-arrow-uturn-left')
                 ->color('warning')
+                ->authorize('create_sale_return')
                 ->url(fn (SaleInvoice $record): string => SaleReturnInvoiceResource::getUrl('create', ['original_invoice_id' => $record->id]))
-                ->visible(fn (SaleInvoice $record): bool => $record->isFinalized()),
+                ->visible(fn (SaleInvoice $record): bool => $record->isFinalized() && ! $record->isFullyReturned() && ($record->store?->is_active ?? true)),
         ];
     }
 }

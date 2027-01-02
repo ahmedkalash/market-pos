@@ -15,10 +15,12 @@ use App\Models\ShippingDestination;
 use App\Models\Store;
 use App\Services\BarcodeLookupService;
 use App\Services\LocaleService;
+use App\Support\ActiveStoreGuard;
 use App\Support\RpcResponse;
 use BezhanSalleh\LanguageSwitch\LanguageSwitch;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -90,11 +92,7 @@ trait ManagesPosStoreAndCatalog
             failureTitle: __('pos.store_switch_failed'),
             callback: function () use ($newStoreId): void {
                 // Tenant boundary validation: Ensure the store belongs to the user's company and is active
-                $storeExists = Store::query()
-                    ->active()
-                    ->where('id', $newStoreId)
-                    ->exists();
-                if (! $storeExists) {
+                if (! ActiveStoreGuard::isStoreActive($newStoreId)) {
                     Notification::make()
                         ->danger()
                         ->title(__('pos.store_not_found'))
@@ -258,7 +256,7 @@ trait ManagesPosStoreAndCatalog
 
                 return RpcResponse::success(data: $result);
             },
-            requireStore: false,
+            requireStore: true,
         );
     }
 
@@ -343,7 +341,7 @@ trait ManagesPosStoreAndCatalog
             return null;
         }
 
-        if (! Store::query()->active()->where('id', $candidateStoreId)->exists()) {
+        if (! ActiveStoreGuard::isStoreActive($candidateStoreId)) {
             session()->forget($sessionKey);
 
             return null;
@@ -373,10 +371,22 @@ trait ManagesPosStoreAndCatalog
 
         $activeStore = $this->storeId ? $storesCollection->firstWhere('id', $this->storeId) : null;
 
-        // Clear storeId for store-level users whose assigned store is inactive so downstream queries and RPC guards stay blocked.
-        if ($this->user->isStoreLevel() && ! $activeStore) {
+        // Clear storeId whenever the selected or assigned store is no longer active so downstream queries and RPC guards stay blocked.
+        if ($this->storeId && ! $activeStore) {
+            if ($this->user->isCompanyLevel()) {
+                session()->forget($this->selectedStoreSessionKey());
+            }
+
             $this->storeId = null;
         }
+
+        // Auto-select the sole active store for Company-Level users when no store is selected yet.
+        if ($this->user->isCompanyLevel() && ! $this->storeId && $storesCollection->count() === 1) {
+            $activeStore = $storesCollection->first();
+            $this->storeId = $activeStore['id'];
+            session()->put($this->selectedStoreSessionKey(), $this->storeId);
+        }
+
         $this->storeName = $activeStore ? $activeStore['name'] : __('pos.select_store');
         $this->requireOpenShift = (bool) ($activeStore['pos_require_open_shift'] ?? false);
         $this->backOfficeRequireOpenShift = (bool) ($activeStore['back_office_require_open_shift'] ?? false);
@@ -452,22 +462,24 @@ trait ManagesPosStoreAndCatalog
 
     private function paginatedVariants()
     {
+        if (! $this->storeId) {
+            return new LengthAwarePaginator([], 0, $this->perPage ?? 10);
+        }
+
         // Fetch Products (Variants) with Server-Side Pagination
         $isSearching = filled($this->search);
 
         $variantsQuery = ProductVariant::query()
-            ->with(['product', 'barcodes', 'unitOfMeasure']);
+            ->with(['product', 'store', 'barcodes', 'unitOfMeasure']);
 
         // Keep default catalog browsing clean (active only), but surface inactive
         // variants/products when actively searching so cashiers see an Inactive card
         // instead of an unexplained empty result.
         if (! $isSearching) {
-            $variantsQuery->active()
-                ->whereHas('product', fn ($q) => $q->active());
+            $variantsQuery->effectivelyActive();
         }
 
-        // Force empty results if no store is selected (Company Level admin hasn't picked yet)
-        $variantsQuery->filterByStore($this->storeId ?? 0);
+        $variantsQuery->filterByStore($this->storeId);
 
         if ($this->categoryId) {
             $variantsQuery->filterByCategory($this->categoryId);

@@ -253,8 +253,13 @@ trait HandlesPosCheckoutAndDrafts
             return RpcResponse::error(message: __('pos.unauthorized_action'));
         }
 
-        if (! $this->hasActiveStore()) {
-            return RpcResponse::error(message: __('pos.select_store_first'));
+        if (($storeError = $this->resolveInactiveStoreError()) !== null) {
+            Notification::make()
+                ->danger()
+                ->title($storeError)
+                ->send();
+
+            return RpcResponse::error(message: $storeError);
         }
 
         // Step 1: Hold the active cart
@@ -386,14 +391,14 @@ trait HandlesPosCheckoutAndDrafts
      */
     public function getExtraItemPresets(): array
     {
-        if (! static::canAccess() || ! $this->storeId) {
+        if (! static::canAccess() || ! $this->hasActiveStore(sendNotification: false)) {
             return [];
         }
 
         try {
             return InvoiceExtraItemPreset::query()
                 ->forSaleInvoice()
-                ->active()
+                ->effectivelyActive()
                 ->filterByStore($this->storeId)
                 ->get(['id', 'name', 'action_type', 'amount', 'notes'])
                 ->toArray();
@@ -538,7 +543,7 @@ trait HandlesPosCheckoutAndDrafts
                 $variants = ProductVariant::query()
                     ->filterByStore((int) $this->storeId)
                     ->whereIn('id', $cleanIds)
-                    ->with(['product', 'unitOfMeasure'])
+                    ->with(['product', 'store', 'unitOfMeasure'])
                     ->get()
                     ->mapWithKeys(fn (ProductVariant $variant): array => [
                         $variant->id => [
@@ -546,7 +551,7 @@ trait HandlesPosCheckoutAndDrafts
                             'uom_name' => $variant->unitOfMeasure?->name ?? '',
                             'allow_decimals' => (bool) ($variant->unitOfMeasure?->allow_decimals ?? false),
                             'allowed_decimals' => $variant->unitOfMeasure?->getEffectiveAllowedDecimals() ?? 0,
-                            'is_active' => $variant->isFullyActive(),
+                            'is_active' => $variant->isEffectivelyActive(),
                         ],
                     ])
                     ->all();

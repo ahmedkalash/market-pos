@@ -10,6 +10,7 @@ return [
     'description_en' => 'Description (English)',
     'description_ar' => 'Description (Arabic)',
     'parent_category' => 'Parent Category',
+    'parent_category_helper' => 'Optionally nest this category under an existing parent category in the same store.',
     'no_parent_category' => 'No Parent Category',
     'active' => 'Active',
     'active_status' => 'Active Status',

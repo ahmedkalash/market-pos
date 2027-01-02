@@ -240,6 +240,8 @@ class SaleInvoiceServiceTest extends TestCase
         ]);
 
         $otherVariant = ProductVariant::factory()->withStock(100)->create([
+            'company_id' => $this->user->company_id,
+            'store_id' => $otherStore->id,
             'product_id' => $otherProduct->id,
         ]);
 

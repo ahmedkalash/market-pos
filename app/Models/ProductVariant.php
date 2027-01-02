@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Enums\PriceType;
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToStore;
-use App\Models\Concerns\HasActiveScope;
+use App\Models\Concerns\HasActiveStatus;
 use App\Models\Concerns\HasLocalizedName;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProductVariant extends Model
 {
-    use BelongsToCompany, BelongsToStore, HasActiveScope, HasFactory, HasLocalizedName;
+    use BelongsToCompany, BelongsToStore, HasActiveStatus, HasFactory, HasLocalizedName;
 
     /** @var list<string> */
     protected $fillable = [
@@ -217,10 +217,18 @@ class ProductVariant extends Model
     }
 
     /**
-     * Determine whether both the variant and its parent product are active.
+     * Determine whether the variant, its parent product, and its store are all active.
      */
-    public function isFullyActive(): bool
+    public function isEffectivelyActive(): bool
     {
-        return (bool) ($this->is_active && ($this->product?->is_active ?? false));
+        return $this->isActive()
+            && (bool) ($this->product?->is_active ?? false)
+            && (bool) ($this->store?->is_active ?? false);
+    }
+
+    protected function applyEffectiveActiveConstraints(Builder $query): void
+    {
+        $query->whereHas('product', static fn (Builder $product): Builder => $product->where('is_active', true))
+            ->whereHas('store', static fn (Builder $store): Builder => $store->where('is_active', true));
     }
 }

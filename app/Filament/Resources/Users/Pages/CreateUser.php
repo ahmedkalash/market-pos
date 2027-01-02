@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Enums\Roles;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\User;
 use Filament\Resources\Pages\CreateRecord;
@@ -10,6 +11,8 @@ use Illuminate\Support\Facades\Auth;
 
 class CreateUser extends CreateRecord
 {
+    use HandlesBusinessLogicExceptions;
+
     protected static string $resource = UserResource::class;
 
     /**

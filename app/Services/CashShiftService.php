@@ -8,12 +8,14 @@ use App\Enums\CashSource;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleChannel;
 use App\Exceptions\CashShiftException;
+use App\Exceptions\DeletionException;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\SaleInvoice;
 use App\Models\SaleReturnInvoice;
 use App\Models\Store;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -120,8 +122,17 @@ class CashShiftService
         try {
             return DB::transaction(function () use ($storeId, $userId, $roundedFloat, $notes): CashShift {
                 $store = Store::query()
-                    ->active()
-                    ->findOrFail($storeId);
+                    ->whereKey($storeId)
+                    ->sharedLock()
+                    ->first();
+
+                if (! $store) {
+                    throw (new ModelNotFoundException)->setModel(Store::class, [$storeId]);
+                }
+
+                if (! $store->is_active) {
+                    throw DeletionException::inactiveStoreOperationNotAllowed();
+                }
 
                 if ($this->activeShiftQuery($store->id, $userId)->exists()) {
                     throw CashShiftException::alreadyHasOpenShift();

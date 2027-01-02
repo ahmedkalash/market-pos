@@ -2,10 +2,10 @@
 
 namespace App\Filament\Resources\Vendors\Schemas;
 
+use App\Filament\Forms\Components\SafeActiveToggle;
 use App\Models\User;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -47,12 +47,9 @@ class VendorForm
                     Section::make(__('vendor.settings'))
                         ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
                         ->schema([
-                            Toggle::make('is_active')
+                            SafeActiveToggle::make()
                                 ->label(__('vendor.is_active'))
-                                ->helperText(__('vendor.is_active_helper'))
-                                ->visible(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
-                                ->dehydrated(static fn (): bool => Auth::user()?->isCompanyLevel() ?? false)
-                                ->default(true),
+                                ->helperText(__('vendor.is_active_helper')),
                         ]),
                 ]),
 

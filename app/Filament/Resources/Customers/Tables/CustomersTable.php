@@ -4,12 +4,13 @@ namespace App\Filament\Resources\Customers\Tables;
 
 use App\Filament\Actions\SafeDeleteAction;
 use App\Filament\Actions\SafeDeleteBulkAction;
+use App\Filament\Tables\Columns\SafeActiveToggleColumn;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
 class CustomersTable
@@ -39,9 +40,9 @@ class CustomersTable
                     ->copyable()
                     ->tooltip(__('app.click_to_copy_item'))
                     ->searchable(),
-                IconColumn::make('is_active')
+                SafeActiveToggleColumn::make()
                     ->label(__('customer.is_active'))
-                    ->boolean(),
+                    ->permission('update_customer'),
                 TextColumn::make('created_at')
                     ->label(__('customer.created_at'))
                     ->dateTime()
@@ -54,7 +55,8 @@ class CustomersTable
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                //
+                TernaryFilter::make('is_active')
+                    ->label(__('customer.is_active')),
             ])
             ->recordActionsColumnLabel(__('app.actions'))
             ->recordActions([

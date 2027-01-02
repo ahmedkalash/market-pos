@@ -3,8 +3,12 @@
 namespace App\Filament\Resources\PurchaseReturns\Pages;
 
 use App\Enums\SequenceType;
+use App\Filament\Concerns\HandlesBusinessLogicExceptions;
 use App\Filament\Concerns\SavesAndFinalizesDocument;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\PurchaseReturns\PurchaseReturnResource;
+use App\Filament\Resources\PurchaseReturns\Schemas\PurchaseReturnForm;
+use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
 use App\Services\PurchaseInvoiceService;
 use App\Services\SequenceService;
@@ -14,14 +18,39 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Cancel;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 use Throwable;
 
 /** @property PurchaseReturn|null $record */
 class CreatePurchaseReturn extends CreateRecord
 {
+    use HandlesBusinessLogicExceptions;
     use SavesAndFinalizesDocument;
 
     protected static string $resource = PurchaseReturnResource::class;
+
+    public function mount(): void
+    {
+        $originalInvoiceId = request()->integer('original_invoice_id');
+
+        if ($originalInvoiceId > 0) {
+            $originalInvoice = PurchaseInvoice::query()->with('store')->find($originalInvoiceId);
+
+            if ($originalInvoice && ! ($originalInvoice->store?->is_active ?? false)) {
+                Notification::make()
+                    ->danger()
+                    ->title(__('app.operation_failed'))
+                    ->body(__('deletion.inactive_store_operation_not_allowed'))
+                    ->send();
+
+                $this->redirect(PurchaseReturnResource::getUrl('index'));
+
+                return;
+            }
+        }
+
+        parent::mount();
+    }
 
     protected function getFormActions(): array
     {
@@ -30,7 +59,10 @@ class CreatePurchaseReturn extends CreateRecord
                 ->label(__('purchase_return.create_and_finalize'))
                 ->requiresConfirmation()
                 ->modalHeading(__('purchase_return.finalize_confirm_title'))
-                ->modalDescription(__('purchase_return.finalize_confirm_body'))
+                ->modalDescription(fn (): string | HtmlString => PurchaseReturnForm::finalizeModalDescription(
+                    baseDescription: __('purchase_return.finalize_confirm_body'),
+                    inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesFromFormItems((array) ($this->data['items'] ?? [])),
+                ))
                 ->authorize(['create_purchase_return', 'finalize_purchase_return'])
                 ->icon('heroicon-o-check-badge')
                 ->color('success')

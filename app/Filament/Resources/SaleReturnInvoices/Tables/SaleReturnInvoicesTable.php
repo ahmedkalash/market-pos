@@ -8,6 +8,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Filament\Actions\FinalizeDocumentAction;
 use App\Filament\Actions\SafeDeleteAction;
+use App\Filament\Helpers\ReturnInactiveItemHelper;
 use App\Filament\Resources\CashShifts\CashShiftResource;
 use App\Filament\Resources\SaleReturnInvoices\Schemas\SaleReturnInvoiceForm;
 use App\Models\SaleReturnInvoice;
@@ -386,6 +387,7 @@ class SaleReturnInvoicesTable
                             storeId: $record->store_id,
                             refundMethod: $record->refund_method,
                             refundCashSource: $record->refund_cash_source,
+                            inactiveItemNames: ReturnInactiveItemHelper::inactiveItemNamesForDocument($record),
                         ))
                         ->successNotificationTitle(__('sale_return.finalize_success'))
                         ->failureNotificationTitle(__('sale_return.finalize_failed'))
@@ -401,7 +403,7 @@ class SaleReturnInvoicesTable
                         ->url(fn (SaleReturnInvoice $record): string => route('invoice.print', ['type' => InvoiceType::SaleReturn->value, 'id' => $record->id, 'size' => 'thermal']))
                         ->openUrlInNewTab(),
                     EditAction::make()
-                        ->visible(fn ($record) => $record->status === SaleReturnStatus::Draft),
+                        ->visible(fn (SaleReturnInvoice $record): bool => $record->status === SaleReturnStatus::Draft && ($record->store?->is_active ?? true)),
                     SafeDeleteAction::make()
                         ->visible(fn ($record) => $record->status === SaleReturnStatus::Draft),
                 ]),

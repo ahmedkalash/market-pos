@@ -17,7 +17,6 @@ use App\Filament\Resources\Attributes\Pages\ListAttributes;
 use App\Filament\Resources\Brands\Pages\ManageBrands;
 use App\Filament\Resources\InventoryMovements\Pages\ManageInventoryMovements;
 use App\Filament\Resources\InvoiceExtraItemPresets\Pages\ListInvoiceExtraItemPresets;
-use App\Filament\Resources\ProductCategories\Pages\CreateProductCategory;
 use App\Filament\Resources\ProductCategories\Pages\ListProductCategories;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
@@ -25,7 +24,6 @@ use App\Filament\Resources\Products\RelationManagers\VariantsRelationManager;
 use App\Filament\Resources\Stores\Pages\CreateStore;
 use App\Filament\Resources\Stores\Pages\EditStore;
 use App\Filament\Resources\Stores\Pages\ListStores;
-use App\Filament\Resources\UnitOfMeasures\Pages\CreateUnitOfMeasure;
 use App\Filament\Resources\UnitOfMeasures\Pages\ListUnitOfMeasures;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
@@ -457,7 +455,8 @@ class V1ArabicOnlyTest extends TestCase
         $this->actingAs($this->companyAdmin);
 
         // 1. UnitOfMeasureForm
-        Livewire::test(CreateUnitOfMeasure::class)
+        Livewire::test(ListUnitOfMeasures::class)
+            ->mountAction('create')
             ->assertSchemaComponentHidden('name_en')
             ->assertSchemaComponentHidden('abbreviation_en')
             ->assertSchemaComponentVisible('name_ar')
@@ -468,7 +467,7 @@ class V1ArabicOnlyTest extends TestCase
                 'abbreviation_ar' => 'شوال',
                 'allow_decimals' => false,
             ])
-            ->call('create')
+            ->callMountedAction()
             ->assertHasNoFormErrors();
 
         $uom = UnitOfMeasure::query()->where('name_ar', 'شوال كبير')->firstOrFail();
@@ -476,7 +475,8 @@ class V1ArabicOnlyTest extends TestCase
         $this->assertNull($uom->abbreviation_en);
 
         // 2. ProductCategoryForm
-        Livewire::test(CreateProductCategory::class)
+        Livewire::test(ListProductCategories::class)
+            ->mountAction('create')
             ->assertSchemaComponentHidden('name_en')
             ->assertSchemaComponentHidden('description_en')
             ->assertSchemaComponentVisible('name_ar')
@@ -487,7 +487,7 @@ class V1ArabicOnlyTest extends TestCase
                 'description_ar' => 'قسم الشاي والقهوة',
                 'is_active' => true,
             ])
-            ->call('create')
+            ->callMountedAction()
             ->assertHasNoFormErrors();
 
         $category = ProductCategory::query()->where('name_ar', 'مشروبات ساخنة')->firstOrFail();
